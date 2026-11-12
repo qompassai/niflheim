@@ -1164,6 +1164,82 @@ impl Default for Floor9Progress {
     }
 }
 
+/// Floor 10 — The Treaty of Two Tongues. Work fields
+/// arrive with their chambers.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct TreatyWork {}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10ChamberProgress {
+    #[serde(default = "floor10_unworked")]
+    pub state: ChamberState,
+    #[serde(default)]
+    pub work: TreatyWork,
+}
+fn floor10_unworked() -> ChamberState {
+    ChamberState::Unworked
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10FoeProgress {
+    #[serde(default = "floor10_standing")]
+    pub state: FoeState,
+    #[serde(default = "floor10_idle")]
+    pub strike: StrikePhase,
+    #[serde(default)]
+    pub fallen_date: Option<String>,
+}
+
+fn floor10_standing() -> FoeState {
+    FoeState::Standing
+}
+
+fn floor10_idle() -> StrikePhase {
+    StrikePhase::Idle
+}
+
+impl Default for Floor10FoeProgress {
+    fn default() -> Self {
+        Self {
+            state: FoeState::Standing,
+            strike: StrikePhase::Idle,
+            fallen_date: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10Progress {
+    #[serde(default = "floor10_chambers")]
+    pub chambers: Vec<Floor10ChamberProgress>,
+    #[serde(default)]
+    pub foe: Floor10FoeProgress,
+}
+
+fn floor10_chambers() -> Vec<Floor10ChamberProgress> {
+    (0..5)
+        .map(|_| Floor10ChamberProgress {
+            state: ChamberState::Unworked,
+            work: TreatyWork::default(),
+        })
+        .collect()
+}
+
+impl Floor10Progress {
+    pub fn new() -> Self {
+        Self {
+            chambers: floor10_chambers(),
+            foe: Floor10FoeProgress::default(),
+        }
+    }
+}
+
+impl Default for Floor10Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The work inside one Veilworks chamber. Fields land with
 /// their chambers; the demonstration flag is here from the
 /// scaffolding, like its elders'.
@@ -1435,6 +1511,8 @@ struct SaveFile {
     floor8: Floor8Progress,
     #[serde(default)]
     floor9: Floor9Progress,
+    #[serde(default)]
+    floor10: Floor10Progress,
 }
 
 /// The whole expedition: the campaign's one source of truth.
@@ -1471,6 +1549,7 @@ pub struct Expedition {
     pub floor7: Floor7Progress,
     pub floor8: Floor8Progress,
     pub floor9: Floor9Progress,
+    pub floor10: Floor10Progress,
 }
 
 impl Default for Expedition {
@@ -1516,6 +1595,7 @@ impl Expedition {
             floor7: Floor7Progress::new(),
             floor8: Floor8Progress::new(),
             floor9: Floor9Progress::new(),
+            floor10: Floor10Progress::new(),
         }
     }
 
@@ -4997,6 +5077,44 @@ impl Expedition {
         self.floor9_chambers_repaired() == 5 && self.floor9.foe.state == FoeState::Fallen
     }
 
+    /// Stratum III stands open when the Stratum II wardens have fallen:
+    /// FOE 4 and FOE 5, and at least two of FOEs 6, 7, 8 (FULL-DESIGN §5.6).
+    pub fn stairs_23(&self) -> bool {
+        let foe4_fallen = self.floor4.foe.state == FoeState::Fallen;
+        let foe5_fallen = self.floor5.foe.state == FoeState::Fallen;
+        let foe6_fallen = self.floor6.foe.state == FoeState::Fallen;
+        let foe7_fallen = self.floor7.foe.state == FoeState::Fallen;
+        let foe8_fallen = self.floor8.foe.state == FoeState::Fallen;
+
+        foe4_fallen
+            && foe5_fallen
+            && [foe6_fallen, foe7_fallen, foe8_fallen]
+                .iter()
+                .filter(|&&f| f)
+                .count()
+                >= 2
+    }
+
+    /// Floor 10 stands open when Stratum III stands open.
+    pub fn floor10_reachable(&self) -> bool {
+        self.stairs_23()
+    }
+
+    /// How many Floor 10 chambers stand repaired.
+    pub fn floor10_chambers_repaired(&self) -> usize {
+        self.floor10
+            .chambers
+            .iter()
+            .filter(|c| c.state == ChamberState::Repaired)
+            .count()
+    }
+
+    /// Floor 10 is complete when its five chambers stand repaired
+    /// and its FOE has fallen.
+    pub fn floor10_complete(&self) -> bool {
+        self.floor10_chambers_repaired() == 5 && self.floor10.foe.state == FoeState::Fallen
+    }
+
     /// Floor 2 fallen and Floor 6 complete; Floor 7 is not a gate.
     pub fn floor8_reachable(&self) -> bool {
         self.floor2.foe.state == FoeState::Fallen && self.floor6_complete()
@@ -5360,6 +5478,7 @@ impl Expedition {
             floor7: self.floor7.clone(),
             floor8: self.floor8.clone(),
             floor9: self.floor9.clone(),
+            floor10: self.floor10.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5431,6 +5550,7 @@ impl Expedition {
             floor7: file.floor7,
             floor8: file.floor8,
             floor9: file.floor9,
+            floor10: file.floor10,
         };
         expedition.validate_invariants()?;
         Ok(expedition)
@@ -5534,6 +5654,15 @@ impl Expedition {
             return Err(corrupt(
                 "the Floor 9 Hoard proof, gate, stamped re-issue or strike is forged",
             ));
+        }
+        if self.floor10.chambers.len() != 5 {
+            return Err(corrupt("the save does not hold five Floor 10 chambers"));
+        }
+        let f10 = &self.floor10.foe;
+        if (f10.fallen_date.is_some() != (f10.state == FoeState::Fallen))
+            || (f10.state != FoeState::Standing && self.floor10_chambers_repaired() != 5)
+        {
+            return Err(corrupt("the Floor 10 Treaty proof or strike is forged"));
         }
         if self.floor8.chambers.len() != 5 {
             return Err(corrupt("the save does not hold five Floor 8 chambers"));
