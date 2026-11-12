@@ -6094,7 +6094,7 @@ mod tests {
     fn load_refuses_future_versions() {
         let expedition = Expedition::new();
         let text = expedition.save_json().expect("save");
-        let future = text.replace("\"version\":9", "\"version\":99");
+        let future = text.replace("\"version\":10", "\"version\":99");
         assert_eq!(
             Expedition::load_json(&future),
             Err(SaveError::FutureVersion { found: 99 })
@@ -6164,7 +6164,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v1 loads");
         assert_eq!(loaded.floor2, Floor2Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: Floor 2 opens only when the Hoard has fallen.
@@ -6197,7 +6197,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v2 loads");
         assert_eq!(loaded.floor3, Floor3Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: a version-3 save (no floor4 field at all)
@@ -6212,7 +6212,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v3 loads");
         assert_eq!(loaded.floor4, Floor4Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: a version-4 save (no floor5 field at all)
@@ -6227,7 +6227,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v4 loads");
         assert_eq!(loaded.floor5, Floor5Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: Floor 5 opens only when Floor 4 stands
@@ -6641,7 +6641,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).unwrap();
         assert_eq!(loaded.floor8, Floor8Progress::new());
         assert_eq!(loaded.floor6, e.floor6);
-        assert!(loaded.save_json().unwrap().contains("\"version\":9"));
+        assert!(loaded.save_json().unwrap().contains("\"version\":10"));
     }
 
     fn hour_test_walk_gate(e: &mut Expedition) {
@@ -6925,7 +6925,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v6 loads");
         assert_eq!(loaded.floor7, Floor7Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: Floor 7 opens when the Veilworks stands
@@ -7024,7 +7024,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v5 loads");
         assert_eq!(loaded.floor6, Floor6Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":10"));
     }
 
     /// Validation: Floor 6 opens when the Veilworks stands
@@ -8401,7 +8401,7 @@ mod floor9_scaffolding_tests {
         assert_eq!(loaded.floor7, expedition.floor7);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 9);
+        assert_eq!(resaved["version"], 10);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -8943,5 +8943,107 @@ pub(crate) mod floor9_step4_tests {
         e.floor9.chambers[4].work.blocks = puzzles::hoard_intern_transcript(true).0;
         assert!(e.floor9_file_proof(4).is_err());
         assert!(e.floor9_repair_chamber(4).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor10_scaffolding_tests {
+    use super::*;
+
+    #[test]
+    fn version_nine_loads_fresh_treaty_and_preserves_earned_records() {
+        let earned = include_str!("../tests/fixtures/floor7-earned.json");
+        let expedition = Expedition::load_json(earned).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["version"] = serde_json::json!(9);
+        value.as_object_mut().unwrap().remove("floor10");
+        let loaded = Expedition::load_json(&value.to_string()).unwrap();
+        assert_eq!(loaded.floor10, Floor10Progress::new());
+        assert_eq!(loaded.floor9, expedition.floor9);
+        let resaved: serde_json::Value =
+            serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
+        assert_eq!(resaved["version"], 10);
+        for (key, old) in value.as_object().unwrap() {
+            if key != "version" {
+                assert_eq!(&resaved[key], old, "old record {key}");
+            }
+        }
+        // Every field newly introduced in v10 accepts omission.
+        let mut partial = resaved;
+        partial["floor10"] = serde_json::json!({"chambers": [{}, {}, {}, {}, {}], "foe": {}});
+        assert_eq!(
+            Expedition::load_json(&partial.to_string()).unwrap().floor10,
+            Floor10Progress::new()
+        );
+        partial["floor10"] = serde_json::json!({});
+        assert_eq!(
+            Expedition::load_json(&partial.to_string()).unwrap().floor10,
+            Floor10Progress::new()
+        );
+    }
+
+    #[test]
+    fn stairs_23_needs_both_wardens_and_two_of_three() {
+        let mut expedition = Expedition::new();
+        assert!(!expedition.stairs_23());
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        expedition.floor6.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23(), "one of three is not two");
+        expedition.floor7.foe.state = FoeState::Fallen;
+        assert!(expedition.stairs_23());
+        // Floor 9 is Stratum III: its fallen foe cannot substitute
+        // for a Stratum II leg.
+        let mut expedition = Expedition::new();
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor9.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        // Both wardens are mandatory.
+        let mut expedition = Expedition::new();
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor7.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        let mut expedition = Expedition::new();
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor7.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+    }
+
+    #[test]
+    fn floor10_reachable_is_stairs_23() {
+        let mut expedition = Expedition::new();
+        assert!(!expedition.stairs_23());
+        assert!(!expedition.floor10_reachable());
+        assert_eq!(expedition.floor10_reachable(), expedition.stairs_23());
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(expedition.stairs_23());
+        assert!(expedition.floor10_reachable());
+        assert_eq!(expedition.floor10_reachable(), expedition.stairs_23());
+    }
+
+    #[test]
+    fn floor10_save_round_trips_and_tampered_chambers_refuse() {
+        let expedition = Expedition::new();
+        let loaded = Expedition::load_json(&expedition.save_json().unwrap()).unwrap();
+        assert_eq!(loaded, expedition);
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["floor10"]["chambers"].as_array_mut().unwrap().pop();
+        assert!(Expedition::load_json(&value.to_string()).is_err());
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["floor10"]["foe"]["fallen_date"] = serde_json::json!("x");
+        assert!(Expedition::load_json(&value.to_string()).is_err());
     }
 }
