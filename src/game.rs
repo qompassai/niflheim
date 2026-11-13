@@ -213,6 +213,7 @@ pub enum Screen {
     Floor9Foe,
     Floor9Chamber(usize),
     Floor10Hub,
+    Floor11Hub,
     Floor10Foe,
     Floor10Chamber(usize),
     /// A Floor 7 chamber, by index (0-4).
@@ -361,6 +362,8 @@ pub enum El {
     DoorFloor8,
     DoorFloor9,
     DoorFloor10,
+    DoorFloor11,
+    Floor11Door(u8),
     Floor9Door(u8),
     Floor10Door(u8),
     F9Return,
@@ -1014,6 +1017,7 @@ impl Game {
                 | Screen::Floor8Hub
                 | Screen::Floor9Hub
                 | Screen::Floor10Hub
+                | Screen::Floor11Hub
                 | Screen::Floor9Chamber(_)
                 | Screen::Floor10Chamber(_)
                 | Screen::Floor7Chamber(_)
@@ -1298,7 +1302,8 @@ impl Game {
             | Screen::Floor7Hub
             | Screen::Floor8Hub
             | Screen::Floor9Hub
-            | Screen::Floor10Hub => {
+            | Screen::Floor10Hub
+            | Screen::Floor11Hub => {
                 vec![Verb::Read, Verb::Map]
             }
             Screen::Chamber(_)
@@ -1456,6 +1461,11 @@ pub mod geom {
 
     pub fn floor9_return() -> Rect {
         Rect::new(380.0, 578.0, 376.0, 32.0)
+    }
+
+    /// Floor 11 on Floor 2: open upper field, west of Floor 3.
+    pub fn door_floor11() -> Rect {
+        Rect::new(440.0, 150.0, 124.0, 124.0)
     }
 
     pub fn floor10_return() -> Rect {
@@ -2138,7 +2148,8 @@ impl Game {
             | Screen::Floor7Hub
             | Screen::Floor8Hub
             | Screen::Floor9Hub
-            | Screen::Floor10Hub => cy == 0 || cell == (5, 4),
+            | Screen::Floor10Hub
+            | Screen::Floor11Hub => cy == 0 || cell == (5, 4),
             Screen::Chamber(_)
             | Screen::Floor2Chamber(_)
             | Screen::Floor3Chamber(_)
@@ -2470,6 +2481,7 @@ impl Game {
                     Screen::Floor10Foe => content::TREATYSTONE_TEXT,
                     Screen::Floor9Hub => content::FLOOR9_INTRO,
                     Screen::Floor10Hub => content::FLOOR10_INTRO,
+                    Screen::Floor11Hub => content::FLOOR11_INTRO,
                     Screen::Floor9Chamber(index) => content::F9_EXAMINE_TEXTS[index],
                     Screen::Floor10Chamber(index) => content::F10_EXAMINE_TEXTS[index],
                     Screen::Floor8Hub => {
@@ -3195,6 +3207,25 @@ impl Game {
                     self.say(StatusKind::Info, content::FLOOR9_INTRO);
                 } else {
                     self.say(StatusKind::Refusal, "The Hoard Beneath is barred: the Veilworks must stand complete — five chambers repaired and the Thing Behind the Veil fallen.");
+                }
+            }
+            El::DoorFloor11 => {
+                if self.screen != Screen::Floor2Hub {
+                    return;
+                }
+                if self.expedition.floor11_reachable() {
+                    self.enter_screen(Screen::Floor11Hub);
+                    self.say(StatusKind::Info, content::FLOOR11_INTRO);
+                } else {
+                    self.say(StatusKind::Refusal, "The Second Tongue is barred: FOE 2 must fall and Stratum III must open (FOEs 4 and 5, plus two of 6, 7, 8).");
+                }
+            }
+            El::Floor11Door(_) => {
+                if self.screen == Screen::Floor11Hub {
+                    self.say(
+                        StatusKind::Refusal,
+                        "This press awaits its commissioned trial.",
+                    );
                 }
             }
             El::DoorFloor10 => {
@@ -7937,6 +7968,7 @@ impl Game {
                 Screen::Floor8Hub => format!("Floor 8 — {}", content::FLOOR8_NAME),
                 Screen::Floor9Hub => format!("Floor 9 — {}", content::FLOOR9_NAME),
                 Screen::Floor10Hub => format!("Floor 10 — {}", content::FLOOR10_NAME),
+                Screen::Floor11Hub => format!("Floor 11 — {}", content::FLOOR11_NAME),
                 _ => format!("Floor 1 — {}", content::FLOOR_NAME),
             },
             ReadingKind::MasterPlan => "The Master Plan".to_string(),
@@ -8085,6 +8117,7 @@ impl Game {
                 Screen::Floor8Hub => content::FLOOR8_INTRO.to_string(),
                 Screen::Floor9Hub => content::FLOOR9_INTRO.to_string(),
                 Screen::Floor10Hub => content::FLOOR10_INTRO.to_string(),
+                Screen::Floor11Hub => content::FLOOR11_INTRO.to_string(),
                 _ => content::FLOOR_INTRO.to_string(),
             },
             ReadingKind::MasterPlan => content::MASTER_PLAN.to_string(),
@@ -8275,7 +8308,8 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor7Hub
         | Screen::Floor8Hub
         | Screen::Floor9Hub
-        | Screen::Floor10Hub => {
+        | Screen::Floor10Hub
+        | Screen::Floor11Hub => {
             els.push((El::TabFloor, rects::TAB_FLOOR));
             els.push((El::TabMap, rects::TAB_MAP));
             els.push((El::TabLog, rects::TAB_LOG));
@@ -8334,6 +8368,12 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
                 els.push((El::Floor9Door(index as u8), geom::door_chamber(index)));
             }
         }
+        Screen::Floor11Hub => {
+            els.push((El::CampStone, geom::camp_stone()));
+            for index in 0..5 {
+                els.push((El::Floor11Door(index as u8), geom::door_chamber(index)));
+            }
+        }
         Screen::Floor10Hub => {
             els.push((El::DoorFoe10, geom::door_foe()));
             els.push((El::CampStone, geom::camp_stone()));
@@ -8388,6 +8428,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             }
             els.push((El::DoorFoe2, geom::door_foe2()));
             els.push((El::DoorFloor3, geom::door_floor3()));
+            els.push((El::DoorFloor11, geom::door_floor11()));
             for group in 0..content::ROSTER_GROUPS.len() {
                 els.push((El::RosterToggle(group as u8), geom::roster_group(group)));
             }
@@ -14413,5 +14454,56 @@ mod floor10_step5_gui_tests {
             crate::state::Expedition::load_json(&saved).unwrap(),
             game.expedition
         );
+    }
+}
+
+#[cfg(test)]
+mod floor11_scaffold_gui_tests {
+    use super::*;
+    #[test]
+    fn barred_door_pointer_refuses_and_geometry_is_clear() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor2Hub;
+        let door = geom::door_floor11();
+        let rects = layout(&g);
+        for (el, r) in rects {
+            if el == El::DoorFloor11 {
+                continue;
+            }
+            assert!(
+                !(door.x < r.x + r.w
+                    && r.x < door.x + door.w
+                    && door.y < r.y + r.h
+                    && r.y < door.y + door.h),
+                "overlap {el:?}"
+            );
+        }
+        assert_eq!(hit_test(&g, door.cx(), door.cy()), Some(El::DoorFloor11));
+        g.pointer_down(door.cx(), door.cy());
+        g.pointer_up(door.cx(), door.cy());
+        assert_eq!(g.screen, Screen::Floor2Hub);
+        assert_eq!(g.expedition.floor11, crate::state::Floor11Progress::new());
+    }
+    #[test]
+    fn reachable_door_enters_hub_and_lists_five_presses() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor2Hub;
+        g.expedition.floor2.foe.state = FoeState::Fallen;
+        g.expedition.floor4.foe.state = FoeState::Fallen;
+        g.expedition.floor5.foe.state = FoeState::Fallen;
+        g.expedition.floor6.foe.state = FoeState::Fallen;
+        g.expedition.floor7.foe.state = FoeState::Fallen;
+        let r = geom::door_floor11();
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+        assert_eq!(g.screen, Screen::Floor11Hub);
+        assert_eq!(
+            layout(&g)
+                .iter()
+                .filter(|(el, _)| matches!(el, El::Floor11Door(_)))
+                .count(),
+            5
+        );
+        assert!(!g.expedition.floor11_complete());
     }
 }
