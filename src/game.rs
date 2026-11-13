@@ -14302,3 +14302,116 @@ mod floor10_step4_gui_tests {
         assert!(!game.expedition.floor10_foe_proof());
     }
 }
+
+#[cfg(test)]
+mod floor10_step5_gui_tests {
+    use super::*;
+
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed());
+        click(g, El::SealConfirm);
+    }
+
+    /// The shipped whole-floor playthrough: all five chambers and
+    /// the FOE earned on the GUI surface, driving the real press
+    /// handlers end to end (Step 5 integration).
+    #[test]
+    fn floor10_full_playthrough_by_pointer() {
+        let mut game = Game::new();
+        game.screen = Screen::Floor10Hub;
+        // C1 Two Crossings.
+        click(&mut game, El::Floor10Door(0));
+        click(&mut game, El::F10Watch);
+        click(&mut game, El::F10Cross(0));
+        click(&mut game, El::F10Cross(1));
+        for side in 0..2u8 {
+            click(&mut game, El::F10Layout(side));
+            click(&mut game, El::F10Layout(side));
+            click(&mut game, El::F10Layout(side));
+        }
+        repair(&mut game);
+        click(&mut game, El::F10Return);
+        // C2 The Treaty Stone.
+        click(&mut game, El::Floor10Door(1));
+        click(&mut game, El::F10Watch);
+        for (field, target) in [(0u8, 0u8), (1, 4), (2, 8), (3, 10)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Offset(field));
+            }
+        }
+        click(&mut game, El::F10Twin);
+        click(&mut game, El::F10Judge);
+        repair(&mut game);
+        click(&mut game, El::F10Return);
+        // C3 The Callback Wall.
+        click(&mut game, El::Floor10Door(2));
+        click(&mut game, El::F10Watch);
+        for (cb, target) in [(0u8, 0u8), (1, 1), (2, 0), (3, 2), (4, 1)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Outcome(cb));
+            }
+        }
+        click(&mut game, El::F10Price);
+        repair(&mut game);
+        click(&mut game, El::F10Return);
+        // C4 Ownership Terms.
+        click(&mut game, El::Floor10Door(3));
+        click(&mut game, El::F10Watch);
+        for (good, target) in [(0u8, 0u8), (1, 1), (2, 1)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Term(good));
+            }
+        }
+        repair(&mut game);
+        click(&mut game, El::F10Return);
+        // C5 The Generated Manifest.
+        click(&mut game, El::Floor10Door(4));
+        click(&mut game, El::F10Watch);
+        click(&mut game, El::F10Regenerate);
+        for (slot, target) in [(0u8, 0u8), (1, 1), (2, 2)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Wrap(slot));
+            }
+        }
+        repair(&mut game);
+        assert_eq!(game.expedition.floor10_chambers_repaired(), 5);
+        assert!(
+            game.expedition.floor10.chambers.iter().all(|c| c.facet),
+            "a hint-free playthrough earns every facet"
+        );
+        click(&mut game, El::F10Return);
+        // The FOE: Marchenvoy.
+        click(&mut game, El::DoorFoe10);
+        use TreatyAction::*;
+        click(&mut game, El::F10Foe(Exhibit(0)));
+        for (i, target) in [(0u8, 0u8), (1, 1), (2, 2), (3, 0), (4, 2), (5, 1)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Foe(Sort(i)));
+            }
+        }
+        click(&mut game, El::F10Foe(Exhibit(1)));
+        click(&mut game, El::F10Foe(Exhibit(2)));
+        click(&mut game, El::Chip(Verb::Prove));
+        for i in 0..3 {
+            click(&mut game, El::F10Foe(Trial(i)));
+        }
+        click(&mut game, El::Seal);
+        assert!(game.seal_armed());
+        click(&mut game, El::SealConfirm);
+        assert!(game.expedition.floor10_complete());
+        let saved = game.expedition.save_json().unwrap();
+        assert_eq!(
+            crate::state::Expedition::load_json(&saved).unwrap(),
+            game.expedition
+        );
+    }
+}
