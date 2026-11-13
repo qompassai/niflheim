@@ -5092,6 +5092,58 @@ pub const F10_EXAMINE_TEXTS: [&str; 5] = [
 ];
 pub const TREATYSTONE_TEXT: &str = "The Treatystone — Type is what a thing is; representation is what it looks like. The treaty holds only where both sides assert the same offsets from the same declaration.";
 
+/// The Treaty Stone's four fields, in declaration order.
+pub const TREATY_STONE_FIELDS: [&str; 4] = ["tag", "value", "flag", "tail"];
+
+/// The layout statements each side of the line may assert (Two
+/// Crossings). Exactly one per side is true, proven by the Plumb Line
+/// against the real #[repr(C)] record in puzzles.
+pub const TREATY_LAYOUT_STATEMENTS: [[&str; 3]; 2] = [
+    [
+        "The record is 12 bytes in total.",
+        "The value begins one byte in, after the tag.",
+        "The record aligns to 8 bytes.",
+    ],
+    [
+        "The flag sits at offset 8.",
+        "The value is padded out to offset 8.",
+        "The record ends at byte 11, with no tail padding.",
+    ],
+];
+
+/// The four hint rungs for a Floor 10 chamber; the fourth names the seam.
+pub fn floor10_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    match chamber {
+        0 => [
+            "Read the exhibit, then walk the value across the line yourself.",
+            "A round trip is two crossings: out and back, in that order.",
+            "Size and alignment belong to the whole record; offsets belong \
+             to fields. Padding hides after the tag.",
+            "The seam: the record is 12 bytes with alignment 4, proven \
+             from its declaration — each side states only what the Plumb \
+             Line proves.",
+        ],
+        1 => [
+            "Read the stone's declaration in the exhibit: four fields in order.",
+            "Step each field's claimed offset; the Plumb Line answers \
+             from offset_of!, not from the drawing.",
+            "Walk the twin's failure before judging: it asserts the same \
+             treaty and fails on both sides.",
+            "The seam: the offsets are 0, 4, 8, 10 — padding after the \
+             tag and the flag is part of the treaty, and the packed twin \
+             (0, 1, 5, 7) is the layout that ignores it.",
+        ],
+        _ => [
+            "The Plumb Line and the Treatystone are the only authorities here.",
+            "Work the chamber's verb across the line, then file the proof.",
+            "Later rungs name the seam outright; spend them knowingly.",
+            "The seam: representation is computed from the declaration, \
+             never drawn — prove each claim against the real type before \
+             filing.",
+        ],
+    }
+}
+
 pub fn floor9_chamber_hints(chamber: usize) -> [&'static str; 4] {
     if chamber == 0 {
         return [

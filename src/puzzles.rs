@@ -3971,6 +3971,159 @@ mod hoard_step2_tests {
     }
 }
 
+// =====================================================================
+// Floor 10 (The Treaty of Two Tongues) — FFI layout facts. Every judge
+// input is computed from the real #[repr(C)] types below via size_of,
+// align_of, and offset_of!; nothing is asserted from a drawing.
+// =====================================================================
+
+/// The record that crosses the treaty line: the stone's declaration.
+/// Both sides of the treaty assert this same layout.
+#[repr(C)]
+pub struct TreatyStone {
+    pub tag: u8,
+    pub value: u32,
+    pub flag: u16,
+    pub tail: u8,
+}
+
+/// The stone cut without the treaty: the same fields, packed. Its
+/// offsets are what ignoring padding looks like, and asserting its
+/// layout against the treaty fails on both sides.
+#[repr(C, packed)]
+pub struct TreatyStoneTwin {
+    pub tag: u8,
+    pub value: u32,
+    pub flag: u16,
+    pub tail: u8,
+}
+
+/// The stone's four field offsets, from offset_of! on the real type.
+pub fn treaty_offsets() -> [usize; 4] {
+    [
+        std::mem::offset_of!(TreatyStone, tag),
+        std::mem::offset_of!(TreatyStone, value),
+        std::mem::offset_of!(TreatyStone, flag),
+        std::mem::offset_of!(TreatyStone, tail),
+    ]
+}
+
+/// The twin's four field offsets, from offset_of! on the real type.
+pub fn treaty_twin_offsets() -> [usize; 4] {
+    [
+        std::mem::offset_of!(TreatyStoneTwin, tag),
+        std::mem::offset_of!(TreatyStoneTwin, value),
+        std::mem::offset_of!(TreatyStoneTwin, flag),
+        std::mem::offset_of!(TreatyStoneTwin, tail),
+    ]
+}
+
+/// The stone record's (size, alignment), from the real type.
+pub fn treaty_layout_facts() -> (usize, usize) {
+    (
+        std::mem::size_of::<TreatyStone>(),
+        std::mem::align_of::<TreatyStone>(),
+    )
+}
+
+/// The true layout statement on each side of the line, found by
+/// evaluating each side's three authored claims against the real
+/// record (see content::TREATY_LAYOUT_STATEMENTS).
+pub fn treaty_true_layouts() -> [u8; 2] {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    let sides: [[bool; 3]; 2] = [
+        [size == 12, offsets[1] == 1, align == 8],
+        [offsets[2] == 8, offsets[1] == 8, size == 11],
+    ];
+    let mut truth = [0u8; 2];
+    for (side, claims) in sides.iter().enumerate() {
+        for (index, claim) in claims.iter().enumerate() {
+            if *claim {
+                truth[side] = index as u8;
+            }
+        }
+    }
+    truth
+}
+
+/// The exhibit text for Two Crossings: the proven facts of the record.
+pub fn treaty_exhibit() -> String {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    format!(
+        "The Plumb Line reads the stone record: {size} bytes, alignment \
+         {align}; tag at {}, value at {}, flag at {}, tail at {}. Padding \
+         is part of the treaty: three bytes follow the tag, one follows \
+         the flag.",
+        offsets[0], offsets[1], offsets[2], offsets[3]
+    )
+}
+
+/// The exhibit text for the Treaty Stone chamber.
+pub fn treaty_stone_exhibit() -> String {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    format!(
+        "The Treaty Stone is #[repr(C)]: {size} bytes, alignment {align}. \
+         Its fields stand at tag {}, value {}, flag {}, tail {} — offsets \
+         computed by offset_of! from the declaration itself, never copied \
+         from a drawing.",
+        offsets[0], offsets[1], offsets[2], offsets[3]
+    )
+}
+
+/// The twin's failure, walked: its offsets against the treaty's.
+pub fn treaty_twin_exhibit() -> String {
+    let real = treaty_offsets();
+    let twin = treaty_twin_offsets();
+    format!(
+        "The mis-cut twin asserts the same treaty with no padding: tag \
+         at {}, value at {}, flag at {}, tail at {}. Against the stone's \
+         {}, {}, {}, {} it fails on both sides of the line — a layout is \
+         a promise about bytes, and the twin breaks it at the second \
+         field.",
+        twin[0], twin[1], twin[2], twin[3], real[0], real[1], real[2], real[3]
+    )
+}
+
+#[cfg(test)]
+mod treaty_step_tests {
+    use super::*;
+
+    #[test]
+    fn treaty_offsets_are_the_repr_c_layout() {
+        assert_eq!(treaty_offsets(), [0, 4, 8, 10]);
+        assert_eq!(treaty_layout_facts(), (12, 4));
+    }
+
+    #[test]
+    fn treaty_twin_offsets_are_the_packed_layout() {
+        assert_eq!(treaty_twin_offsets(), [0, 1, 5, 7]);
+        assert_ne!(treaty_twin_offsets(), treaty_offsets());
+    }
+
+    #[test]
+    fn treaty_true_layouts_pick_the_proven_statements() {
+        assert_eq!(treaty_true_layouts(), [0, 0]);
+    }
+
+    #[test]
+    fn treaty_exhibits_carry_the_real_numbers() {
+        assert!(treaty_exhibit().contains("12 bytes"));
+        assert!(treaty_twin_exhibit().contains("value at 1"));
+    }
+
+    #[test]
+    fn twin_facts_would_fail_the_stone_judge() {
+        // Adversarial: claims copied from the packed twin must not
+        // satisfy the stone's judge inputs.
+        let claimed: [u8; 4] = treaty_twin_offsets().map(|o| o as u8);
+        let real: [u8; 4] = treaty_offsets().map(|o| o as u8);
+        assert_ne!(claimed, real);
+    }
+}
+
 /// Place five authored colliders; flood a separate fresh cellar with four.
 pub fn hoard_cellar_trace() -> ([u8; 5], u8) {
     let mut map = CellarMap::new(crate::content::F9_CELLAR_CAPACITY);
