@@ -374,6 +374,9 @@ pub enum El {
     F10Outcome(u8),
     F10Price,
     F10Term(u8),
+    F10Regenerate,
+    F10Wrap(u8),
+    F10Foe(TreatyAction),
     F9Prediction(u8, u8),
     F9Slot(u8),
     F9Next(u8),
@@ -842,6 +845,8 @@ enum ArmedFor {
     Foe7,
     Foe8,
     Foe9,
+    /// Floor 10 FOE's strike.
+    Foe10,
     /// The FOE's strike.
     Foe,
     /// Floor 2 FOE's strike.
@@ -1083,6 +1088,7 @@ impl Game {
             Screen::Floor5Foe => self.expedition.floor5.foe.strike == StrikePhase::Armed,
             Screen::Floor6Foe => self.expedition.floor6.foe.strike == StrikePhase::Armed,
             Screen::Floor9Foe => self.expedition.floor9.foe.strike == StrikePhase::Armed,
+            Screen::Floor10Foe => self.expedition.floor10.foe.strike == StrikePhase::Armed,
             Screen::Floor8Foe => self.expedition.floor8.foe.strike == StrikePhase::Armed,
             Screen::Floor7Foe => self.expedition.floor7.foe.strike == StrikePhase::Armed,
             _ => false,
@@ -2674,6 +2680,15 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor10Foe {
+                    let result = self.expedition.floor10_foe_prove();
+                    match result {
+                        Ok(s) => self.say(StatusKind::Good, s),
+                        Err(e) => self.say(StatusKind::Refusal, e.0),
+                    }
+                    self.changed();
+                    return;
+                }
                 if let Screen::Floor9Chamber(index) = self.screen {
                     match self.expedition.floor9_file_proof(index) {
                         Ok(text) => self.say(StatusKind::Good, text),
@@ -2746,6 +2761,14 @@ impl Game {
                     self.expedition.floor9.foe_hints_used =
                         self.expedition.floor9.foe_hints_used.max(1);
                     self.hint_showing = self.expedition.floor9.foe_hints_used;
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
+                if self.screen == Screen::Floor10Foe {
+                    self.expedition.floor10.foe_hints_used =
+                        self.expedition.floor10.foe_hints_used.max(1);
+                    self.hint_showing = self.expedition.floor10.foe_hints_used;
                     self.overlay = Overlay::Reading(ReadingKind::Hint);
                     self.changed();
                     return;
@@ -3495,6 +3518,7 @@ impl Game {
                         1 => self.say(StatusKind::Info, crate::puzzles::treaty_stone_exhibit()),
                         2 => self.say(StatusKind::Info, crate::puzzles::treaty_callback_exhibit()),
                         3 => self.say(StatusKind::Info, crate::puzzles::treaty_terms_exhibit()),
+                        4 => self.say(StatusKind::Info, crate::puzzles::treaty_manifest_exhibit()),
                         _ => self.say(StatusKind::Info, content::TREATYSTONE_TEXT),
                     }
                 }
@@ -3614,6 +3638,64 @@ impl Game {
                         let slot = &mut p.work.terms[good as usize];
                         *slot = (*slot + 1) % 3;
                     }
+                }
+                self.changed();
+            }
+            El::F10Regenerate => {
+                if self.screen == Screen::Floor10Chamber(4)
+                    && self.expedition.floor10.chambers[4].state != ChamberState::Repaired
+                {
+                    self.expedition.floor10.chambers[4].work.regenerated = true;
+                    self.say(
+                        StatusKind::Info,
+                        "The manifest is regenerated from the treaty; the seal accepts the generated lines.",
+                    );
+                }
+                self.changed();
+            }
+            El::F10Wrap(slot) => {
+                if self.screen == Screen::Floor10Chamber(4) {
+                    let p = &mut self.expedition.floor10.chambers[4];
+                    if p.state != ChamberState::Repaired && (slot as usize) < 3 {
+                        let cell = &mut p.work.wrapper[slot as usize];
+                        *cell = (*cell + 1) % 3;
+                    }
+                }
+                self.changed();
+            }
+            El::F10Foe(action) => {
+                if self.screen != Screen::Floor10Foe {
+                    return;
+                }
+                use TreatyAction::*;
+                if self.expedition.floor10.foe.state == FoeState::Fallen {
+                    return;
+                }
+                self.armed = None;
+                self.expedition.floor10.foe.strike = StrikePhase::Idle;
+                let result = match action {
+                    Exhibit(i) => self.expedition.floor10_foe_exhibit(usize::from(i)),
+                    Sort(i)
+                        if i < 6
+                            && self.expedition.floor10.foe.exhibits[0]
+                            && !self.expedition.floor10.foe.exhibits[1] =>
+                    {
+                        let c = &mut self.expedition.floor10.foe.sort[usize::from(i)];
+                        *c = (*c + 1) % 3;
+                        Ok("Kind changed. The manifest, not the face, is the authority.".into())
+                    }
+                    Trial(i) if i < 3 && self.expedition.floor10_foe_proof() => {
+                        self.expedition.floor10.foe.trials[usize::from(i)] = true;
+                        Ok(content::F10_TRIALS[usize::from(i)].into())
+                    }
+                    _ => Err(crate::state::Refusal(
+                        "Missing prior proof or invalid control.".into(),
+                    )),
+                };
+                self.expedition.floor10.foe.gate_passed = self.expedition.floor10_foe_gate();
+                match result {
+                    Ok(s) => self.say(StatusKind::Info, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
                 }
                 self.changed();
             }
@@ -6870,6 +6952,13 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor10Foe {
+                    self.expedition.floor10.foe_hints_used =
+                        (self.expedition.floor10.foe_hints_used + 1).min(4);
+                    self.hint_showing = self.expedition.floor10.foe_hints_used;
+                    self.changed();
+                    return;
+                }
                 if let Screen::Floor9Chamber(index) = self.screen {
                     let hints = &mut self.expedition.floor9.chambers[index].hints_used;
                     *hints = hints.saturating_add(1).min(4);
@@ -7068,6 +7157,16 @@ impl Game {
                     self.say(
                         StatusKind::Info,
                         "Stamped repair proven. Confirm the strike or stand down.",
+                    );
+                }
+                Err(e) => self.say(StatusKind::Refusal, e.0),
+            },
+            Screen::Floor10Foe => match self.expedition.floor10_foe_arm_strike() {
+                Ok(()) => {
+                    self.armed = Some(ArmedFor::Foe10);
+                    self.say(
+                        StatusKind::Info,
+                        "Declared-kind repair proven. Confirm the strike or stand down.",
                     );
                 }
                 Err(e) => self.say(StatusKind::Refusal, e.0),
@@ -7457,6 +7556,14 @@ impl Game {
             Some(ArmedFor::Foe9) => {
                 self.armed = None;
                 match self.expedition.floor9_foe_confirm_strike(&self.today) {
+                    Ok(s) => self.say(StatusKind::Good, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
+            }
+            Some(ArmedFor::Foe10) => {
+                self.armed = None;
+                match self.expedition.floor10_foe_confirm_strike(&self.today) {
                     Ok(s) => self.say(StatusKind::Good, s),
                     Err(e) => self.say(StatusKind::Refusal, e.0),
                 }
@@ -7934,6 +8041,7 @@ impl Game {
                     Screen::Floor5Foe => content::floor5_foe_hints()[rung - 1],
                     Screen::Floor6Foe => content::floor6_foe_hints()[rung - 1],
                     Screen::Floor9Foe => content::floor9_foe_hints()[rung - 1],
+                    Screen::Floor10Foe => content::floor10_foe_hints()[rung - 1],
                     Screen::Floor8Foe => content::floor8_foe_hints()[rung - 1],
                     Screen::Floor7Foe => content::floor7_foe_hints()[rung - 1],
                     _ => {
@@ -8471,7 +8579,11 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         Screen::Floor10Foe => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
-            els.push((El::F10Return, geom::floor10_return()));
+            els.extend(
+                floor10_foe_controls(game)
+                    .into_iter()
+                    .map(|(e, r, _)| (e, r)),
+            );
             layout_seal(&mut els, game);
         }
         Screen::Floor8Foe => {
@@ -8598,6 +8710,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor5Foe => game.expedition.floor5.foe.strike == StrikePhase::Armed,
         Screen::Floor6Foe => game.expedition.floor6.foe.strike == StrikePhase::Armed,
         Screen::Floor9Foe => game.expedition.floor9.foe.strike == StrikePhase::Armed,
+        Screen::Floor10Foe => game.expedition.floor10.foe.strike == StrikePhase::Armed,
         Screen::Floor8Foe => game.expedition.floor8.foe.strike == StrikePhase::Armed,
         Screen::Floor7Foe => game.expedition.floor7.foe.strike == StrikePhase::Armed,
         _ => false,
@@ -13024,7 +13137,7 @@ pub fn floor9_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
 /// Pointer controls for Floor 10 chambers 0-3, with authored labels.
 pub fn floor10_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
     let mut out: Vec<(El, Rect, String)> = Vec::new();
-    if chamber >= 4 {
+    if chamber > 4 {
         return out;
     }
     let w = &game.expedition.floor10.chambers[chamber].work;
@@ -13091,6 +13204,25 @@ pub fn floor10_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
                 ));
             }
         }
+        4 => {
+            out.push((
+                El::F10Regenerate,
+                Rect::new(380.0, 150.0, 376.0, 32.0),
+                format!("Regenerate the manifest: {}", w.regenerated),
+            ));
+            for slot in 0..3u8 {
+                let idx = w.wrapper[slot as usize] as usize;
+                out.push((
+                    El::F10Wrap(slot),
+                    Rect::new(808.0, 194.0 + f32::from(slot) * 40.0, 436.0, 34.0),
+                    format!(
+                        "Wrapper slot {}: {}",
+                        slot + 1,
+                        content::TREATY_WRAPPER_PARTS[idx]
+                    ),
+                ));
+            }
+        }
         _ => {
             out.push((
                 El::F10Twin,
@@ -13120,6 +13252,57 @@ pub fn floor10_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
         Rect::new(1030.0, 454.0, 214.0, 30.0),
         "File proof".to_string(),
     ));
+    out
+}
+
+/// Actions on Floor 10's FOE screen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TreatyAction {
+    Exhibit(u8),
+    Trial(u8),
+    Sort(u8),
+}
+
+/// Pointer controls for Floor 10's FOE, with authored labels.
+pub fn floor10_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
+    use TreatyAction::*;
+    let f = &game.expedition.floor10.foe;
+    let mut out = vec![(
+        El::F10Return,
+        geom::floor10_return(),
+        "Return to the Treaty".to_string(),
+    )];
+    for (i, name) in content::F10_EXHIBITS.iter().enumerate() {
+        out.push((
+            El::F10Foe(Exhibit(i as u8)),
+            Rect::new(380.0, 150.0 + i as f32 * 44.0, 376.0, 36.0),
+            format!(
+                "{}: {} {}",
+                i + 1,
+                name,
+                if f.exhibits[i] { "SEEN" } else { "" }
+            ),
+        ));
+    }
+    for i in 0..3u8 {
+        out.push((
+            El::F10Foe(Trial(i)),
+            Rect::new(380.0, 342.0 + f32::from(i) * 44.0, 376.0, 36.0),
+            format!("Treaty trial {}: {}", i + 1, f.trials[usize::from(i)]),
+        ));
+    }
+    for (i, crossing) in crate::puzzles::TREATY_CROSSINGS.iter().enumerate() {
+        out.push((
+            El::F10Foe(Sort(i as u8)),
+            Rect::new(808.0, 194.0 + i as f32 * 38.0, 436.0, 34.0),
+            format!(
+                "{} (looks {}): {}",
+                crossing.name,
+                content::TREATY_KIND_NAMES[usize::from(crossing.appearance)],
+                content::TREATY_KIND_NAMES[usize::from(f.sort[i]).min(2)]
+            ),
+        ));
+    }
     out
 }
 
@@ -14011,5 +14194,111 @@ mod floor10_step3_gui_tests {
             ),
             Ok(_) => panic!("both-free terms must not file"),
         }
+    }
+}
+
+#[cfg(test)]
+mod floor10_step4_gui_tests {
+    use super::*;
+
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed());
+        click(g, El::SealConfirm);
+    }
+
+    #[test]
+    fn floor10_chamber_4_and_foe_complete_the_floor() {
+        let mut game = Game::new();
+        for c in 0..4 {
+            game.expedition.floor10.chambers[c].state = ChamberState::Repaired;
+        }
+        // The FOE proof also requires every chamber diagnosed: set
+        // each earlier chamber's work to its treaty truth.
+        game.expedition.floor10.chambers[0].work.crossed = [true, true];
+        game.expedition.floor10.chambers[0].work.layouts = crate::puzzles::treaty_true_layouts();
+        game.expedition.floor10.chambers[1].work.judged = true;
+        game.expedition.floor10.chambers[1].work.twin_failed = true;
+        game.expedition.floor10.chambers[1].work.offsets =
+            crate::puzzles::treaty_offsets().map(|o| o as u8);
+        game.expedition.floor10.chambers[2].work.priced = true;
+        game.expedition.floor10.chambers[2].work.outcomes =
+            crate::puzzles::treaty_callback_outcomes();
+        game.expedition.floor10.chambers[3].work.terms = crate::puzzles::treaty_true_terms();
+        game.screen = Screen::Floor10Hub;
+        click(&mut game, El::Floor10Door(4));
+        click(&mut game, El::F10Watch);
+        click(&mut game, El::F10Regenerate);
+        for (slot, target) in [(0u8, 0u8), (1, 1), (2, 2)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Wrap(slot));
+            }
+        }
+        repair(&mut game);
+        assert_eq!(game.expedition.floor10_chambers_repaired(), 5);
+        click(&mut game, El::F10Return);
+        click(&mut game, El::DoorFoe10);
+        use TreatyAction::*;
+        click(&mut game, El::F10Foe(Exhibit(0)));
+        for (i, target) in [(0u8, 0u8), (1, 1), (2, 2), (3, 0), (4, 2), (5, 1)] {
+            for _ in 0..target {
+                click(&mut game, El::F10Foe(Sort(i)));
+            }
+        }
+        click(&mut game, El::F10Foe(Exhibit(1)));
+        click(&mut game, El::F10Foe(Exhibit(2)));
+        click(&mut game, El::Chip(Verb::Prove));
+        for i in 0..3 {
+            click(&mut game, El::F10Foe(Trial(i)));
+        }
+        click(&mut game, El::Seal);
+        assert!(game.seal_armed());
+        click(&mut game, El::SealConfirm);
+        assert!(game.expedition.floor10_complete());
+        assert!(
+            game.expedition
+                .codex
+                .iter()
+                .any(|s| s == content::TREATYSTONE_TEXT)
+        );
+        assert!(
+            game.expedition
+                .pack
+                .iter()
+                .any(|s| s == "The Marchenvoy's Treaty")
+        );
+        let saved = game.expedition.save_json().unwrap();
+        assert_eq!(
+            crate::state::Expedition::load_json(&saved).unwrap(),
+            game.expedition
+        );
+    }
+
+    #[test]
+    fn floor10_foe_sort_by_appearance_is_refused() {
+        let mut game = Game::new();
+        for c in 0..5 {
+            game.expedition.floor10.chambers[c].state = ChamberState::Repaired;
+        }
+        // The sieve's own sort: by appearance.
+        game.expedition.floor10.foe.sort = crate::puzzles::treaty_crossing_appearances();
+        game.expedition.floor10.foe.exhibits[0] = true;
+        match game.expedition.floor10_foe_exhibit(1) {
+            Err(r) => assert!(
+                r.message().contains("DECLARED KIND"),
+                "unexpected refusal: {}",
+                r.message()
+            ),
+            Ok(_) => panic!("appearance sort must not exhibit"),
+        }
+        assert!(!game.expedition.floor10_foe_proof());
     }
 }

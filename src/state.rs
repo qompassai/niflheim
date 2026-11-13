@@ -1197,6 +1197,12 @@ pub struct TreatyWork {
     /// C4: the clause chosen for each of the three goods.
     #[serde(default)]
     pub terms: [u8; 3],
+    /// C5: the manifest has been regenerated from the treaty.
+    #[serde(default)]
+    pub regenerated: bool,
+    /// C5: the wrapper part placed in each of the three slots.
+    #[serde(default)]
+    pub wrapper: [u8; 3],
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1216,8 +1222,17 @@ fn floor10_unworked() -> ChamberState {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Floor10FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    #[serde(default)]
+    pub trials: [bool; 3],
+    /// The declared kind assigned to each of the six crossings.
+    #[serde(default)]
+    pub sort: [u8; 6],
     #[serde(default = "floor10_standing")]
     pub state: FoeState,
+    #[serde(default)]
+    pub gate_passed: bool,
     #[serde(default = "floor10_idle")]
     pub strike: StrikePhase,
     #[serde(default)]
@@ -1235,7 +1250,11 @@ fn floor10_idle() -> StrikePhase {
 impl Default for Floor10FoeProgress {
     fn default() -> Self {
         Self {
+            exhibits: [false; 3],
+            trials: [false; 3],
+            sort: [0; 6],
             state: FoeState::Standing,
+            gate_passed: false,
             strike: StrikePhase::Idle,
             fallen_date: None,
         }
@@ -1248,6 +1267,8 @@ pub struct Floor10Progress {
     pub chambers: Vec<Floor10ChamberProgress>,
     #[serde(default)]
     pub foe: Floor10FoeProgress,
+    #[serde(default)]
+    pub foe_hints_used: u8,
 }
 
 fn floor10_chambers() -> Vec<Floor10ChamberProgress> {
@@ -1266,6 +1287,7 @@ impl Floor10Progress {
         Self {
             chambers: floor10_chambers(),
             foe: Floor10FoeProgress::default(),
+            foe_hints_used: 0,
         }
     }
 }
@@ -5151,6 +5173,102 @@ impl Expedition {
         self.floor10_chambers_repaired() == 5 && self.floor10.foe.state == FoeState::Fallen
     }
 
+    /// Whether Marchenvoy's proof stands complete: five repairs, all
+    /// diagnosed, three exhibits in sequence, and the six crossings
+    /// sorted by declared kind.
+    pub fn floor10_foe_proof(&self) -> bool {
+        let f = &self.floor10.foe;
+        self.floor10_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor10_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && f.sort == crate::puzzles::treaty_crossing_kinds()
+    }
+
+    /// Whether the treaty trials stand walked.
+    pub fn floor10_foe_gate(&self) -> bool {
+        self.floor10.foe.trials.iter().all(|v| *v)
+    }
+
+    /// Exhibit one of the sieve's three sortings, in sequence.
+    pub fn floor10_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor10.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor10_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor10.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit the {}.",
+                crate::content::F10_EXHIBITS[index - 1]
+            )));
+        }
+        if index > 0 && self.floor10.foe.sort != crate::puzzles::treaty_crossing_kinds() {
+            return Err(Refusal(
+                "DECLARED KIND mismatch: re-sort the six crossings by the \
+                 manifest's declared kind, not by appearance."
+                    .into(),
+            ));
+        }
+        self.floor10.foe.exhibits[index] = true;
+        Ok(crate::puzzles::treaty_foe_exhibit(index))
+    }
+
+    /// File the FOE proof: Marchenvoy stands exposed.
+    pub fn floor10_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor10_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits and the exact declared-kind \
+                 sort after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor10.foe.state == FoeState::Standing {
+            self.floor10.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "Marchenvoy is EXPOSED: the sieve sorts by appearance; the manifest sorts by kind."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and trials stand complete.
+    pub fn floor10_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor10.foe.gate_passed = self.floor10_foe_gate();
+        if self.floor10.foe.state != FoeState::Exposed
+            || !self.floor10_foe_proof()
+            || !self.floor10_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and all three treaty trials walked.".into(),
+            ));
+        }
+        self.floor10.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: Marchenvoy falls.
+    pub fn floor10_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor10.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor10_foe_arm_strike()?;
+        self.floor10.foe.strike = StrikePhase::Idle;
+        self.floor10.foe.state = FoeState::Fallen;
+        self.floor10.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::TREATYSTONE_TEXT)
+        {
+            self.codex.push(crate::content::TREATYSTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Marchenvoy's Treaty") {
+            self.pack.push("The Marchenvoy's Treaty".into());
+        }
+        Ok("Marchenvoy falls. The Treatystone enters the codex; The Marchenvoy's Treaty enters the pack. The sieve is rehung by declared kind.".into())
+    }
+
     /// Whether Floor 10 chamber `index`'s current work satisfies its judge.
     pub fn floor10_diagnosed(&self, index: usize) -> bool {
         let Some(progress) = self.floor10.chambers.get(index) else {
@@ -5169,6 +5287,7 @@ impl Expedition {
             }
             2 => work.priced && work.outcomes == crate::puzzles::treaty_callback_outcomes(),
             3 => work.terms == crate::puzzles::treaty_true_terms(),
+            4 => work.regenerated && work.wrapper == crate::puzzles::treaty_wrapper_order(),
             _ => false,
         }
     }

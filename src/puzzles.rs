@@ -4192,6 +4192,135 @@ pub fn treaty_terms_exhibit() -> String {
      double-free written into the treaty."
         .to_string()
 }
+
+/// The generated manifest: lines computed from the treaty facts —
+/// the stone's offsets, the contained panic's code, the terms'
+/// freers. Never hand-edited; regeneration recomputes exactly this.
+pub fn treaty_manifest_lines() -> Vec<String> {
+    let offsets = treaty_offsets();
+    let freers = TERM_REQUIRED_FREER;
+    vec![
+        format!(
+            "stone: tag@{} value@{} flag@{} tail@{}",
+            offsets[0], offsets[1], offsets[2], offsets[3]
+        ),
+        format!("callback: the echo is contained as code {TREATY_PANIC_CODE}"),
+        format!(
+            "terms: freers are lender {}, owner {}, receiver {}",
+            freers[0], freers[1], freers[2]
+        ),
+        "wrapper: declaration, firewall, terms".to_string(),
+    ]
+}
+
+/// The manifest chamber's exhibit: the manifest as found carries a
+/// hand-edited line, which the seal refuses; the generated lines are
+/// what regeneration restores.
+pub fn treaty_manifest_exhibit() -> String {
+    let lines = treaty_manifest_lines();
+    format!(
+        "As found, the manifest's first line reads 'stone: tag@0 \
+         value@1 flag@8 tail@10' — a hand edit, and the seal refuses \
+         it: the value stands at 4, proven by the Plumb Line. The \
+         generated manifest reads: {}",
+        lines.join("; ")
+    )
+}
+
+/// The wrapper parts with their treaty ranks: the declaration first,
+/// then the crossing's containment, then its terms.
+const WRAPPER_RANKS: [u8; 3] = [0, 1, 2];
+
+/// The wrapper part for each slot, in treaty order — found by
+/// ranking the parts, not by assertion.
+pub fn treaty_wrapper_order() -> [u8; 3] {
+    let mut order = [0u8; 3];
+    for (part, rank) in WRAPPER_RANKS.iter().enumerate() {
+        order[*rank as usize] = part as u8;
+    }
+    order
+}
+
+/// The exhibit text for the Generated Manifest chamber.
+pub fn treaty_wrapper_exhibit() -> String {
+    "One crossing is to be wrapped in the safe wrapper: its \
+     declaration, its firewall, and its terms, assembled in treaty \
+     order. A wrapper assembled out of order wraps nothing."
+        .to_string()
+}
+
+/// One of the six crossings the sieve mis-sorts: what it looks like
+/// and what the manifest declares it to be. Kinds: 0 stone, 1 panel,
+/// 2 buffer.
+pub struct Crossing {
+    pub name: &'static str,
+    pub appearance: u8,
+    pub declared: u8,
+}
+
+/// The six crossings, in sieve order. Two wear the wrong face: the
+/// painted panel (index 1) looks like a stone, and the plain stone
+/// (index 3) looks like a panel.
+pub const TREATY_CROSSINGS: [Crossing; 6] = [
+    Crossing {
+        name: "the reader's stone",
+        appearance: 0,
+        declared: 0,
+    },
+    Crossing {
+        name: "the painted panel",
+        appearance: 0,
+        declared: 1,
+    },
+    Crossing {
+        name: "the envoy's buffer",
+        appearance: 2,
+        declared: 2,
+    },
+    Crossing {
+        name: "the plain stone",
+        appearance: 1,
+        declared: 0,
+    },
+    Crossing {
+        name: "the tally buffer",
+        appearance: 2,
+        declared: 2,
+    },
+    Crossing {
+        name: "the spare panel",
+        appearance: 1,
+        declared: 1,
+    },
+];
+
+/// The six crossings' declared kinds, from the manifest.
+pub fn treaty_crossing_kinds() -> [u8; 6] {
+    TREATY_CROSSINGS.map(|c| c.declared)
+}
+
+/// The six crossings' appearances — the sieve's false evidence.
+pub fn treaty_crossing_appearances() -> [u8; 6] {
+    TREATY_CROSSINGS.map(|c| c.appearance)
+}
+
+/// The FOE exhibit texts, in sequence.
+pub fn treaty_foe_exhibit(index: usize) -> String {
+    match index {
+        0 => "A decoy exhibited: the painted panel's face is a stone's, \
+              its back is blank. The sieve waved it through as a stone \
+              crossing — it sorts by appearance."
+            .to_string(),
+        1 => "Two crossings waved as one: the tally says one, the \
+              stones are two — the panel rode in touching the reader's \
+              stone and the sieve counted the pair once."
+            .to_string(),
+        _ => "A real stone refused: the plain stone looks like a \
+              panel, and the sieve turned it away. The manifest \
+              declares it a stone; appearance is not kind."
+            .to_string(),
+    }
+}
 #[cfg(test)]
 mod treaty_step_tests {
     use super::*;
@@ -4250,6 +4379,33 @@ mod treaty_step_tests {
         // The lender freeing the outliving buffer is use-after-free,
         // not sound either.
         assert!(!treaty_terms_sound([0, 1, 0]));
+    }
+
+    #[test]
+    fn manifest_lines_are_generated_from_facts() {
+        let lines = treaty_manifest_lines();
+        assert!(lines[0].contains("value@4"));
+        assert!(lines[1].contains("code 7"));
+        assert_eq!(treaty_wrapper_order(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn crossing_kinds_come_from_the_manifest_not_appearance() {
+        assert_eq!(treaty_crossing_kinds(), [0, 1, 2, 0, 2, 1]);
+        // Adversarial: sorting by appearance — the sieve's way — is
+        // a different, wrong sort; exactly two crossings wear the
+        // wrong face.
+        let kinds = treaty_crossing_kinds();
+        let looks = treaty_crossing_appearances();
+        assert_ne!(kinds, looks);
+        assert_eq!(
+            kinds
+                .iter()
+                .zip(looks.iter())
+                .filter(|(k, l)| k != l)
+                .count(),
+            2
+        );
     }
     #[test]
     fn twin_facts_would_fail_the_stone_judge() {

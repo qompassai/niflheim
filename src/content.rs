@@ -5134,6 +5134,36 @@ pub const TREATY_CALLBACKS: [&str; 5] = [
     "the envoy's acknowledgement",
 ];
 
+/// The safe wrapper's three parts, in treaty order.
+pub const TREATY_WRAPPER_PARTS: [&str; 3] = ["the declaration", "the firewall", "the terms"];
+
+/// The declared kinds a crossing may be sorted under.
+pub const TREATY_KIND_NAMES: [&str; 3] = ["Stone", "Panel", "Buffer"];
+
+/// The FOE's three exhibits, in sequence (short names for refusals).
+pub const F10_EXHIBITS: [&str; 3] = [
+    "decoy panel",
+    "two crossings waved as one",
+    "plain stone refused",
+];
+
+/// The FOE's three treaty trials (walked after the proof exposes).
+pub const F10_TRIALS: [&str; 3] = [
+    "Crossings walked in both directions under the treaty: out by declaration, back by declaration.",
+    "The forbidden null crossing is refused by name: no crossing carries nothing.",
+    "The panicking callback is contained at the wall: its code is shown, and nothing unwound across.",
+];
+
+/// The four hint rungs for Floor 10's FOE; the fourth names the seam.
+pub fn floor10_foe_hints() -> [&'static str; 4] {
+    [
+        "Exhibit the sieve's three sortings in order; repair all five chambers first.",
+        "Sort the six crossings between the first and second exhibits — by the manifest's declared kind, never by appearance.",
+        "Two of the six wear the wrong face: the painted panel is a panel, and the plain-looking one is a stone.",
+        "The seam: declared kinds run stone, panel, buffer, stone, buffer, panel; walk the trials after the proof exposes Marchenvoy, then strike.",
+    ]
+}
+
 /// The layout statements each side of the line may assert (Two
 /// Crossings). Exactly one per side is true, proven by the Plumb Line
 /// against the real #[repr(C)] record in puzzles.
@@ -5183,6 +5213,12 @@ pub fn floor10_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "Cycle each good's clauses; ask of every clause: who frees, and can two hands free?",
             "The true set leaves double-free unrepresentable: exactly one freer per good, and the freer the good's nature names.",
             "The seam: the lender frees the lent text; the owner frees the returned count; the receiver frees the buffer that outlives its lender.",
+        ],
+        4 => [
+            "Read the manifest as found, then as generated; the seal knows the difference.",
+            "A hand-edited line is refused by the seal — regenerate the manifest from the treaty instead.",
+            "Wrap the crossing in treaty order: declaration first, then its containment, then its terms.",
+            "The seam: the generated lines are computed from the same facts the Plumb Line proved — offsets 0, 4, 8, 10, panic code 7 — and the wrapper assembles declaration, firewall, terms.",
         ],
         _ => [
             "The Plumb Line and the Treatystone are the only authorities here.",
