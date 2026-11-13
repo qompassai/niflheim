@@ -1017,9 +1017,14 @@ fn rebuild_now(
         Screen::Floor7Hub => build_floor7_hub(commands, game, &pal, fonts, stage),
         Screen::Floor8Hub => build_floor8_hub(commands, game, &pal, fonts, stage),
         Screen::Floor9Foe => build_floor9_foe(commands, game, &pal, fonts, stage),
+        Screen::Floor10Foe => build_floor10_foe(commands, game, &pal, fonts, stage),
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
+        Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
         Screen::Floor9Chamber(index) => {
             build_floor9_chamber(commands, game, &pal, fonts, stage, index)
+        }
+        Screen::Floor10Chamber(index) => {
+            build_floor10_chamber(commands, game, &pal, fonts, stage, index)
         }
         Screen::Floor2Chamber(index) => {
             build_floor2_chamber(commands, game, &pal, fonts, stage, index)
@@ -1212,6 +1217,13 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
             "Floor 9 · Chamber {} — {}",
             index + 1,
             content::HOARD_CHAMBERS[index].name
+        ),
+        Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
+        Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
+        Screen::Floor10Chamber(index) => format!(
+            "Floor 10 · Chamber {} — {}",
+            index + 1,
+            content::TREATY_CHAMBERS[index].name
         ),
         Screen::Floor2Chamber(index) => format!(
             "Floor 2 · Chamber {} — {}",
@@ -9619,6 +9631,198 @@ fn build_floor9_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
     );
 }
 
+fn build_floor10_hub(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Treaty of Two Tongues — where two languages describe one type",
+    );
+    for (index, meta) in content::TREATY_CHAMBERS.iter().enumerate() {
+        let rect = geom::door_chamber(index);
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.card),
+            Some((2.0, pal.edge)),
+            0.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 4.0,
+            rect.w - 8.0,
+            meta.name,
+            10.0,
+            false,
+            pal.ink,
+            fonts,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 42.0,
+            rect.w,
+            &format!(
+                "{} · {:?}",
+                index + 1,
+                game.expedition.floor10.chambers[index].state
+            ),
+            9.0,
+            true,
+            pal.ink_dim,
+            fonts,
+        );
+    }
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_foe(),
+        pal.wax,
+        "THE TREATY OF TWO TONGUES",
+        &format!("{:?}", game.expedition.floor10.foe.state),
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::camp_stone(),
+        pal.card,
+        "CAMP",
+        "rest and save",
+    );
+}
+
+fn build_floor10_chamber(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    index: usize,
+) {
+    let meta = &content::TREATY_CHAMBERS[index];
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(commands, pal, fonts, stage, meta.name);
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        meta.name,
+        content::FLOOR10_KEEPER,
+    );
+    let progress = &game.expedition.floor10.chambers[index];
+    build_slot(
+        commands,
+        pal,
+        fonts,
+        stage,
+        progress.state,
+        meta.slot_wants,
+        // Floor10ChamberProgress gains its facet field with the
+        // chamber steps (the Step 1 struct carries state + work).
+        false,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        meta.inscription_title,
+        "read the inscription",
+    );
+    spawn_button(
+        commands,
+        stage,
+        geom::floor10_return(),
+        "Return to the Treaty",
+        pal,
+        false,
+        fonts,
+    );
+    spawn_button(
+        commands,
+        stage,
+        rects::RESET_BTN,
+        "Reset chamber",
+        pal,
+        false,
+        fonts,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+}
+
+fn build_floor10_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Treaty of Two Tongues — the sieve sorts by appearance",
+    );
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Treatystone",
+        "Type is what a thing is; representation is what it looks like.",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        "TREATY DESK",
+        "read the inscription",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+}
+
 fn build_floor9_chamber(
     commands: &mut Commands,
     game: &Game,
@@ -10163,6 +10367,20 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         pal.card,
         content::FLOOR9_NAME,
         if game.expedition.floor9_reachable() {
+            "OPEN"
+        } else {
+            "BARRED"
+        },
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor10(),
+        pal.card,
+        content::FLOOR10_NAME,
+        if game.expedition.floor10_reachable() {
             "OPEN"
         } else {
             "BARRED"
@@ -11375,6 +11593,43 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor9_status,
                     game.expedition.floor9.foe.state == FoeState::Fallen,
+                );
+            } else if index == 9 {
+                let repaired10 = game.expedition.floor10_chambers_repaired();
+                let floor10_status = match game.expedition.floor10.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor10
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor10_reachable() => "BARRED".to_string(),
+                    _ if repaired10 > 0
+                        || game
+                            .expedition
+                            .floor10
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired10}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    10,
+                    floor.domain,
+                    floor.class,
+                    &floor10_status,
+                    game.expedition.floor10.foe.state == FoeState::Fallen,
                 );
             } else {
                 build_square(

@@ -212,6 +212,9 @@ pub enum Screen {
     Floor9Hub,
     Floor9Foe,
     Floor9Chamber(usize),
+    Floor10Hub,
+    Floor10Foe,
+    Floor10Chamber(usize),
     /// A Floor 7 chamber, by index (0-4).
     Floor7Chamber(usize),
     Floor8Chamber(usize),
@@ -357,8 +360,11 @@ pub enum El {
     DoorFloor7,
     DoorFloor8,
     DoorFloor9,
+    DoorFloor10,
     Floor9Door(u8),
+    Floor10Door(u8),
     F9Return,
+    F10Return,
     F9Prediction(u8, u8),
     F9Slot(u8),
     F9Next(u8),
@@ -377,6 +383,7 @@ pub enum El {
     F9LastMile,
     F9Find,
     DoorFoe9,
+    DoorFoe10,
     F9Foe(HoardAction),
     /// A Floor 7 chamber door.
     Floor7Door(u8),
@@ -990,7 +997,9 @@ impl Game {
                 | Screen::Floor7Hub
                 | Screen::Floor8Hub
                 | Screen::Floor9Hub
+                | Screen::Floor10Hub
                 | Screen::Floor9Chamber(_)
+                | Screen::Floor10Chamber(_)
                 | Screen::Floor7Chamber(_)
                 | Screen::Floor8Chamber(_)
                 | Screen::Chamber(_)
@@ -1002,6 +1011,7 @@ impl Game {
                 | Screen::Floor6Foe
                 | Screen::Floor8Foe
                 | Screen::Floor9Foe
+                | Screen::Floor10Foe
                 | Screen::Floor7Foe
                 | Screen::Foe
                 | Screen::Floor2Foe
@@ -1269,7 +1279,8 @@ impl Game {
             | Screen::Floor6Hub
             | Screen::Floor7Hub
             | Screen::Floor8Hub
-            | Screen::Floor9Hub => {
+            | Screen::Floor9Hub
+            | Screen::Floor10Hub => {
                 vec![Verb::Read, Verb::Map]
             }
             Screen::Chamber(_)
@@ -1280,7 +1291,8 @@ impl Game {
             | Screen::Floor6Chamber(_)
             | Screen::Floor7Chamber(_)
             | Screen::Floor8Chamber(_)
-            | Screen::Floor9Chamber(_) => vec![
+            | Screen::Floor9Chamber(_)
+            | Screen::Floor10Chamber(_) => vec![
                 Verb::Examine,
                 Verb::Read,
                 Verb::Prove,
@@ -1295,7 +1307,7 @@ impl Game {
                 Verb::Hint,
                 Verb::Map,
             ],
-            Screen::Floor9Foe | Screen::Floor8Foe => vec![
+            Screen::Floor9Foe | Screen::Floor8Foe | Screen::Floor10Foe => vec![
                 Verb::Examine,
                 Verb::Read,
                 Verb::Enumerate,
@@ -1416,7 +1428,19 @@ pub mod geom {
         Rect::new(240.0, 150.0, 124.0, 124.0)
     }
 
+    /// Floor 10 on Floor 5: the far west of the hub door row —
+    /// the slot door_floor9's own comment reserves for F10, on
+    /// the same row (y=150), clear of the chamber row above
+    /// (ends y=136) and of Floor 9's door (x from 240).
+    pub fn door_floor10() -> Rect {
+        Rect::new(40.0, 150.0, 124.0, 124.0)
+    }
+
     pub fn floor9_return() -> Rect {
+        Rect::new(380.0, 578.0, 376.0, 32.0)
+    }
+
+    pub fn floor10_return() -> Rect {
         Rect::new(380.0, 578.0, 376.0, 32.0)
     }
 
@@ -2095,7 +2119,8 @@ impl Game {
             | Screen::Floor6Hub
             | Screen::Floor7Hub
             | Screen::Floor8Hub
-            | Screen::Floor9Hub => cy == 0 || cell == (5, 4),
+            | Screen::Floor9Hub
+            | Screen::Floor10Hub => cy == 0 || cell == (5, 4),
             Screen::Chamber(_)
             | Screen::Floor2Chamber(_)
             | Screen::Floor3Chamber(_)
@@ -2105,6 +2130,7 @@ impl Game {
             | Screen::Floor7Chamber(_)
             | Screen::Floor8Chamber(_)
             | Screen::Floor9Chamber(_)
+            | Screen::Floor10Chamber(_)
             | Screen::Foe
             | Screen::Floor2Foe
             | Screen::Floor3Foe
@@ -2113,6 +2139,7 @@ impl Game {
             | Screen::Floor6Foe
             | Screen::Floor8Foe
             | Screen::Floor9Foe
+            | Screen::Floor10Foe
             | Screen::Floor7Foe => (8..10).contains(&cx) && (2..4).contains(&cy) || cell == (2, 7),
             Screen::Title => true,
         }
@@ -2422,8 +2449,11 @@ impl Game {
                          one thread under a single posted order."
                     }
                     Screen::Floor9Foe => content::HOARDSTONE_TEXT,
+                    Screen::Floor10Foe => content::TREATYSTONE_TEXT,
                     Screen::Floor9Hub => content::FLOOR9_INTRO,
+                    Screen::Floor10Hub => content::FLOOR10_INTRO,
                     Screen::Floor9Chamber(index) => content::F9_EXAMINE_TEXTS[index],
+                    Screen::Floor10Chamber(index) => content::F10_EXAMINE_TEXTS[index],
                     Screen::Floor8Hub => {
                         "The Stillroom of Hours: suspended bells and sleeping messengers, time kept in jars."
                     }
@@ -3117,6 +3147,14 @@ impl Game {
                     self.say(StatusKind::Refusal, "The Hoard Beneath is barred: the Veilworks must stand complete — five chambers repaired and the Thing Behind the Veil fallen.");
                 }
             }
+            El::DoorFloor10 => {
+                if self.expedition.floor10_reachable() {
+                    self.enter_screen(Screen::Floor10Hub);
+                    self.say(StatusKind::Info, content::FLOOR10_INTRO);
+                } else {
+                    self.say(StatusKind::Refusal, "The Treaty of Two Tongues is barred: Stratum III opens only when the Stratum II wardens stand fallen — FOEs 4 and 5, and at least two of FOEs 6, 7, and 8.");
+                }
+            }
             El::Floor9Door(index) => {
                 let index = usize::from(index);
                 if self.screen != Screen::Floor9Hub || index >= 5 {
@@ -3130,6 +3168,20 @@ impl Game {
                 }
                 self.enter_screen(Screen::Floor9Chamber(index));
                 self.say(StatusKind::Info, content::FLOOR9_CHAMBER_INTROS[index]);
+            }
+            El::Floor10Door(index) => {
+                let index = usize::from(index);
+                if self.screen != Screen::Floor10Hub || index >= 5 {
+                    return;
+                }
+                if index > 0
+                    && self.expedition.floor10.chambers[index - 1].state != ChamberState::Repaired
+                {
+                    self.say(StatusKind::Refusal, "Repair the prior chamber first.");
+                    return;
+                }
+                self.enter_screen(Screen::Floor10Chamber(index));
+                self.say(StatusKind::Info, content::FLOOR10_CHAMBER_INTROS[index]);
             }
             El::F9Prediction(row, field) => {
                 if self.screen == Screen::Floor9Chamber(0)
@@ -3262,6 +3314,22 @@ impl Game {
                     );
                 }
             }
+            El::DoorFoe10 => {
+                if self.screen == Screen::Floor10Hub
+                    && self.expedition.floor10_chambers_repaired() == 5
+                {
+                    self.enter_screen(Screen::Floor10Foe);
+                    self.say(
+                        StatusKind::Info,
+                        "The sieve sorts by appearance: a painted panel waved through as a stone. Exhibit them in sequence.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "Repair all five chambers before entering The Treaty of Two Tongues.",
+                    );
+                }
+            }
             El::F9Block(_) | El::F9Suite | El::F9LastMile | El::F9Find => {
                 if self.screen != Screen::Floor9Chamber(4)
                     || self.expedition.floor9.chambers[3].state != ChamberState::Repaired
@@ -3388,6 +3456,12 @@ impl Game {
                 if matches!(self.screen, Screen::Floor9Chamber(_) | Screen::Floor9Foe) {
                     self.enter_screen(Screen::Floor9Hub);
                     self.say(StatusKind::Info, content::FLOOR9_INTRO);
+                }
+            }
+            El::F10Return => {
+                if matches!(self.screen, Screen::Floor10Chamber(_) | Screen::Floor10Foe) {
+                    self.enter_screen(Screen::Floor10Hub);
+                    self.say(StatusKind::Info, content::FLOOR10_INTRO);
                 }
             }
             El::DoorFloor8 => {
@@ -7550,6 +7624,7 @@ impl Game {
                 Screen::Floor7Hub => format!("Floor 7 — {}", content::FLOOR7_NAME),
                 Screen::Floor8Hub => format!("Floor 8 — {}", content::FLOOR8_NAME),
                 Screen::Floor9Hub => format!("Floor 9 — {}", content::FLOOR9_NAME),
+                Screen::Floor10Hub => format!("Floor 10 — {}", content::FLOOR10_NAME),
                 _ => format!("Floor 1 — {}", content::FLOOR_NAME),
             },
             ReadingKind::MasterPlan => "The Master Plan".to_string(),
@@ -7693,6 +7768,7 @@ impl Game {
                 Screen::Floor7Hub => content::FLOOR7_INTRO.to_string(),
                 Screen::Floor8Hub => content::FLOOR8_INTRO.to_string(),
                 Screen::Floor9Hub => content::FLOOR9_INTRO.to_string(),
+                Screen::Floor10Hub => content::FLOOR10_INTRO.to_string(),
                 _ => content::FLOOR_INTRO.to_string(),
             },
             ReadingKind::MasterPlan => content::MASTER_PLAN.to_string(),
@@ -7865,6 +7941,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor7Chamber(_)
         | Screen::Floor8Chamber(_)
         | Screen::Floor9Chamber(_)
+        | Screen::Floor10Chamber(_)
         | Screen::Foe
         | Screen::Floor2Foe
         | Screen::Floor3Foe
@@ -7873,6 +7950,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor6Foe
         | Screen::Floor8Foe
         | Screen::Floor9Foe
+        | Screen::Floor10Foe
         | Screen::Floor7Foe
         | Screen::Floor3Hub
         | Screen::Floor4Hub
@@ -7880,7 +7958,8 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor6Hub
         | Screen::Floor7Hub
         | Screen::Floor8Hub
-        | Screen::Floor9Hub => {
+        | Screen::Floor9Hub
+        | Screen::Floor10Hub => {
             els.push((El::TabFloor, rects::TAB_FLOOR));
             els.push((El::TabMap, rects::TAB_MAP));
             els.push((El::TabLog, rects::TAB_LOG));
@@ -7923,6 +8002,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::DoorFloor6, geom::door_floor6()));
             els.push((El::DoorFloor7, geom::door_floor7()));
             els.push((El::DoorFloor9, geom::door_floor9()));
+            els.push((El::DoorFloor10, geom::door_floor10()));
         }
         Screen::Floor7Hub => {
             els.push((El::CampStone, geom::camp_stone()));
@@ -7938,6 +8018,13 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
                 els.push((El::Floor9Door(index as u8), geom::door_chamber(index)));
             }
         }
+        Screen::Floor10Hub => {
+            els.push((El::DoorFoe10, geom::door_foe()));
+            els.push((El::CampStone, geom::camp_stone()));
+            for index in 0..5 {
+                els.push((El::Floor10Door(index as u8), geom::door_chamber(index)));
+            }
+        }
         Screen::Floor9Chamber(index) => {
             els.push((El::F9Return, geom::floor9_return()));
             els.push((El::Desk, geom::desk()));
@@ -7948,6 +8035,13 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
                     .into_iter()
                     .map(|(el, rect, _)| (el, rect)),
             );
+            layout_seal(&mut els, game);
+        }
+        Screen::Floor10Chamber(_) => {
+            els.push((El::F10Return, geom::floor10_return()));
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.push((El::ResetChamber, rects::RESET_BTN));
             layout_seal(&mut els, game);
         }
         Screen::Floor8Hub => {
@@ -8159,6 +8253,12 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
                     .into_iter()
                     .map(|(e, r, _)| (e, r)),
             );
+            layout_seal(&mut els, game);
+        }
+        Screen::Floor10Foe => {
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.push((El::F10Return, geom::floor10_return()));
             layout_seal(&mut els, game);
         }
         Screen::Floor8Foe => {
@@ -12489,6 +12589,59 @@ mod floor9_scaffolding_tests {
         );
         assert_eq!(game.expedition.floor9.foe.state, FoeState::Standing);
         assert!(!game.expedition.floor9.chambers[0].facet);
+    }
+    #[test]
+    fn floor10_door_geometry_and_pointer_entry() {
+        let door = geom::door_floor10();
+        assert_eq!((door.w, door.h), (124.0, 124.0));
+        assert!(!overlap(door, geom::door_floor9()));
+        assert!(!overlap(door, geom::door_floor7()));
+        let mut game = Game::new();
+        game.screen = Screen::Floor5Hub;
+        for (el, rect) in layout(&game) {
+            if matches!(
+                el,
+                El::CampStone
+                    | El::DoorFoe5
+                    | El::DoorFloor6
+                    | El::DoorFloor7
+                    | El::DoorFloor9
+                    | El::Floor5Door(_)
+            ) {
+                assert!(!overlap(door, rect), "{el:?}");
+            }
+        }
+        assert!(!overlap(door, rects::PANEL));
+        game.expedition.floor4.foe.state = FoeState::Fallen;
+        game.expedition.floor5.foe.state = FoeState::Fallen;
+        game.expedition.floor6.foe.state = FoeState::Fallen;
+        game.expedition.floor7.foe.state = FoeState::Fallen;
+        game.pointer_down(door.cx(), door.cy());
+        game.pointer_up(door.cx(), door.cy());
+        assert_eq!(game.screen, Screen::Floor10Hub);
+        let first = geom::door_chamber(0);
+        game.pointer_down(first.cx(), first.cy());
+        game.pointer_up(first.cx(), first.cy());
+        assert_eq!(game.screen, Screen::Floor10Chamber(0));
+        game.activate(El::F10Return);
+        assert_eq!(game.screen, Screen::Floor10Hub);
+    }
+
+    #[test]
+    fn floor10_barred_and_ordered_doors_refuse() {
+        let mut game = Game::new();
+        game.screen = Screen::Floor5Hub;
+        game.activate(El::DoorFloor10);
+        assert_eq!(game.screen, Screen::Floor5Hub);
+        assert!(game.status.contains("Stratum II wardens"));
+        game.screen = Screen::Floor10Hub;
+        for index in [1, 4, 255] {
+            game.activate(El::Floor10Door(index));
+            assert_eq!(game.screen, Screen::Floor10Hub);
+        }
+        game.screen = Screen::Hub;
+        game.activate(El::Floor10Door(0));
+        assert_eq!(game.screen, Screen::Hub);
     }
 }
 

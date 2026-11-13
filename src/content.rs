@@ -5025,6 +5025,73 @@ pub const F9_EXAMINE_TEXTS: [&str; 5] = [
     "Ten operations on a slate beside the Heapwarden's Trio.",
     "Eight strings beside sequential arena blocks and a reset lever.",
 ];
+/// Floor 10 — The Treaty of Two Tongues, where two languages describe one type.
+pub const FLOOR10_NAME: &str = "The Treaty of Two Tongues";
+pub const FLOOR10_KEEPER: &str = "Marchenvoy";
+pub const FLOOR10_INTRO: &str = "A treaty hall where two tongues describe one type. Marchenvoy keeps the crossings: every value that passes states what it is, and its representation travels with it.";
+pub const TREATY_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "Two Crossings",
+        room: "Two Crossings",
+        inscription_title: "Both Directions, Both Layouts",
+        inscription: "Walk a value across the treaty line and back, stating the layout on each side. The Plumb Line proves each statement against a real #[repr(C)] type.",
+        demonstration: "Marchenvoy walks the crossing in both directions. A statement about either side is checked against the type's real layout, not its portrait.",
+        slot_wants: "ROUND TRIP + LAYOUT STATEMENTS",
+        prove_label: "File the crossing",
+    },
+    ChamberMeta {
+        name: "The Treaty Stone",
+        room: "The Treaty Stone",
+        inscription_title: "Offsets From Both Sides",
+        inscription: "The stone is #[repr(C)]: assert its four field offsets from both sides of the line. A mis-cut twin is exhibited failing both sides' assertions.",
+        demonstration: "Steppers set each field's claimed offset. The true offsets come from offset_of! on the real struct; the twin's failure is walked, not merely asserted.",
+        slot_wants: "FIELD OFFSETS + TWIN FAILURE",
+        prove_label: "File the offsets",
+    },
+    ChamberMeta {
+        name: "The Callback Wall",
+        room: "The Callback Wall",
+        inscription_title: "Every Callback Priced",
+        inscription: "Five callbacks arrive from the far side; assign each its outcome — returned, treaty error, or contained panic. One callback's cost was never priced; price it.",
+        demonstration: "The firewall turns the panicking callback into the treaty's stated error code. Nothing unwinds across the line.",
+        slot_wants: "CALLBACK OUTCOMES + THE UNPRICED COST",
+        prove_label: "File the outcomes",
+    },
+    ChamberMeta {
+        name: "The Ownership Terms",
+        room: "The Ownership Terms",
+        inscription_title: "One Freer, By Construction",
+        inscription: "Three goods cross the line. Draft each good's terms — who frees, who may hold — by cycling clauses. The true clause set leaves no term permitting two freers.",
+        demonstration: "Marchenvoy reads each drafted term aloud. A double-free is not refused here; under the true terms it cannot be written.",
+        slot_wants: "TERMS FOR THREE GOODS",
+        prove_label: "File the terms",
+    },
+    ChamberMeta {
+        name: "The Generated Manifest",
+        room: "The Generated Manifest",
+        inscription_title: "Generated, Never Hand-Edited",
+        inscription: "The manifest is generated from the treaty, never hand-edited; a hand-edited line is exhibited and refused by the seal. Regenerate it, then assemble the safe wrapper's three parts in order.",
+        demonstration: "The seal refuses the edited line by name. The regenerated manifest and the ordered wrapper are checked against the treaty.",
+        slot_wants: "REGENERATED MANIFEST + WRAPPER ORDER",
+        prove_label: "File the manifest",
+    },
+];
+pub const FLOOR10_CHAMBER_INTROS: [&str; 5] = [
+    "Two Crossings: walk a value across the treaty line and back, stating the layout on each side.",
+    "The Treaty Stone: assert the stone's four field offsets from both sides, and walk its twin's failure.",
+    "The Callback Wall: assign five callbacks their outcomes, and price the one nobody priced.",
+    "The Ownership Terms: draft terms for three goods so that no two freers can exist.",
+    "The Generated Manifest: regenerate the manifest and assemble the safe wrapper in order.",
+];
+pub const F10_EXAMINE_TEXTS: [&str; 5] = [
+    "A treaty line on the floor, a value mid-crossing, and the Plumb Line hung beside it.",
+    "A stone cut to #[repr(C)], four field marks, and its mis-cut twin under cloth.",
+    "A wall of five callback bells; one cord is frayed where its price should hang.",
+    "Three goods on the treaty table, each with a slate of unsigned clauses.",
+    "A manifest press, a refused hand-edited line, and three unassembled wrapper parts.",
+];
+pub const TREATYSTONE_TEXT: &str = "The Treatystone — Type is what a thing is; representation is what it looks like. The treaty holds only where both sides assert the same offsets from the same declaration.";
+
 pub fn floor9_chamber_hints(chamber: usize) -> [&'static str; 4] {
     if chamber == 0 {
         return [
