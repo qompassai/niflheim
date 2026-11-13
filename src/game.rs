@@ -371,6 +371,9 @@ pub enum El {
     F10Offset(u8),
     F10Twin,
     F10Judge,
+    F10Outcome(u8),
+    F10Price,
+    F10Term(u8),
     F9Prediction(u8, u8),
     F9Slot(u8),
     F9Next(u8),
@@ -3490,6 +3493,8 @@ impl Game {
                     match index {
                         0 => self.say(StatusKind::Info, crate::puzzles::treaty_exhibit()),
                         1 => self.say(StatusKind::Info, crate::puzzles::treaty_stone_exhibit()),
+                        2 => self.say(StatusKind::Info, crate::puzzles::treaty_callback_exhibit()),
+                        3 => self.say(StatusKind::Info, crate::puzzles::treaty_terms_exhibit()),
                         _ => self.say(StatusKind::Info, content::TREATYSTONE_TEXT),
                     }
                 }
@@ -3575,6 +3580,39 @@ impl Game {
                             "Marchenvoy finds the stone unproven: offsets or the \
                              twin's failure still mismatch.",
                         );
+                    }
+                }
+                self.changed();
+            }
+            El::F10Outcome(cb) => {
+                if self.screen == Screen::Floor10Chamber(2) {
+                    let p = &mut self.expedition.floor10.chambers[2];
+                    if p.state != ChamberState::Repaired && (cb as usize) < 5 {
+                        let slot = &mut p.work.outcomes[cb as usize];
+                        *slot = (*slot + 1) % 3;
+                    }
+                }
+                self.changed();
+            }
+            El::F10Price => {
+                if self.screen == Screen::Floor10Chamber(2)
+                    && self.expedition.floor10.chambers[2].state != ChamberState::Repaired
+                {
+                    self.expedition.floor10.chambers[2].work.priced = true;
+                    self.say(
+                        StatusKind::Info,
+                        "The envoy's acknowledgement is priced at the wall's rate; \
+                         the schedule is complete.",
+                    );
+                }
+                self.changed();
+            }
+            El::F10Term(good) => {
+                if self.screen == Screen::Floor10Chamber(3) {
+                    let p = &mut self.expedition.floor10.chambers[3];
+                    if p.state != ChamberState::Repaired && (good as usize) < 3 {
+                        let slot = &mut p.work.terms[good as usize];
+                        *slot = (*slot + 1) % 3;
                     }
                 }
                 self.changed();
@@ -12983,10 +13021,10 @@ pub fn floor9_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
     out
 }
 
-/// Pointer controls for Floor 10 chambers 0 and 1, with authored labels.
+/// Pointer controls for Floor 10 chambers 0-3, with authored labels.
 pub fn floor10_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
     let mut out: Vec<(El, Rect, String)> = Vec::new();
-    if chamber >= 2 {
+    if chamber >= 4 {
         return out;
     }
     let w = &game.expedition.floor10.chambers[chamber].work;
@@ -13016,6 +13054,39 @@ pub fn floor10_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
                         "{} side states: {}",
                         if side == 0 { "Near" } else { "Far" },
                         content::TREATY_LAYOUT_STATEMENTS[side as usize][idx]
+                    ),
+                ));
+            }
+        }
+        2 => {
+            out.push((
+                El::F10Price,
+                Rect::new(380.0, 150.0, 376.0, 32.0),
+                format!("Price the unpriced callback: {}", w.priced),
+            ));
+            for cb in 0..5u8 {
+                let idx = w.outcomes[cb as usize] as usize;
+                out.push((
+                    El::F10Outcome(cb),
+                    Rect::new(808.0, 194.0 + f32::from(cb) * 40.0, 436.0, 34.0),
+                    format!(
+                        "{}: {}",
+                        content::TREATY_CALLBACKS[cb as usize],
+                        content::TREATY_OUTCOME_NAMES[idx]
+                    ),
+                ));
+            }
+        }
+        3 => {
+            for good in 0..3u8 {
+                let idx = w.terms[good as usize] as usize;
+                out.push((
+                    El::F10Term(good),
+                    Rect::new(808.0, 194.0 + f32::from(good) * 40.0, 436.0, 34.0),
+                    format!(
+                        "{}: {}",
+                        content::TREATY_GOODS[good as usize],
+                        content::TREATY_TERM_CLAUSES[good as usize][idx]
                     ),
                 ));
             }
@@ -13848,6 +13919,97 @@ mod floor10_step2_gui_tests {
                 r.message()
             ),
             Ok(_) => panic!("twin offsets must not file"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod floor10_step3_gui_tests {
+    use super::*;
+
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed());
+        click(g, El::SealConfirm);
+    }
+
+    fn earn(g: &mut Game) {
+        // Chambers 0 and 1 stand repaired (earned in the Step 2 tests);
+        // the ordered gate requires them before 2 and 3 may file.
+        g.expedition.floor10.chambers[0].state = ChamberState::Repaired;
+        g.expedition.floor10.chambers[1].state = ChamberState::Repaired;
+        g.screen = Screen::Floor10Hub;
+        click(g, El::Floor10Door(2));
+        click(g, El::F10Watch);
+        for (cb, target) in [(0u8, 0u8), (1, 1), (2, 0), (3, 2), (4, 1)] {
+            for _ in 0..target {
+                click(g, El::F10Outcome(cb));
+            }
+        }
+        click(g, El::F10Price);
+        repair(g);
+        click(g, El::F10Return);
+        click(g, El::Floor10Door(3));
+        click(g, El::F10Watch);
+        for (good, target) in [(0u8, 0u8), (1, 1), (2, 1)] {
+            for _ in 0..target {
+                click(g, El::F10Term(good));
+            }
+        }
+        repair(g);
+    }
+
+    #[test]
+    fn floor10_chambers_2_and_3_earn_by_pointer() {
+        let mut game = Game::new();
+        earn(&mut game);
+        assert_eq!(game.expedition.floor10_chambers_repaired(), 4);
+        assert!(game.expedition.floor10.chambers[2].facet);
+        assert!(game.expedition.floor10.chambers[3].facet);
+    }
+
+    #[test]
+    fn floor10_wall_judge_rejects_all_returned() {
+        let mut game = Game::new();
+        game.expedition.floor10.chambers[0].state = ChamberState::Repaired;
+        game.expedition.floor10.chambers[1].state = ChamberState::Repaired;
+        // All five callbacks left at "returned", and priced: the
+        // firewall's true outcomes are not all returns.
+        game.expedition.floor10.chambers[2].work.priced = true;
+        assert!(!game.expedition.floor10_diagnosed(2));
+        match game.expedition.floor10_file_proof(2) {
+            Err(r) => assert!(
+                r.message().contains("CALLBACK OUTCOMES"),
+                "unexpected refusal: {}",
+                r.message()
+            ),
+            Ok(_) => panic!("all-returned outcomes must not file"),
+        }
+    }
+
+    #[test]
+    fn floor10_terms_judge_rejects_both_free() {
+        let mut game = Game::new();
+        game.expedition.floor10.chambers[0].state = ChamberState::Repaired;
+        game.expedition.floor10.chambers[1].state = ChamberState::Repaired;
+        game.expedition.floor10.chambers[2].state = ChamberState::Repaired;
+        game.expedition.floor10.chambers[3].work.terms = [2, 2, 2];
+        assert!(!game.expedition.floor10_diagnosed(3));
+        match game.expedition.floor10_file_proof(3) {
+            Err(r) => assert!(
+                r.message().contains("TERMS FOR THREE GOODS"),
+                "unexpected refusal: {}",
+                r.message()
+            ),
+            Ok(_) => panic!("both-free terms must not file"),
         }
     }
 }

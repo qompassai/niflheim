@@ -4087,6 +4087,111 @@ pub fn treaty_twin_exhibit() -> String {
     )
 }
 
+/// The treaty's stated error code for a contained panic: the code the
+/// firewall speaks when a far-side callback faults. It never unwinds
+/// across the line.
+pub const TREATY_PANIC_CODE: u8 = 7;
+
+/// What a far-side callback does when invoked, as declared in the
+/// treaty schedule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CallbackFate {
+    Returns,
+    Errors(u8),
+    Panics,
+}
+
+const CALLBACK_FATES: [CallbackFate; 5] = [
+    CallbackFate::Returns,
+    CallbackFate::Errors(3),
+    CallbackFate::Returns,
+    CallbackFate::Panics,
+    CallbackFate::Errors(5),
+];
+
+/// Invoke one callback as the far side runs it — uncontained.
+fn invoke_callback(fate: CallbackFate) -> Result<i32, u8> {
+    match fate {
+        CallbackFate::Returns => Ok(0),
+        CallbackFate::Errors(code) => Err(code),
+        CallbackFate::Panics => panic!("the far side's callback faults"),
+    }
+}
+
+/// The firewall: invoke behind catch_unwind, so a panic becomes the
+/// treaty's stated code instead of unwinding across the line. The
+/// outcome class is 0 (returned), 1 (treaty error), 2 (contained).
+fn firewall_outcome(fate: CallbackFate) -> u8 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| invoke_callback(fate))) {
+        Ok(Ok(_)) => 0,
+        Ok(Err(_)) => 1,
+        Err(_) => 2,
+    }
+}
+
+/// The five callbacks' true outcome classes, run through the firewall.
+pub fn treaty_callback_outcomes() -> [u8; 5] {
+    CALLBACK_FATES.map(firewall_outcome)
+}
+
+/// The exhibit text for the Callback Wall: the schedule as declared,
+/// the stated panic code, and the one callback the schedule never
+/// priced (index 4, the envoy's acknowledgement).
+pub fn treaty_callback_exhibit() -> String {
+    format!(
+        "Five callbacks stand in the wall's schedule: the stone-reader's \
+         report (returns), the far side's lookup (treaty error 3), the \
+         tally-keeper's sum (returns), the echo (faults — the firewall \
+         contains it as code {TREATY_PANIC_CODE}, and it never unwinds \
+         across), and the envoy's acknowledgement (treaty error 5). The \
+         acknowledgement's price was never entered; price it."
+    )
+}
+
+// Who frees, in the Ownership Terms: 0 = the lender/owner side,
+// 1 = the receiver side, 2 = both sides, 3 = no one.
+const TERM_FREERS: [[u8; 3]; 3] = [
+    [0, 1, 2], // the lent text: lender / borrower / both
+    [1, 0, 2], // the borrowed count: borrower / owner / both
+    [0, 1, 2], // the outliving buffer: lender / receiver / both
+];
+
+/// The freer each good's nature requires: the lent text returns to
+/// its lender; the borrowed count returns to its owner; the buffer
+/// that outlives its lender belongs to its receiver.
+const TERM_REQUIRED_FREER: [u8; 3] = [0, 0, 1];
+
+/// The true clause for each good, found by matching each clause's
+/// freer against the freer the good's nature requires. A clause
+/// naming both sides (or no one) can never be the true term: the
+/// true set makes double-free unrepresentable.
+pub fn treaty_true_terms() -> [u8; 3] {
+    let mut truth = [0u8; 3];
+    for (good, freers) in TERM_FREERS.iter().enumerate() {
+        for (clause, freer) in freers.iter().enumerate() {
+            if *freer == TERM_REQUIRED_FREER[good] {
+                truth[good] = clause as u8;
+            }
+        }
+    }
+    truth
+}
+
+/// Whether a drafted term set is sound: every good's chosen clause
+/// names exactly the required single freer.
+pub fn treaty_terms_sound(terms: [u8; 3]) -> bool {
+    (0..3).all(|g| TERM_FREERS[g][terms[g] as usize] == TERM_REQUIRED_FREER[g])
+}
+
+/// The exhibit text for the Ownership Terms.
+pub fn treaty_terms_exhibit() -> String {
+    "Three goods cross under drafted terms: the lent text, the \
+     borrowed count, and the buffer that outlives its lender. Of every \
+     clause ask two questions: who frees — and can two hands free? A \
+     term set in which any good has two freers (or none) leaves \
+     double-free written into the treaty."
+        .to_string()
+}
 #[cfg(test)]
 mod treaty_step_tests {
     use super::*;
@@ -4114,6 +4219,38 @@ mod treaty_step_tests {
         assert!(treaty_twin_exhibit().contains("value at 1"));
     }
 
+    #[test]
+    fn callback_outcomes_run_through_the_firewall() {
+        assert_eq!(treaty_callback_outcomes(), [0, 1, 0, 2, 1]);
+    }
+
+    #[test]
+    fn the_panic_is_real_and_only_the_firewall_contains_it() {
+        // Adversarial: uncontained, the echo callback truly panics;
+        // containment is the firewall's doing, not the callback's.
+        let raw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            invoke_callback(CallbackFate::Panics)
+        }));
+        assert!(raw.is_err());
+        assert_eq!(firewall_outcome(CallbackFate::Panics), 2);
+        assert_eq!(TREATY_PANIC_CODE, 7);
+    }
+
+    #[test]
+    fn true_terms_name_exactly_one_freer_per_good() {
+        assert_eq!(treaty_true_terms(), [0, 1, 1]);
+        assert!(treaty_terms_sound(treaty_true_terms()));
+    }
+
+    #[test]
+    fn double_free_terms_are_unsound() {
+        // Adversarial: clause 2 names both sides as freer for goods 0
+        // and 2 and the count — a treaty written for double-free.
+        assert!(!treaty_terms_sound([2, 2, 2]));
+        // The lender freeing the outliving buffer is use-after-free,
+        // not sound either.
+        assert!(!treaty_terms_sound([0, 1, 0]));
+    }
     #[test]
     fn twin_facts_would_fail_the_stone_judge() {
         // Adversarial: claims copied from the packed twin must not
