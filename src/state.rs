@@ -1187,6 +1187,16 @@ pub struct TreatyWork {
     /// C2: the stone has been judged.
     #[serde(default)]
     pub judged: bool,
+    /// C3: the outcome assigned to each of the five callbacks
+    /// (0 returned, 1 treaty error, 2 contained panic).
+    #[serde(default)]
+    pub outcomes: [u8; 5],
+    /// C3: the unpriced callback has been priced.
+    #[serde(default)]
+    pub priced: bool,
+    /// C4: the clause chosen for each of the three goods.
+    #[serde(default)]
+    pub terms: [u8; 3],
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -5157,6 +5167,8 @@ impl Expedition {
                     && work.twin_failed
                     && work.offsets == crate::puzzles::treaty_offsets().map(|o| o as u8)
             }
+            2 => work.priced && work.outcomes == crate::puzzles::treaty_callback_outcomes(),
+            3 => work.terms == crate::puzzles::treaty_true_terms(),
             _ => false,
         }
     }

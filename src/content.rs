@@ -5095,6 +5095,45 @@ pub const TREATYSTONE_TEXT: &str = "The Treatystone — Type is what a thing is;
 /// The Treaty Stone's four fields, in declaration order.
 pub const TREATY_STONE_FIELDS: [&str; 4] = ["tag", "value", "flag", "tail"];
 
+/// The three outcome classes a callback may be assigned.
+pub const TREATY_OUTCOME_NAMES: [&str; 3] = ["Returned", "Treaty error", "Contained panic"];
+
+/// The three goods of the Ownership Terms, in order.
+pub const TREATY_GOODS: [&str; 3] = [
+    "the lent text",
+    "the borrowed count",
+    "the buffer that outlives its lender",
+];
+
+/// The clauses cyclable per good in the Ownership Terms; exactly one
+/// per good is true (see puzzles::treaty_true_terms).
+pub const TREATY_TERM_CLAUSES: [[&str; 3]; 3] = [
+    [
+        "The lender frees; the borrower holds and never frees.",
+        "The borrower frees when the reading ends.",
+        "Both sides free, each in its turn.",
+    ],
+    [
+        "The borrower frees the count when spent.",
+        "The count returns to its owner, who alone frees it.",
+        "Both sides free, each in its turn.",
+    ],
+    [
+        "The lender frees it at the crossing.",
+        "The receiver frees it: ownership crossed with the buffer.",
+        "Both sides free, lender first.",
+    ],
+];
+
+/// The five callbacks of the Callback Wall, in schedule order.
+pub const TREATY_CALLBACKS: [&str; 5] = [
+    "the stone-reader's report",
+    "the far side's lookup",
+    "the tally-keeper's sum",
+    "the echo",
+    "the envoy's acknowledgement",
+];
+
 /// The layout statements each side of the line may assert (Two
 /// Crossings). Exactly one per side is true, proven by the Plumb Line
 /// against the real #[repr(C)] record in puzzles.
@@ -5132,6 +5171,18 @@ pub fn floor10_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "The seam: the offsets are 0, 4, 8, 10 — padding after the \
              tag and the flag is part of the treaty, and the packed twin \
              (0, 1, 5, 7) is the layout that ignores it.",
+        ],
+        2 => [
+            "Read the wall's exhibit: five callbacks, their declared fates, one price missing.",
+            "Assign each callback the outcome the treaty gives it — returned, treaty error, or a panic the firewall contains.",
+            "A panic never unwinds across the line; the firewall states its code. Price the callback the schedule forgot.",
+            "The seam: returned, error, returned, contained panic (code 7), error — and the envoy's acknowledgement is the unpriced one; price it.",
+        ],
+        3 => [
+            "Read the three goods in the exhibit; each crosses under drafted terms.",
+            "Cycle each good's clauses; ask of every clause: who frees, and can two hands free?",
+            "The true set leaves double-free unrepresentable: exactly one freer per good, and the freer the good's nature names.",
+            "The seam: the lender frees the lent text; the owner frees the returned count; the receiver frees the buffer that outlives its lender.",
         ],
         _ => [
             "The Plumb Line and the Treatystone are the only authorities here.",
