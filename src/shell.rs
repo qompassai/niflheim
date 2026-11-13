@@ -9822,6 +9822,9 @@ fn build_floor10_foe(
         "THE RULE",
         "read the inscription",
     );
+    for (_, r, label) in crate::game::floor10_foe_controls(game) {
+        spawn_button(commands, stage, r, &label, pal, false, fonts);
+    }
 }
 
 fn build_floor9_chamber(
