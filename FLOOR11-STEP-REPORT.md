@@ -212,3 +212,23 @@ Step 2 implementation commit: the local commit carrying this section,
 is appended in the final metadata record after the gated commit is made.
 Commission 1 mechanics are complete. Chambers 3–5 and the FOE remain for
 Commissions 2/3; no whole-floor completion or Runestone/loot award is claimed.
+
+### Final resume record — Commission 1 PASS
+
+| Gated step | Local commit | Full-suite gates |
+| --- | --- | --- |
+| Step 1 | 77ec3e11787e5483eb16d4a2ec896368c5805f85 | 379 unit + 2 integration + 1 doctest = 382 passed; 0 failures |
+| Step 2 | 8573d6f3ddc3774e02cae9a6114e494b6b1ce358 | 395 unit + 2 integration + 1 doctest = 398 passed; 0 failures |
+
+Both step commits have all seven SPEC §3 gates green. This final metadata
+record and FLOOR11-C1R.done are a documentation-only follow-up so the report
+can contain exact hashes of both already-gated commits. No runtime changes
+after the gates; no repeated cargo gates claimed for documentation alone.
+Deltas from the resume base: six Rust files changed (content, core, game,
+puzzles, shell, state); report updated with the original 69-line blocked
+section intact; FLOOR11-C1R.done created. Twenty-two permanent tests added,
+eleven validation and eleven adversarial. No failures, skipped required
+gates, dependencies, unsafe code, merge, rebase, or push. No open question
+blocks this commission. Await Pax's next commission for the remaining floor.
+
+VERDICT: PASS — Floor 11 Commission 1 resumed under D-1441; Steps 1 and 2 complete and locally committed.
