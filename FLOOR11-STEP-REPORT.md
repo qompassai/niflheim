@@ -131,3 +131,84 @@ before all passing gates. No remaining gate failures or unavailable checks.
 Step 1 commit: the local commit carrying this section, titled
 “Floor 11 Step 1: scaffold the Second Tongue and save v11”. Exact hash is
 recorded in the Step 2 report after Step 1 is committed. Step 2 has not begun.
+
+### Resume Step 2 — Hashmark Die and Foreign Scriptorium
+
+Step 1 was gated and committed as
+77ec3e11787e5483eb16d4a2ec896368c5805f85 BEFORE Step 2 began.
+D-1441 is applied: the following named content.rs tables are the floor's
+canon and the stable data surface for Floor 15 (SPEC §5.1 conventions):
+
+| Name | Authored content / meaning |
+| --- | --- |
+| RUNE_BRIEFS | Five briefs in fixed order: one mark; three framed marks; two rows of two; two seeds plus three trailing marks; empty page. Rows 4/5 are the required edges. |
+| RUNE_EXPANSIONS | Literal outputs `#`, `[# # #]`, `##\n##`, `# # ###`, and the empty string. rune_hashmark_totals() counts the actual `#` bytes: [1,3,4,5,0]. No independent answer table in the judge. |
+| RUNE_COUNT_MAX | Prediction stepper maximum 9, allowing both exact and plausible wrong counts, including zero. |
+| RUNE_PAGES | Four worked resolution contexts, each with four ordered named occurrences: __rune/ink, item/__slot, __ink copied-text counter-example, temp/result. Three hygienic pages preserve caller context; the copied-text page deliberately exhibits capture. Each page is separately readable through real page buttons. |
+| RUNE_MARKS_KEY | [0b0101,0b1010,0b1110,0b1001]; bit n marks occurrence n as die-owned; unset means room-owned. All four pages mix owners. |
+| RUNE_CAPTURE_PAGE | Zero-based 2 (displayed page 3), the only captured page: a pasted room-intended __ink use resolves to the die's binder. |
+| RUNE_CAPTURE_NOT_YET | u8::MAX (255), distinct from every page index; both RuneWork::default and an omitted serde field use this named sentinel. |
+| RUNE_CHAMBERS / F11_EXAMINE_TEXTS | Established ChamberMeta shape, proof-kind labels, inscriptions, demonstrations, and examine text. floor11_chamber_hints supplies four rungs per implemented chamber; fourth names the seam. |
+
+Implemented: pure table-based judges; serde-defaulted predictions/judged,
+marks/capture_found; current-work proof filing, diagnosed → two-step seal →
+repaired; prior-repair ordering; first-three-rung facets/fourth-rung loss;
+immutable repaired controls; dependent reset retaining hint history; load
+invariants recomputing exact proofs, legal domains, ordering, and facets.
+An edit invalidates diagnosis and disarms the seal. Reading rung four even
+after repair preserves a loadable, honest facet record. The shell draws
+exactly floor11_controls' hit-test rectangles; no overlay, desk, stone,
+seal, or reset-button overlap. C2's page cursor is ephemeral UI state,
+never proof/save state.
+
+All eight new GUI tests start with Game::new(), use the normal load callback
+for the existing floor7-earned prerequisite fixture, then enter Floor 2 and
+Floor 11 by pointer. No screen assignment, expedition assignment, work-flag
+injection, or direct proof/repair call earns any C1/C2 GUI progress. Every
+new chamber action finds its rectangle via layout(), asserts hit_test(),
+and presses pointer_down()/pointer_up(). The existing fixture supplies only
+earlier-floor prerequisites. The optional clarification about earning earlier
+floors from blank received no reply; the normal-load approach stated during
+work was used. No missing input remains for Commission 1.
+
+Pass/fail checks covered: both exact repairs + save/load; page contexts and
+control geometry; partial-work load; hint/facet boundaries; every single
+count mutation (including both edges); every ownership-bit mutation and
+wrong capture/sentinel; unjudged/premature/out-of-order proofs; edit after
+arming; forged save/order/facets/domains; unavailable chamber indices;
+reset cascade and hint-history laundering. Sixteen new permanent tests:
+eight validation and eight adversarial. The targeted Floor 11 run passed
+22 tests (including Step 1's six); full suite details follow.
+
+| Gate | Resume Step 2 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 395 unit (+16 this step, +22 from 373), 2 integration, 1 doctest; 398 total, 0 failed, 0 ignored |
+| Version fixtures / future-version tripwire | PASS in the full suite; save version stays 11 |
+| Theodolite | PASS: current producer before session; same-session planted theodolite_route_control count=3, all E0308; clean core companion=0; SHA-verified restoration; state/content/puzzles/game/shell each count=0 with arriving rust-analyzer push/pull payloads through the established paired bridge route |
+| Determinism | PASS: two normal-load, pointer-earned C1/C2 probes, each 1 passed; 25,664-byte saves byte-identical and load-back equal; transient test removed |
+| Android debug | PASS: cargo build --target aarch64-linux-android, exit 0; libniflheim.so 1,354,793,384 bytes |
+| Linux / Xvfb | PASS: cargo build exit 0; fresh save path; timeout 25 exit 124 expected; cold_start_ms=658; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs, Cargo.toml, Cargo.lock byte-identical to base; core.rs unchanged this step; earlier-floor runtime/content untouched; git diff --check clean |
+
+Artifacts remain outside the worktree at
+/home/phaedrus/.local/share/pax/niflheim-f11-c1r-gates/:
+step2-{test,targeted,fmt,clippy,theodolite,android,build,smoke}.log,
+step2-theodolite.json, step2-probe-{a,b}.log, step2-{a,b}.json,
+step{1,2}-gate-status.json, and artifact-sha256.json.
+Step 2 determinism SHA-256:
+2713e865ba37f95c11d36456d2b272bde5869d08f4f39106daddbc8cea6c21b9.
+The transient integration probe initially had a crate-relative import copied
+from its unit-test helper; corrected before the two successful probe runs.
+No remaining gate failures or unavailable checks. All cargo invocations used
+CARGO_HOME=/home/phaedrus/.cargo, empty RUSTC_WRAPPER, cargo-bin PATH, and
+flock -w 7200 /home/phaedrus/.local/share/pax/night-locks/build.lock.
+The commissioned producer was stopped and its temporary bacon.toml copied
+into the artifact directory then removed; original untracked paths remain.
+
+Step 2 implementation commit: the local commit carrying this section,
+“Floor 11 Step 2: author and prove the die and scriptorium”. Its exact hash
+is appended in the final metadata record after the gated commit is made.
+Commission 1 mechanics are complete. Chambers 3–5 and the FOE remain for
+Commissions 2/3; no whole-floor completion or Runestone/loot award is claimed.

@@ -4971,3 +4971,110 @@ mod floor9_step4_tests {
         ));
     }
 }
+
+/// Floor 11 — the authored die's only countable is its hashmark total.
+pub fn rune_hashmark_totals() -> [u8; 5] {
+    crate::content::RUNE_EXPANSIONS.map(|s| s.bytes().filter(|&b| b == b'#').count() as u8)
+}
+pub fn rune_predictions_exact(predictions: &[u8; 5]) -> bool {
+    *predictions == rune_hashmark_totals()
+}
+pub fn rune_names_exact(marks: &[u8; 4], capture_found: u8) -> bool {
+    *marks == crate::content::RUNE_MARKS_KEY && capture_found == crate::content::RUNE_CAPTURE_PAGE
+}
+/// A legible comparison, generated from the very tables the judge reads.
+pub fn rune_die_comparison(predictions: &[u8; 5]) -> String {
+    let totals = rune_hashmark_totals();
+    crate::content::RUNE_EXPANSIONS
+        .iter()
+        .enumerate()
+        .map(|(i, expansion)| {
+            format!(
+                "Brief {}: {:?} → {} hashmarks; predicted {}: {}",
+                i + 1,
+                expansion,
+                totals[i],
+                predictions[i],
+                if totals[i] == predictions[i] {
+                    "exact"
+                } else {
+                    "mismatch"
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod floor11_die_tests {
+    use super::*;
+    use crate::content::*;
+    #[test]
+    fn canonical_die_outputs_include_both_edges_and_legible_comparison() {
+        assert_eq!(RUNE_BRIEFS.len(), RUNE_EXPANSIONS.len());
+        assert_eq!(rune_hashmark_totals(), [1, 3, 4, 5, 0]);
+        assert!(RUNE_EXPANSIONS[3].ends_with("###"));
+        assert!(RUNE_EXPANSIONS[4].is_empty());
+        assert!(rune_predictions_exact(&[1, 3, 4, 5, 0]));
+        let comparison = rune_die_comparison(&[1, 3, 4, 5, 0]);
+        assert_eq!(comparison.lines().count(), 5);
+        assert!(comparison.contains("Brief 5: \"\" → 0 hashmarks"));
+        assert!(!comparison.contains("mismatch"));
+    }
+    #[test]
+    fn canonical_pages_have_mixed_owners_and_a_distinct_capture_sentinel() {
+        assert_eq!(RUNE_PAGES.len(), 4);
+        for (page, key) in RUNE_MARKS_KEY.iter().enumerate() {
+            assert!(*key > 0 && *key < 15, "mixed ownership on page {page}");
+            assert_eq!(RUNE_PAGES[page].1.len(), 4);
+        }
+        assert_eq!(
+            RUNE_PAGES
+                .iter()
+                .filter(|(context, _)| context.contains("this is capture"))
+                .count(),
+            1
+        );
+        assert!(
+            RUNE_PAGES[usize::from(RUNE_CAPTURE_PAGE)]
+                .0
+                .contains("UNHYGIENIC")
+        );
+        assert!(RUNE_CAPTURE_NOT_YET >= RUNE_PAGES.len() as u8);
+        assert!(rune_names_exact(&RUNE_MARKS_KEY, RUNE_CAPTURE_PAGE));
+    }
+    #[test]
+    fn every_single_count_error_including_trailing_and_empty_is_refused() {
+        let exact = rune_hashmark_totals();
+        for row in 0..5 {
+            for wrong in 0..=u8::MAX {
+                if wrong == exact[row] {
+                    continue;
+                }
+                let mut prediction = exact;
+                prediction[row] = wrong;
+                assert!(
+                    !rune_predictions_exact(&prediction),
+                    "row {row}, value {wrong}"
+                );
+                assert!(rune_die_comparison(&prediction).contains("mismatch"));
+            }
+        }
+    }
+    #[test]
+    fn every_ownership_bit_error_and_wrong_capture_is_refused() {
+        for page in 0..4 {
+            for bit in 0..8 {
+                let mut marks = RUNE_MARKS_KEY;
+                marks[page] ^= 1 << bit;
+                assert!(!rune_names_exact(&marks, RUNE_CAPTURE_PAGE));
+            }
+        }
+        for capture in 0..=u8::MAX {
+            if capture != RUNE_CAPTURE_PAGE {
+                assert!(!rune_names_exact(&RUNE_MARKS_KEY, capture));
+            }
+        }
+    }
+}

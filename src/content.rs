@@ -5408,3 +5408,86 @@ pub const RUNE_CHAMBERS: [ChamberMeta; 5] = [
         prove_label: "File the errors",
     },
 ];
+
+/// Canonical C1 briefs, in stable order. D-1441: rows 4/5 are the edge briefs.
+pub const RUNE_BRIEFS: [&str; 5] = [
+    "One seed: stamp one mark.",
+    "Three seeds: frame three spaced marks.",
+    "Two pairs: stamp two rows of two marks.",
+    "Two seeds, followed by three trailing marks.",
+    "The empty page: stamp nothing.",
+];
+/// Literal die outputs. These are authored fiction, not a Rust macro evaluator.
+/// The sole countable is the number of '#' characters, including trailing marks.
+/// Floor 15 may read these tables; do not replace them with a second answer key.
+pub const RUNE_EXPANSIONS: [&str; 5] = ["#", "[# # #]", "##\n##", "# # ###", ""];
+/// The prediction stepper includes plausible wrong answers and the empty output.
+pub const RUNE_COUNT_MAX: u8 = 9;
+
+/// Canonical worked pages: resolution context followed by the four named occurrences.
+/// Occurrence order is the bit order of RUNE_MARKS_KEY (low bit = first occurrence).
+/// A set bit means die-owned; a clear bit means room-owned.
+pub const RUNE_PAGES: [(&str, [&str; 4]); 4] = [
+    (
+        "Room binds __rune and ink. A hygienic die introduces a fresh __rune; its generated use resolves to that fresh binding. The caller's ink keeps its room binding.",
+        [
+            "generated binder __rune",
+            "caller binder __rune",
+            "generated use __rune",
+            "caller use ink",
+        ],
+    ),
+    (
+        "Room supplies item and binds __slot. A hygienic die introduces a fresh __slot and uses that fresh binding. Supplied item keeps the caller's context.",
+        [
+            "supplied use item",
+            "generated binder __slot",
+            "caller binder __slot",
+            "generated use __slot",
+        ],
+    ),
+    (
+        "UNHYGIENIC counter-example: room binds __ink. A copied-text die introduces another __ink. Its generated use resolves to the die. A room-intended use is pasted into that scope and also resolves to the die: this is capture.",
+        [
+            "caller binder __ink",
+            "generated binder __ink",
+            "generated use __ink",
+            "pasted caller use __ink",
+        ],
+    ),
+    (
+        "Room binds temp and result. A hygienic die introduces a fresh temp. The supplied result retains the room's context; the generated temp use resolves to the die's fresh binding.",
+        [
+            "generated binder temp",
+            "caller binder temp",
+            "supplied use result",
+            "generated use temp",
+        ],
+    ),
+];
+pub const RUNE_MARKS_KEY: [u8; 4] = [0b0101, 0b1010, 0b1110, 0b1001];
+/// Exactly one page captures a room-intended use: the copied-text counter-example.
+pub const RUNE_CAPTURE_PAGE: u8 = 2;
+/// Dedicated not-yet state, distinct from every valid zero-based page index.
+pub const RUNE_CAPTURE_NOT_YET: u8 = u8::MAX;
+pub const F11_EXAMINE_TEXTS: [&str; 2] = [
+    "Five briefs, a hashmark die, and a slate for five predicted totals. Brief 4 has trailing marks; brief 5 is empty.",
+    "Four worked pages mix the die's names and the room's colliding names. Read their resolution contexts, mark every occurrence's owner, and select the captured page.",
+];
+pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    match chamber {
+        0 => [
+            "Read all five briefs before judging the stamp.",
+            "Count hashmarks, not brackets, spaces, or rows.",
+            "Trailing marks still count; an empty page contains no marks.",
+            "The seam: all five totals are [1, 3, 4, 5, 0]. Judge them, then file the proof and strike the seal.",
+        ],
+        1 => [
+            "Read each page's resolution context. Equal spellings need not have the same owner.",
+            "Mark each occurrence die-owned or room-owned; supplied names keep their caller's context.",
+            "The copied-text counter-example is unhygienic: a room-intended use resolves to the die's binder.",
+            "The seam: die-owned occurrence numbers are [1,3], [2,4], [2,3,4], [1,4]. Page 3 contains capture. Select it and file the marks.",
+        ],
+        _ => ["This trial awaits its commission."; 4],
+    }
+}
