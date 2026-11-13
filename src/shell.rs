@@ -9734,9 +9734,7 @@ fn build_floor10_chamber(
         stage,
         progress.state,
         meta.slot_wants,
-        // Floor10ChamberProgress gains its facet field with the
-        // chamber steps (the Step 1 struct carries state + work).
-        false,
+        progress.facet,
     );
     build_block(
         commands,
@@ -9757,6 +9755,9 @@ fn build_floor10_chamber(
         false,
         fonts,
     );
+    for (_, rect, label) in crate::game::floor10_controls(game, index) {
+        spawn_button(commands, stage, rect, &label, pal, false, fonts);
+    }
     spawn_button(
         commands,
         stage,

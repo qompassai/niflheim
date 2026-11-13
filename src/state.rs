@@ -1167,7 +1167,27 @@ impl Default for Floor9Progress {
 /// Floor 10 — The Treaty of Two Tongues. Work fields
 /// arrive with their chambers.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub struct TreatyWork {}
+pub struct TreatyWork {
+    /// C1: the exhibit has been read.
+    #[serde(default)]
+    pub watched: bool,
+    /// C1: the round trip — value walked across [0] and back [1].
+    #[serde(default)]
+    pub crossed: [bool; 2],
+    /// C1: the layout statement asserted on each side (index into
+    /// content::TREATY_LAYOUT_STATEMENTS).
+    #[serde(default)]
+    pub layouts: [u8; 2],
+    /// C2: the offsets claimed for the stone's four fields.
+    #[serde(default)]
+    pub offsets: [u8; 4],
+    /// C2: the mis-cut twin's failure has been walked.
+    #[serde(default)]
+    pub twin_failed: bool,
+    /// C2: the stone has been judged.
+    #[serde(default)]
+    pub judged: bool,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Floor10ChamberProgress {
@@ -1175,6 +1195,10 @@ pub struct Floor10ChamberProgress {
     pub state: ChamberState,
     #[serde(default)]
     pub work: TreatyWork,
+    #[serde(default)]
+    pub hints_used: u8,
+    #[serde(default)]
+    pub facet: bool,
 }
 fn floor10_unworked() -> ChamberState {
     ChamberState::Unworked
@@ -1221,6 +1245,8 @@ fn floor10_chambers() -> Vec<Floor10ChamberProgress> {
         .map(|_| Floor10ChamberProgress {
             state: ChamberState::Unworked,
             work: TreatyWork::default(),
+            hints_used: 0,
+            facet: false,
         })
         .collect()
 }
@@ -5113,6 +5139,89 @@ impl Expedition {
     /// and its FOE has fallen.
     pub fn floor10_complete(&self) -> bool {
         self.floor10_chambers_repaired() == 5 && self.floor10.foe.state == FoeState::Fallen
+    }
+
+    /// Whether Floor 10 chamber `index`'s current work satisfies its judge.
+    pub fn floor10_diagnosed(&self, index: usize) -> bool {
+        let Some(progress) = self.floor10.chambers.get(index) else {
+            return false;
+        };
+        let work = &progress.work;
+        match index {
+            0 => {
+                work.crossed == [true, true]
+                    && work.layouts == crate::puzzles::treaty_true_layouts()
+            }
+            1 => {
+                work.judged
+                    && work.twin_failed
+                    && work.offsets == crate::puzzles::treaty_offsets().map(|o| o as u8)
+            }
+            _ => false,
+        }
+    }
+
+    /// File Floor 10 chamber `index`'s proof with Marchenvoy.
+    pub fn floor10_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index > 4
+            || (index > 0 && self.floor10.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "Repair the prior chamber first; this proof is unavailable.".into(),
+            ));
+        }
+        if !self.floor10_diagnosed(index) {
+            let mismatch = match index {
+                0 => {
+                    "ROUND TRIP + LAYOUT STATEMENTS mismatch: walk the value across the line and back, and let each side state the layout the Plumb Line proves of the real #[repr(C)] record."
+                }
+                1 => {
+                    "FIELD OFFSETS + TWIN FAILURE mismatch: assert the stone's four offsets exactly as offset_of! gives them, and walk the mis-cut twin's failure first."
+                }
+                2 => {
+                    "CALLBACK OUTCOMES + THE UNPRICED COST mismatch: walk all five outcomes across the line, and name the cost no signature carries."
+                }
+                3 => {
+                    "TERMS FOR THREE GOODS mismatch: walk the terms for the lent text, the borrowed count, and the buffer that outlives its lender."
+                }
+                _ => {
+                    "REGENERATED MANIFEST + WRAPPER ORDER mismatch: regenerate the manifest through the treaty build, and set the wrapper's three crossings in treaty order."
+                }
+            };
+            return Err(Refusal(mismatch.into()));
+        }
+        let p = &mut self.floor10.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Marchenvoy: the record proves its claim.".into())
+    }
+
+    /// Repair Floor 10 chamber `index` after its proof stands diagnosed.
+    pub fn floor10_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index > 4
+            || !self.floor10_diagnosed(index)
+            || (index > 0 && self.floor10.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor10.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repaired seal cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A facet of the Treatystone settles into the codex."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
     }
 
     /// Floor 2 fallen and Floor 6 complete; Floor 7 is not a gate.
