@@ -5356,3 +5356,55 @@ pub fn floor9_foe_hints() -> [&'static str; 4] {
         "The seam: count each physical identity once. Bare values and foreign census stamps are refused by the desk itself.",
     ]
 }
+
+/// Floor 11 — The Second Tongue (D-1441: authored tables are canon).
+pub const FLOOR11_NAME: &str = "The Second Tongue";
+pub const FLOOR11_KEEPER: &str = "Runesmith";
+pub const FLOOR11_INTRO: &str = "Runesmith keeps five presses: a brief becomes a pattern, names keep their owners, and every destination must enter the census.";
+pub const RUNE_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "The Hashmark Die",
+        room: "The Hashmark Die",
+        inscription_title: "Count Every Mark",
+        inscription: "Predict each expansion's hashmark total, including trailing marks and the empty page.",
+        demonstration: "A brief is stamped into an authored pattern. Count its hashmarks, not its lines.",
+        slot_wants: "FIVE EXPANSION COUNTS",
+        prove_label: "File the predictions",
+    },
+    ChamberMeta {
+        name: "The Foreign Scriptorium",
+        room: "The Foreign Scriptorium",
+        inscription_title: "Names Have Owners",
+        inscription: "Mark the die-owned names on each of four pages. Find the single capture.",
+        demonstration: "The die's hygienic names cannot bind the room's names, even with the same spelling.",
+        slot_wants: "OWNERSHIP MARKS + CAPTURE",
+        prove_label: "File the names",
+    },
+    ChamberMeta {
+        name: "The State-Machine Press",
+        room: "The State-Machine Press",
+        inscription_title: "Buildable or Refused",
+        inscription: "A press makes illegal transitions unrepresentable.",
+        demonstration: "Five transition briefs await the press.",
+        slot_wants: "TRANSITION VERDICTS",
+        prove_label: "File the verdicts",
+    },
+    ChamberMeta {
+        name: "The Derive Die",
+        room: "The Derive Die",
+        inscription_title: "Legible Refusal",
+        inscription: "Two shapes derive; the third receives a located error.",
+        demonstration: "The die names the line and reason.",
+        slot_wants: "DERIVATIONS + LOCATED ERROR",
+        prove_label: "File the derivations",
+    },
+    ChamberMeta {
+        name: "The Error Gallery",
+        room: "The Error Gallery",
+        inscription_title: "Errors Must Speak",
+        inscription: "Match each error to its span and plain-language line.",
+        demonstration: "Flag gentle praise and the illegible die-panic.",
+        slot_wants: "ERROR MATCHES + FLAGS",
+        prove_label: "File the errors",
+    },
+];

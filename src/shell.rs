@@ -1020,6 +1020,7 @@ fn rebuild_now(
         Screen::Floor10Foe => build_floor10_foe(commands, game, &pal, fonts, stage),
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
         Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
+        Screen::Floor11Hub => build_floor11_hub(commands, game, &pal, fonts, stage),
         Screen::Floor9Chamber(index) => {
             build_floor9_chamber(commands, game, &pal, fonts, stage, index)
         }
@@ -1220,6 +1221,7 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         ),
         Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
         Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
+        Screen::Floor11Hub => "Niflheim — Floor 11 · The Second Tongue".into(),
         Screen::Floor10Chamber(index) => format!(
             "Floor 10 · Chamber {} — {}",
             index + 1,
@@ -2234,6 +2236,21 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             fonts,
         );
     }
+
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor11(),
+        pal.card,
+        "FLOOR 11 · Second Tongue",
+        if game.expedition.floor11_reachable() {
+            "OPEN"
+        } else {
+            "BARRED"
+        },
+    );
 
     // The Gatehouse's door, drawn on the grounds: the way down
     // to the release office, its standing written on the stone.
@@ -11635,6 +11652,27 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     &floor10_status,
                     game.expedition.floor10.foe.state == FoeState::Fallen,
                 );
+            } else if index == 10 {
+                let repaired = game.expedition.floor11_chambers_repaired();
+                let status = if !game.expedition.floor11_reachable() {
+                    "BARRED".into()
+                } else if repaired > 0 {
+                    format!("CHARTING ({repaired}/5)")
+                } else {
+                    "UNCHARTED".into()
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    11,
+                    floor.domain,
+                    floor.class,
+                    &status,
+                    game.expedition.floor11_complete(),
+                );
             } else {
                 build_square(
                     commands,
@@ -12505,5 +12543,81 @@ fn build_floor9_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             && game.expedition.floor9_foe_gate()
             && game.expedition.floor9_foe_rewrite(),
         "Re-issue counts fused to their scrolls",
+    );
+}
+
+fn build_floor11_hub(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Second Tongue — a census of names and destinations",
+    );
+    for (index, meta) in content::RUNE_CHAMBERS.iter().enumerate() {
+        let rect = geom::door_chamber(index);
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.card),
+            Some((2.0, pal.edge)),
+            0.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 4.0,
+            rect.w - 8.0,
+            meta.name,
+            10.0,
+            false,
+            pal.ink,
+            fonts,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 42.0,
+            rect.w,
+            &format!(
+                "{} · {:?}",
+                index + 1,
+                game.expedition.floor11.chambers[index].state
+            ),
+            9.0,
+            true,
+            pal.ink_dim,
+            fonts,
+        );
+    }
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_foe(),
+        pal.wax,
+        "THE SECOND TONGUE — TRIALS PENDING",
+        &format!("{:?}", game.expedition.floor11.foe.state),
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::camp_stone(),
+        pal.card,
+        "CAMP",
+        "rest and save",
     );
 }
