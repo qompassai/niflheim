@@ -5901,18 +5901,31 @@ impl Expedition {
                 "the Floor 9 Hoard proof, gate, stamped re-issue or strike is forged",
             ));
         }
-        // Floor 11 — only scaffolding is available in Step 1.
+        // Floor 11 — recompute its proofs, ordering, domains, and facets.
         if self.floor11.chambers.len() != 5 {
             return Err(corrupt("the save does not hold five Floor 11 chambers"));
         }
-        if self
-            .floor11
-            .chambers
-            .iter()
-            .any(|c| c.state != ChamberState::Unworked || c.facet || c.hints_used > 4)
-            || self.floor11.foe != Floor11FoeProgress::default()
-            || self.floor11.foe_hints_used > 4
-        {
+        for (index, p) in self.floor11.chambers.iter().enumerate() {
+            let w = &p.work;
+            if p.hints_used > 4
+                || w.predictions
+                    .iter()
+                    .any(|&v| v > crate::content::RUNE_COUNT_MAX)
+                || w.marks.iter().any(|&v| v > 15)
+                || (w.capture_found != crate::content::RUNE_CAPTURE_NOT_YET && w.capture_found >= 4)
+                || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
+                || (p.state != ChamberState::Unworked
+                    && (!self.floor11_diagnosed(index)
+                        || (index > 0
+                            && self.floor11.chambers[index - 1].state != ChamberState::Repaired)))
+            {
+                return Err(corrupt(
+                    "the Floor 11 work, ordered proof, or facet is forged",
+                ));
+            }
+        }
+        // The FOE's mechanics arrive in a later commission.
+        if self.floor11.foe != Floor11FoeProgress::default() || self.floor11.foe_hints_used > 4 {
             return Err(corrupt("the Floor 11 scaffold claims an unavailable proof"));
         }
         if self.floor10.chambers.len() != 5 {
@@ -9309,10 +9322,33 @@ mod floor10_scaffolding_tests {
 }
 
 /// Floor 11 — The Second Tongue. Chamber fields land with their step.
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RuneWork {
     #[serde(default)]
     pub watched: bool,
+    #[serde(default)]
+    pub predictions: [u8; 5],
+    #[serde(default)]
+    pub judged: bool,
+    /// One bit per occurrence: set = die-owned, clear = room-owned.
+    #[serde(default)]
+    pub marks: [u8; 4],
+    #[serde(default = "rune_capture_not_yet")]
+    pub capture_found: u8,
+}
+fn rune_capture_not_yet() -> u8 {
+    crate::content::RUNE_CAPTURE_NOT_YET
+}
+impl Default for RuneWork {
+    fn default() -> Self {
+        Self {
+            watched: false,
+            predictions: [0; 5],
+            judged: false,
+            marks: [0; 4],
+            capture_found: rune_capture_not_yet(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -9478,5 +9514,174 @@ mod floor11_scaffolding_tests {
             Expedition::load_json(&v.to_string()),
             Err(SaveError::FutureVersion { found: 12 })
         );
+    }
+}
+
+impl Expedition {
+    pub fn floor11_diagnosed(&self, index: usize) -> bool {
+        let Some(p) = self.floor11.chambers.get(index) else {
+            return false;
+        };
+        match index {
+            0 => p.work.judged && crate::puzzles::rune_predictions_exact(&p.work.predictions),
+            1 => crate::puzzles::rune_names_exact(&p.work.marks, p.work.capture_found),
+            _ => false,
+        }
+    }
+    pub fn floor11_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 2
+            || !self.floor11_reachable()
+            || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "This proof is unavailable: open the floor and repair the prior chamber first."
+                    .into(),
+            ));
+        }
+        if !self.floor11_diagnosed(index) {
+            return Err(Refusal(if index == 0 {
+                "FIVE EXPANSION COUNTS mismatch: judge all five totals, including trailing marks and the empty page."
+            } else {
+                "OWNERSHIP MARKS + CAPTURE mismatch: mark every occurrence's resolved owner and select the single captured page."
+            }.into()));
+        }
+        let p = &mut self.floor11.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Runesmith: the current work proves its claim.".into())
+    }
+    pub fn floor11_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 2
+            || !self.floor11_reachable()
+            || !self.floor11_diagnosed(index)
+            || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor11.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repair cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A Runestone facet is earned."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
+    }
+    pub fn floor11_reset_chamber(&mut self, index: usize) {
+        if index >= 2 {
+            return;
+        }
+        for p in self.floor11.chambers.iter_mut().skip(index) {
+            p.work = RuneWork::default();
+            p.state = ChamberState::Unworked;
+            p.facet = false;
+        }
+        self.floor11.foe = Floor11FoeProgress::default();
+    }
+}
+
+#[cfg(test)]
+mod floor11_step2_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+    }
+    #[test]
+    fn partial_v11_work_defaults_capture_to_named_not_yet() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][1]["work"] = serde_json::json!({"marks": [5,10,14,9]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(
+            loaded.floor11.chambers[1].work.capture_found,
+            content::RUNE_CAPTURE_NOT_YET
+        );
+        assert!(!loaded.floor11_diagnosed(1));
+        assert_eq!(
+            RuneWork::default().capture_found,
+            content::RUNE_CAPTURE_NOT_YET
+        );
+    }
+    #[test]
+    fn ordered_proofs_roundtrip_and_fourth_hint_forfeits_only_its_facet() {
+        let mut e = ready();
+        first(&mut e);
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        p.hints_used = 4;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        assert!(e.floor11.chambers[0].facet);
+        assert!(!e.floor11.chambers[1].facet);
+        assert_eq!(e.floor11_chambers_repaired(), 2);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor11_repair_chamber(1).is_err());
+    }
+    #[test]
+    fn forged_proofs_order_facets_and_out_of_range_work_refuse_load() {
+        let mut e = ready();
+        first(&mut e);
+        e.floor11.chambers[1].work.marks = content::RUNE_MARKS_KEY;
+        e.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        for forge in 0..9 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor11.chambers[0].work.predictions[4] = 1,
+                1 => bad.floor11.chambers[0].work.judged = false,
+                2 => bad.floor11.chambers[1].work.marks[2] ^= 8,
+                3 => bad.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_NOT_YET,
+                4 => bad.floor11.chambers[0].state = ChamberState::Unworked,
+                5 => bad.floor11.chambers[1].hints_used = 4,
+                6 => bad.floor11.chambers[2].state = ChamberState::Diagnosed,
+                7 => bad.floor11.chambers[2].work.predictions[0] = 255,
+                _ => bad.floor11.chambers[2].work.capture_found = 4,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    #[test]
+    fn premature_unjudged_unreachable_and_invalid_index_proofs_refuse() {
+        let mut e = ready();
+        assert!(e.floor11_repair_chamber(0).is_err());
+        assert!(e.floor11_file_proof(1).is_err());
+        for i in [2, 4, 5, usize::MAX] {
+            assert!(!e.floor11_diagnosed(i));
+            assert!(e.floor11_file_proof(i).is_err());
+            assert!(e.floor11_repair_chamber(i).is_err());
+            e.floor11_reset_chamber(i);
+        }
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        assert!(
+            e.floor11_file_proof(0).is_err(),
+            "prediction must be judged"
+        );
+        e.floor11.chambers[0].work.judged = true;
+        e.floor2.foe.state = FoeState::Standing;
+        assert!(e.floor11_file_proof(0).is_err());
+        assert!(e.floor11_repair_chamber(0).is_err());
     }
 }

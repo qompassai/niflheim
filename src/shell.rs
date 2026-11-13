@@ -1021,6 +1021,9 @@ fn rebuild_now(
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
         Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Hub => build_floor11_hub(commands, game, &pal, fonts, stage),
+        Screen::Floor11Chamber(index) => {
+            build_floor11_chamber(commands, game, &pal, fonts, stage, index)
+        }
         Screen::Floor9Chamber(index) => {
             build_floor9_chamber(commands, game, &pal, fonts, stage, index)
         }
@@ -1222,6 +1225,11 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
         Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
         Screen::Floor11Hub => "Niflheim — Floor 11 · The Second Tongue".into(),
+        Screen::Floor11Chamber(index) => format!(
+            "Floor 11 · Chamber {} — {}",
+            index + 1,
+            content::RUNE_CHAMBERS[index].name
+        ),
         Screen::Floor10Chamber(index) => format!(
             "Floor 10 · Chamber {} — {}",
             index + 1,
@@ -12619,5 +12627,77 @@ fn build_floor11_hub(
         pal.card,
         "CAMP",
         "rest and save",
+    );
+}
+
+fn build_floor11_chamber(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    index: usize,
+) {
+    let meta = &content::RUNE_CHAMBERS[index];
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(commands, pal, fonts, stage, meta.name);
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        meta.name,
+        content::FLOOR11_KEEPER,
+    );
+    let progress = &game.expedition.floor11.chambers[index];
+    build_slot(
+        commands,
+        pal,
+        fonts,
+        stage,
+        progress.state,
+        meta.slot_wants,
+        progress.facet,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        meta.inscription_title,
+        "read the inscription",
+    );
+    spawn_button(
+        commands,
+        stage,
+        geom::floor11_return(),
+        "Return to Runesmith",
+        pal,
+        false,
+        fonts,
+    );
+    for (_, rect, label) in crate::game::floor11_controls(game, index) {
+        spawn_button(commands, stage, rect, &label, pal, false, fonts);
+    }
+    spawn_button(
+        commands,
+        stage,
+        rects::RESET_BTN,
+        "Reset chamber",
+        pal,
+        false,
+        fonts,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
     );
 }
