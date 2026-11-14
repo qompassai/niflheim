@@ -434,3 +434,47 @@ second tongue". Its exact hash is recorded in the C3 record.
 Commission 2 (Steps 3 + 4) is complete. C3 (Step 5: whole-floor
 GUI playthrough + close-out) has not begun. No merge, rebase,
 or push.
+
+### Step 5 — whole-floor GUI playthrough + close-out (Commission 3)
+
+Step 4 commit (recorded here per the house pattern): ba513a2,
+"Floor 11 Step 4: author and prove the error gallery and the
+second tongue".
+
+The whole-floor playthrough is now a permanent test,
+tests/floor11_playthrough.rs: floor11_whole_floor_playthrough
+pointer-earns all five chambers and the FOE from the
+floor7-earned fixture through the real layout/hit-test/pointer
+path (five repairs, floor11_complete(), Fallen state,
+Runestone in the codex, the Die in the pack, save/load
+roundtrip byte-equal), and
+floor11_foe_door_is_barred_before_the_five_repairs refuses the
+FOE door by name before the repairs (1 validation / 1
+adversarial). Floor close-out record:
+CONTRACT-F11-BUILD-REPORT.md (this tree's root), §4 checklist
+line by line per SPEC §7.7.
+
+### Step 5 close-out battery (final integrated tree)
+
+| Gate | Result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 (the new playthrough file needed one cargo fmt pass at first check; cured in place, final tree clean) |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 457 unit, 4 integration (2 Floor 9 playthrough + 2 Floor 11 playthrough), 1 doctest; 462 total, 0 failed, 0 ignored — run on the final formatted tree |
+| Theodolite | PASS: current producer before session; same-session planted theodolite_route_control count=3, all E0308; clean core companion=0; SHA-verified restoration; state/content/puzzles/game/shell each count=0 |
+| Determinism | PASS: two normal-load, pointer-earned five-chamber-plus-FOE probes, each 1 passed; 26,582-byte saves byte-identical (SHA-256 9eee88f337378897e0b9d09aedf3d836e1c13e0bc031faaca98fc6e35dbbb777, the same digest as the Step 4 battery) and load-back equal; transient probe removed |
+| Android debug | PASS: cargo build --target aarch64-linux-android, exit 0; libniflheim.so 1,355,405,528 bytes |
+| Linux / Xvfb | PASS: cargo build exit 0; fresh save path; timeout 25 exit 124 expected; cold_start_ms=631; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs, Cargo.toml, Cargo.lock byte-identical to base ccb8f63; diff touches only tests/floor11_playthrough.rs + FLOOR11-STEP-REPORT.md + CONTRACT-F11-BUILD-REPORT.md; git diff --check clean |
+
+Artifacts outside the worktree at
+/home/phaedrus/.local/share/pax/niflheim-f11-c1r-gates/:
+step5-{test,final-test,fmt,clippy,android,build,smoke}.log,
+step5-smoke.exit, step5-playthrough.log, step5-theodolite.json,
+step5-theodolite-check.py, step5-probe.rs, step5-probe-{a,b}.log,
+step5-{a,b}.json, step5-gate-status.json, step5-bacon.log.
+
+Step 5 commit: the local commit carrying this section, titled
+"Floor 11 Step 5: whole-floor playthrough and close-out".
+Floor 11 is COMPLETE: Commissions 1–3 landed, all gates green
+at every step. No merge, rebase, or push.
