@@ -363,3 +363,74 @@ Step 3 commit: the local commit carrying this section, titled
 "Floor 11 Step 3: author and prove the press and the derive die".
 Its exact hash is recorded in the Step 4 record. Step 4 (Error
 Gallery + FOE) has not begun. No merge, rebase, or push.
+
+### Step 4 — Error Gallery (Run 3) + FOE: The Second Tongue (Run 4)
+
+Step 3 commit (recorded here per the house pattern): 6a9d5ca,
+"Floor 11 Step 3: author and prove the press and the derive die".
+
+Error Gallery (chamber 4, "Errors Must Speak") ran as Commission 2
+Run 3 and was gated by Pax 2026-11-14 (record:
+niflheim-f11c2-gallery-20261113/PAX-GATE.md). Trio content
+admitted byte-identical; judge admitted; trio tests NOT admitted
+(one duplicated assertion) — Pax rewrote floor11_gallery_tests to
+an honest 3 validation / 3 adversarial. Pinned canon:
+GALLERY_MATCHES = [1, 3, 2, 0]; GALLERY_GENTLE = 2; the gentle
+exhibit praises a five-hashmark rune as four; the panic exhibit is
+the illegible die-panic. Pax integration: 21 anchored edits + 2
+appended test modules; cures include the Floor11Door frontier
+4 -> 5 and the derive geometry-test frontier moved to chamber 5.
+
+The FOE (chamber index 5 of the foe track, "The Second Tongue")
+ran as Commission 2 Run 4 (2026-11-14 03:00:53–03:27:03 PST;
+PHLOW EXIT=1 from phlow's verification-coverage layer — the
+required content check PASSED; gate record:
+niflheim-f11c2-foe-20261113/PAX-GATE.md). The trio's values were
+all correct, but the gate found: 4 pinned constants omitted,
+FOE_EXAMINE/FOE_HINTS not byte-exact, foe_table_missing counting
+val > 4 instead of val > 3 (unset cells never reported missing —
+the core refusal was dead), foe_comparison rendering 5 lines
+instead of 6, foe_trials_exact hardcoded, and tests at a false
+50/50 claim. R-6 not triggered. Pax cured all of it at
+integration: content + judge (16 tests, exactly 8 validation / 8
+adversarial, all assertions distinct; foe_trials_exact derives
+from puzzles::rune_hashmark_totals()), state (Floor11FoeProgress
+fields with the named serde default floor11_foe_table_unset;
+scaffold load guard replaced with real invariants; proof = five
+repairs + three exhibits in sequence + exact diagnosis, trials,
+and table), and the game screen (Screen::Floor11Foe on the
+Floor10Foe template, RuneAction controls, DoorFoe11 behind the
+five repairs). Integration cures of record: the shell's
+exhaustive Screen matches gained Floor11Foe dispatch/title/
+builder arms, and the foe screen's right column was compressed
+clear of the strike seal's square (rects::SEAL, 990/514) after
+Table(2)'s center hit-tested to Seal.
+
+### Step 4 close-out battery (Gallery + FOE tree)
+
+| Gate | Result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 457 unit (+38 this step over the 419 Step-3 base: 12 Gallery + 16 FOE judge + 6 FOE state + 4 FOE GUI), 2 integration, 1 doctest; 460 total, 0 failed, 0 ignored |
+| Theodolite | PASS: current producer before session; same-session planted theodolite_route_control count=3, all E0308; clean core companion=0; SHA-verified restoration; state/content/puzzles/game/shell each count=0 |
+| Determinism | PASS: two normal-load, pointer-earned five-chamber-plus-FOE probes, each 1 passed; 26,582-byte saves byte-identical and load-back equal; transient probe removed |
+| Android debug | PASS: cargo build --target aarch64-linux-android, exit 0; libniflheim.so 1,355,405,528 bytes |
+| Linux / Xvfb | PASS: cargo build exit 0; fresh save path; timeout 25 exit 124 expected; cold_start_ms=1242; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs, Cargo.toml, Cargo.lock byte-identical to base ccb8f63; diff touches only content.rs, game.rs, puzzles.rs, shell.rs, state.rs + this report; git diff --check clean |
+
+Artifacts outside the worktree at
+/home/phaedrus/.local/share/pax/niflheim-f11-c1r-gates/:
+step4-{test,fmt,clippy,android,build,smoke}.log, step4-smoke.exit,
+step4-theodolite.json, step4-theodolite-check.py, step4-probe.rs,
+step4-probe-{a,b}.log, step4-{a,b}.json, step4-gate-status.json,
+step4-bacon.log.
+Determinism SHA-256:
+9eee88f337378897e0b9d09aedf3d836e1c13e0bc031faaca98fc6e35dbbb777.
+
+Step 4 commit: the local commit carrying this section, titled
+"Floor 11 Step 4: author and prove the error gallery and the
+second tongue". Its exact hash is recorded in the C3 record.
+Commission 2 (Steps 3 + 4) is complete. C3 (Step 5: whole-floor
+GUI playthrough + close-out) has not begun. No merge, rebase,
+or push.

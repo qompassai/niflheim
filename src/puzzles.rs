@@ -5105,6 +5105,286 @@ pub fn derive_comparison(derived: &[bool; 2], error_line: u8, error_reason: u8) 
     .join("\n")
 }
 
+/// The Error Gallery judge: true exactly when every exhibit is matched to
+/// its canonical line and both flags are filed. The domain is checked
+/// first — any match outside GALLERY_LINES refuses the slate outright
+/// rather than indexing past the end.
+pub fn gallery_matches_exact(matches: &[u8; 4], gentle_flagged: bool, panic_flagged: bool) -> bool {
+    if matches
+        .iter()
+        .any(|&m| m >= crate::content::GALLERY_LINES.len() as u8)
+    {
+        return false;
+    }
+    *matches == crate::content::GALLERY_MATCHES && gentle_flagged && panic_flagged
+}
+
+/// The gallery's comparison page: one line per exhibit (filed line against
+/// the ruled line), then the Gentle Total flag line and the die-panic flag
+/// line. Never panics on out-of-domain filings.
+pub fn gallery_comparison(matches: &[u8; 4], gentle_flagged: bool, panic_flagged: bool) -> String {
+    let mut lines = Vec::new();
+    for (i, &filed_match) in matches.iter().enumerate() {
+        let span = crate::content::GALLERY_EXHIBITS[i].0;
+        let in_domain = filed_match < crate::content::GALLERY_LINES.len() as u8;
+        let filed_text = if in_domain {
+            crate::content::GALLERY_LINES[filed_match as usize]
+        } else {
+            "(no such line)"
+        };
+        let key_text = crate::content::GALLERY_LINES[crate::content::GALLERY_MATCHES[i] as usize];
+        let verdict = if in_domain && filed_match == crate::content::GALLERY_MATCHES[i] {
+            "exact"
+        } else {
+            "mismatch"
+        };
+        lines.push(format!(
+            "Exhibit {} ({}): filed line {}; the gallery rules {}: {}",
+            i + 1,
+            span,
+            filed_text,
+            key_text,
+            verdict
+        ));
+    }
+    let gentle_verdict = if gentle_flagged { "exact" } else { "mismatch" };
+    lines.push(format!(
+        "The Gentle Total: filed {}; the gallery rules flagged: {}",
+        if gentle_flagged {
+            "flagged"
+        } else {
+            "not flagged"
+        },
+        gentle_verdict
+    ));
+    let panic_verdict = if panic_flagged { "exact" } else { "mismatch" };
+    lines.push(format!(
+        "The die-panic: filed {}; the gallery rules flagged: {}",
+        if panic_flagged {
+            "flagged"
+        } else {
+            "not flagged"
+        },
+        panic_verdict
+    ));
+    lines.join("\n")
+}
+
+// Pure validation functions for Floor 11 FOE — The Second Tongue
+// (PAX-CURED at the Run 4 gate: foe_table_missing counts any value
+// above a filed destination (> 3) as missing; foe_comparison renders
+// the pinned six lines in the house "filed / rules" voice and names
+// the missing count when the table is incomplete).
+// Never panics; handles out-of-domain filings gracefully.
+
+/// The census is exact when the filed count and names match the key.
+pub fn foe_census_exact(count: u8, names: &[bool; 4]) -> bool {
+    count == crate::content::FOE_CENSUS_COUNT && names == &crate::content::FOE_CENSUS_NAMES
+}
+
+/// The complete diagnosis: domain first (count < 5, class_size < 7,
+/// arrival < 5), then census exact, class size, and arrival.
+pub fn foe_diagnosis_exact(count: u8, names: &[bool; 4], class_size: u8, arrival: u8) -> bool {
+    if count >= 5 || class_size >= 7 || arrival >= 5 {
+        return false;
+    }
+    foe_census_exact(count, names)
+        && class_size == crate::content::FOE_CLASS_SIZE
+        && arrival == crate::content::FOE_ARRIVAL
+}
+
+/// The die trials are exact when the filed totals match the C1 key
+/// (the five rune trial briefs, both edge briefs included).
+pub fn foe_trials_exact(trials: &[u8; 5]) -> bool {
+    trials == &rune_hashmark_totals()
+}
+
+/// Count missing table cells: any value above a filed destination
+/// (> 3) counts as missing — the unset sentinel and anything beyond.
+pub fn foe_table_missing(table: &[u8; 3]) -> u8 {
+    table.iter().filter(|&&value| value > 3).count() as u8
+}
+
+/// The completed table is exact only when no cell is missing and
+/// every cell matches the key.
+pub fn foe_table_exact(table: &[u8; 3]) -> bool {
+    foe_table_missing(table) == 0 && table == &crate::content::FOE_TABLE
+}
+
+/// Six lines: census count, census names, class, arrival, trials,
+/// table (with the missing count named when incomplete), each ending
+/// exact|mismatch. Out-of-domain filed values render as
+/// "(no such name)" rather than indexing with them.
+pub fn foe_comparison(
+    count: u8,
+    names: &[bool; 4],
+    class_size: u8,
+    arrival: u8,
+    trials: &[u8; 5],
+    table: &[u8; 3],
+) -> String {
+    let filed_names: Vec<&str> = crate::content::FOE_CENSUS_CANDIDATES
+        .iter()
+        .zip(names.iter())
+        .filter(|&(_, &filed)| filed)
+        .map(|(&name, _)| name)
+        .collect();
+    let key_names: Vec<&str> = crate::content::FOE_CENSUS_CANDIDATES
+        .iter()
+        .zip(crate::content::FOE_CENSUS_NAMES.iter())
+        .filter(|&(_, &key)| key)
+        .map(|(&name, _)| name)
+        .collect();
+    let filed_arrival = crate::content::FOE_ARRIVAL_CANDIDATES
+        .get(usize::from(arrival))
+        .copied()
+        .unwrap_or("(no such name)");
+    let key_arrival =
+        crate::content::FOE_ARRIVAL_CANDIDATES[usize::from(crate::content::FOE_ARRIVAL)];
+    let missing = foe_table_missing(table);
+    let table_line = if missing > 0 {
+        format!(
+            "Completed table: filed {:?}; the press rules {:?}; {} roads still unnamed: {}",
+            table,
+            crate::content::FOE_TABLE,
+            missing,
+            if foe_table_exact(table) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        )
+    } else {
+        format!(
+            "Completed table: filed {:?}; the press rules {:?}: {}",
+            table,
+            crate::content::FOE_TABLE,
+            if foe_table_exact(table) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        )
+    };
+    [
+        format!(
+            "Census: filed count {}; the press rules {}: {}",
+            count,
+            crate::content::FOE_CENSUS_COUNT,
+            if count == crate::content::FOE_CENSUS_COUNT {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Census names: filed [{}]; the press rules [{}]: {}",
+            filed_names.join(", "),
+            key_names.join(", "),
+            if names == &crate::content::FOE_CENSUS_NAMES {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Default-routed class: filed {}; the press rules {}: {}",
+            class_size,
+            crate::content::FOE_CLASS_SIZE,
+            if class_size == crate::content::FOE_CLASS_SIZE {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Traveller {}: filed arrival {}; the press rules {}: {}",
+            crate::content::FOE_TRAVELLER,
+            filed_arrival,
+            key_arrival,
+            if arrival == crate::content::FOE_ARRIVAL {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Die trials: filed {:?}; the press rules {:?}: {}",
+            trials,
+            rune_hashmark_totals(),
+            if foe_trials_exact(trials) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        table_line,
+    ]
+    .join("\n")
+}
+
+#[cfg(test)]
+mod floor11_gallery_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn gallery_exact_key_passes() {
+        assert!(gallery_matches_exact(&GALLERY_MATCHES, true, true));
+    }
+    // validation: the comparison on the key has six lines, no mismatch,
+    // and quotes both the gentle span and the panic text.
+    #[test]
+    fn gallery_comparison_on_key_is_clean() {
+        let comparison = gallery_comparison(&GALLERY_MATCHES, true, true);
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(!comparison.contains("mismatch"));
+        assert!(comparison.contains("# # ###"));
+        assert!(comparison.contains("The die-panic: filed flagged"));
+    }
+    // validation: a wrong-but-in-domain filing renders its filed text and
+    // reads mismatch on that exhibit's line only.
+    #[test]
+    fn gallery_comparison_renders_filed_line() {
+        let mut filed = GALLERY_MATCHES;
+        filed[0] = 0;
+        let comparison = gallery_comparison(&filed, true, true);
+        let first = comparison.lines().next().unwrap();
+        assert!(first.contains(GALLERY_LINES[0]));
+        assert!(first.ends_with("mismatch"));
+        assert_eq!(comparison.matches("mismatch").count(), 1);
+    }
+    // adversarial: a single wrong match fails the slate.
+    #[test]
+    fn gallery_single_mismatch_fails() {
+        let mut filed = GALLERY_MATCHES;
+        filed[2] = 3;
+        assert!(!gallery_matches_exact(&filed, true, true));
+    }
+    // adversarial: an out-of-domain match fails the slate and the
+    // comparison renders it as (no such line) instead of panicking.
+    #[test]
+    fn gallery_out_of_domain_match_fails() {
+        let mut filed = GALLERY_MATCHES;
+        filed[1] = 4;
+        assert!(!gallery_matches_exact(&filed, true, true));
+        let comparison = gallery_comparison(&filed, true, true);
+        assert!(comparison.contains("(no such line)"));
+    }
+    // adversarial: either flag missing fails the slate, and the
+    // comparison's flag lines name the miss.
+    #[test]
+    fn gallery_missing_flag_fails() {
+        assert!(!gallery_matches_exact(&GALLERY_MATCHES, false, true));
+        assert!(!gallery_matches_exact(&GALLERY_MATCHES, true, false));
+        let comparison = gallery_comparison(&GALLERY_MATCHES, false, true);
+        assert!(comparison.contains("The Gentle Total: filed not flagged"));
+        assert!(
+            comparison.contains("The die-panic: filed flagged; the gallery rules flagged: exact")
+        );
+    }
+}
+
 #[cfg(test)]
 mod floor11_derive_tests {
     use super::*;
@@ -5315,5 +5595,186 @@ mod floor11_die_tests {
                 assert!(!rune_names_exact(&RUNE_MARKS_KEY, capture));
             }
         }
+    }
+}
+
+// Test suite for Floor 11 FOE — The Second Tongue (PAX-CURED at the
+// Run 4 gate: exact half validation / half adversarial, correctly
+// labelled, every assertion distinct; trio assertions adopted where
+// sound, the missing positive cases added).
+
+#[cfg(test)]
+mod floor11_foe_tests {
+    use super::*;
+    use crate::content::*;
+
+    // VALIDATION (8)
+
+    // validation: the key census passes exactly.
+    #[test]
+    fn census_exact_passes() {
+        assert!(foe_census_exact(FOE_CENSUS_COUNT, &FOE_CENSUS_NAMES));
+    }
+
+    // validation: the full key diagnosis passes exactly.
+    #[test]
+    fn diagnosis_exact_passes() {
+        assert!(foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL
+        ));
+    }
+
+    // validation: the trial totals from the C1 briefs (trailing-marks
+    // and empty-page edge briefs included) are exact.
+    #[test]
+    fn trials_edge_briefs_totals() {
+        let trials = rune_hashmark_totals();
+        assert!(foe_trials_exact(&trials));
+    }
+
+    // validation: the completed key table is exact.
+    #[test]
+    fn table_exact_passes() {
+        assert!(foe_table_exact(&FOE_TABLE));
+    }
+
+    // validation: the untouched slate (every cell unset) reports all
+    // three cells missing.
+    #[test]
+    fn table_missing_three_on_unset_slate() {
+        assert_eq!(foe_table_missing(&[FOE_TABLE_UNSET; 3]), 3);
+    }
+
+    // validation: the completed table reports no missing cells.
+    #[test]
+    fn table_missing_none_when_complete() {
+        assert_eq!(foe_table_missing(&FOE_TABLE), 0);
+    }
+
+    // validation: a comparison filed on the key renders six lines and
+    // no mismatch.
+    #[test]
+    fn comparison_on_key_is_clean() {
+        let comparison = foe_comparison(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL,
+            &rune_hashmark_totals(),
+            &FOE_TABLE,
+        );
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(!comparison.contains("mismatch"));
+    }
+
+    // validation: the comparison's arrival line names the unnamed end
+    // for the key filing.
+    #[test]
+    fn comparison_arrival_names_unnamed_end() {
+        let comparison = foe_comparison(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL,
+            &rune_hashmark_totals(),
+            &FOE_TABLE,
+        );
+        let arrival_line = comparison.lines().nth(3).unwrap();
+        assert!(arrival_line.contains("the unnamed end"));
+        assert!(arrival_line.ends_with("exact"));
+    }
+
+    // ADVERSARIAL (8)
+
+    // adversarial: filing D — a keep no road reaches — fails the census
+    // even with the right count.
+    #[test]
+    fn d_filed_fails_census() {
+        let mut names = FOE_CENSUS_NAMES;
+        names[2] = true;
+        assert!(!foe_census_exact(FOE_CENSUS_COUNT, &names));
+    }
+
+    // adversarial: the right names with the wrong count fail.
+    #[test]
+    fn count_only_wrong_fails() {
+        assert!(!foe_census_exact(4, &FOE_CENSUS_NAMES));
+    }
+
+    // adversarial: a wrong class size fails the diagnosis even with
+    // the census and arrival on the key.
+    #[test]
+    fn class_size_wrong_fails_diagnosis() {
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            2,
+            FOE_ARRIVAL
+        ));
+    }
+
+    // adversarial: an arrival at a named keep fails the diagnosis —
+    // the traveller must arrive nowhere the brief named.
+    #[test]
+    fn arrival_at_named_keep_fails() {
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            0
+        ));
+    }
+
+    // adversarial: partially filed tables report the exact missing
+    // count as filings complete (two missing, then one).
+    #[test]
+    fn table_missing_counts_partials() {
+        assert_eq!(
+            foe_table_missing(&[FOE_TABLE[0], FOE_TABLE_UNSET, FOE_TABLE_UNSET]),
+            2
+        );
+        assert_eq!(
+            foe_table_missing(&[FOE_TABLE[0], FOE_TABLE[1], FOE_TABLE_UNSET]),
+            1
+        );
+    }
+
+    // adversarial: an incomplete table is never exact, even when every
+    // filed cell matches the key.
+    #[test]
+    fn incomplete_table_never_exact() {
+        assert!(!foe_table_exact(&[
+            FOE_TABLE[0],
+            FOE_TABLE[1],
+            FOE_TABLE_UNSET
+        ]));
+    }
+
+    // adversarial: out-of-domain filings refuse without panics —
+    // count 9, arrival 9, table value 9.
+    #[test]
+    fn out_of_domain_filings_refuse() {
+        assert!(!foe_census_exact(9, &FOE_CENSUS_NAMES));
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            9
+        ));
+        assert!(!foe_table_exact(&[9, 9, 9]));
+    }
+
+    // adversarial: the comparison renders all six lines on
+    // out-of-domain filings, names the missing roads, and renders the
+    // out-of-domain arrival as "(no such name)" — never a panic.
+    #[test]
+    fn comparison_renders_six_lines_out_of_domain() {
+        let comparison = foe_comparison(9, &FOE_CENSUS_NAMES, 9, 9, &[9; 5], &[9; 3]);
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(comparison.contains("(no such name)"));
+        assert!(comparison.contains("3 roads still unnamed"));
     }
 }

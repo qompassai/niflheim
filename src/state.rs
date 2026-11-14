@@ -5913,6 +5913,9 @@ impl Expedition {
                     .any(|&v| v > crate::content::RUNE_COUNT_MAX)
                 || w.marks.iter().any(|&v| v > 15)
                 || w.verdicts.iter().any(|&v| v > 1)
+                || w.matches
+                    .iter()
+                    .any(|&m| m >= crate::content::GALLERY_LINES.len() as u8)
                 || w.error_reason >= crate::content::DERIVE_REASONS.len() as u8
                 || w.error_line
                     >= crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize]
@@ -5930,9 +5933,38 @@ impl Expedition {
                 ));
             }
         }
-        // The FOE's mechanics arrive in a later commission.
-        if self.floor11.foe != Floor11FoeProgress::default() || self.floor11.foe_hints_used > 4 {
-            return Err(corrupt("the Floor 11 scaffold claims an unavailable proof"));
+        let f11 = &self.floor11.foe;
+        if self.floor11.foe_hints_used > 4
+            || f11.census_count >= 5
+            || f11.class_size >= 7
+            || f11.arrival >= 5
+            || f11
+                .trials
+                .iter()
+                .any(|&v| v > crate::content::RUNE_COUNT_MAX)
+            || f11
+                .table
+                .iter()
+                .any(|&v| v > crate::content::FOE_TABLE_UNSET)
+            || (f11.exhibits[1] && !f11.exhibits[0])
+            || (f11.exhibits[2] && !f11.exhibits[1])
+            || (f11.exhibits.iter().any(|v| *v) && self.floor11_chambers_repaired() != 5)
+            || (f11.gate_passed && !self.floor11_foe_gate())
+            || (f11.strike == StrikePhase::Armed && f11.state != FoeState::Exposed)
+            || (f11.fallen_date.is_some() != (f11.state == FoeState::Fallen))
+            || (f11.state != FoeState::Standing && !self.floor11_foe_proof())
+            || (f11.state == FoeState::Fallen
+                && (f11.strike != StrikePhase::Idle
+                    || !f11.gate_passed
+                    || !self
+                        .codex
+                        .iter()
+                        .any(|s| s == crate::content::RUNESTONE_TEXT)
+                    || !self.pack.iter().any(|s| s == "The Runesmith's Die")))
+        {
+            return Err(corrupt(
+                "the Floor 11 Second Tongue proof, gate, or strike is forged",
+            ));
         }
         if self.floor10.chambers.len() != 5 {
             return Err(corrupt("the save does not hold five Floor 10 chambers"));
@@ -9351,6 +9383,15 @@ pub struct RuneWork {
     /// The Derive Die chamber's filed error reason.
     #[serde(default)]
     pub error_reason: u8,
+    /// The Error Gallery chamber's filed exhibit-to-line matches.
+    #[serde(default)]
+    pub matches: [u8; 4],
+    /// The Error Gallery chamber's Gentle Total flag.
+    #[serde(default)]
+    pub gentle_flagged: bool,
+    /// The Error Gallery chamber's die-panic flag.
+    #[serde(default)]
+    pub panic_flagged: bool,
     #[serde(default = "rune_capture_not_yet")]
     pub capture_found: u8,
 }
@@ -9367,6 +9408,9 @@ impl Default for RuneWork {
             derived: [false; 2],
             error_line: 0,
             error_reason: 0,
+            matches: [0; 4],
+            gentle_flagged: false,
+            panic_flagged: false,
             marks: [0; 4],
             capture_found: rune_capture_not_yet(),
         }
@@ -9390,6 +9434,20 @@ fn floor11_unworked() -> ChamberState {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Floor11FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    #[serde(default)]
+    pub census_count: u8,
+    #[serde(default)]
+    pub census_names: [bool; 4],
+    #[serde(default)]
+    pub class_size: u8,
+    #[serde(default)]
+    pub arrival: u8,
+    #[serde(default)]
+    pub trials: [u8; 5],
+    #[serde(default = "floor11_foe_table_unset")]
+    pub table: [u8; 3],
     #[serde(default = "floor11_standing")]
     pub state: FoeState,
     #[serde(default)]
@@ -9405,9 +9463,19 @@ fn floor11_standing() -> FoeState {
 fn floor11_idle() -> StrikePhase {
     StrikePhase::Idle
 }
+fn floor11_foe_table_unset() -> [u8; 3] {
+    [crate::content::FOE_TABLE_UNSET; 3]
+}
 impl Default for Floor11FoeProgress {
     fn default() -> Self {
         Self {
+            exhibits: [false; 3],
+            census_count: 0,
+            census_names: [false; 4],
+            class_size: 0,
+            arrival: 0,
+            trials: [0; 5],
+            table: floor11_foe_table_unset(),
             state: FoeState::Standing,
             gate_passed: false,
             strike: StrikePhase::Idle,
@@ -9463,6 +9531,118 @@ impl Expedition {
     }
     pub fn floor11_complete(&self) -> bool {
         self.floor11_chambers_repaired() == 5 && self.floor11.foe.state == FoeState::Fallen
+    }
+}
+
+impl Expedition {
+    /// Whether the Second Tongue's whole proof stands: five repairs,
+    /// all diagnosed, three exhibits in sequence, the census and
+    /// class and arrival exact, the die trials exact, and the table
+    /// complete (the press accepts only the complete table).
+    pub fn floor11_foe_proof(&self) -> bool {
+        let f = &self.floor11.foe;
+        self.floor11_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor11_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && crate::puzzles::foe_diagnosis_exact(
+                f.census_count,
+                &f.census_names,
+                f.class_size,
+                f.arrival,
+            )
+            && crate::puzzles::foe_trials_exact(&f.trials)
+            && crate::puzzles::foe_table_exact(&f.table)
+    }
+
+    /// Whether the die trials stand walked: the filed totals match
+    /// the C1 tables, both edge briefs included.
+    pub fn floor11_foe_gate(&self) -> bool {
+        crate::puzzles::foe_trials_exact(&self.floor11.foe.trials)
+    }
+
+    /// Exhibit one of the Second Tongue's three diagnosis exhibits,
+    /// in sequence.
+    pub fn floor11_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor11.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor11_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor11.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit {}.",
+                crate::content::F11_FOE_EXHIBITS[index - 1]
+            )));
+        }
+        self.floor11.foe.exhibits[index] = true;
+        Ok(crate::content::F11_FOE_EXHIBIT_TEXTS[index].into())
+    }
+
+    /// File the FOE proof: the Second Tongue stands exposed.
+    pub fn floor11_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor11_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits, the exact census, class, and \
+                 arrival, the die trials, and the complete table after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor11.foe.state == FoeState::Standing {
+            self.floor11.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "The Second Tongue is EXPOSED: every destination is enumerated; no road is unnamed."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and trials stand complete.
+    pub fn floor11_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor11.foe.gate_passed = self.floor11_foe_gate();
+        if self.floor11.foe.state != FoeState::Exposed
+            || !self.floor11_foe_proof()
+            || !self.floor11_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and the die trials walked exactly.".into(),
+            ));
+        }
+        self.floor11.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: the Second Tongue falls.
+    pub fn floor11_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor11.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor11_foe_arm_strike()?;
+        self.floor11.foe.strike = StrikePhase::Idle;
+        self.floor11.foe.state = FoeState::Fallen;
+        self.floor11.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::RUNESTONE_TEXT)
+        {
+            self.codex.push(crate::content::RUNESTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Runesmith's Die") {
+            self.pack.push("The Runesmith's Die".into());
+        }
+        Ok("The Second Tongue falls. The Runestone enters the codex; The Runesmith's Die enters the pack. Every road is named.".into())
+    }
+
+    /// How many of the Second Tongue's hint rungs have been read.
+    pub fn floor11_foe_hints_used(&self) -> u8 {
+        self.floor11.foe_hints_used
+    }
+
+    /// Read the next rung of the Second Tongue's ladder (the count
+    /// is the ladder's memory, as on every floor).
+    pub fn floor11_foe_view_hint(&mut self) {
+        self.floor11.foe_hints_used = (self.floor11.foe_hints_used + 1).min(4);
     }
 }
 
@@ -9553,11 +9733,16 @@ impl Expedition {
                 p.work.error_line,
                 p.work.error_reason,
             ),
+            4 => crate::puzzles::gallery_matches_exact(
+                &p.work.matches,
+                p.work.gentle_flagged,
+                p.work.panic_flagged,
+            ),
             _ => false,
         }
     }
     pub fn floor11_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
-        if index >= 4
+        if index >= 5
             || !self.floor11_reachable()
             || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
         {
@@ -9573,8 +9758,10 @@ impl Expedition {
                 "OWNERSHIP MARKS + CAPTURE mismatch: mark every occurrence's resolved owner and select the single captured page."
             } else if index == 2 {
                 "TRANSITION VERDICTS mismatch: judge all five proposals — buildable only when source and destination are in the census and no bound (source, input) pair is contradicted."
-            } else {
+            } else if index == 3 {
                 "DERIVATIONS + LOCATED ERROR mismatch: derive both owned shapes, and locate the refused shape's error — its line and its one true reason."
+            } else {
+                "MATCHES + FLAGS mismatch: match every exhibit to its plain-language line, flag the Gentle Total, and flag the die-panic."
             }.into()));
         }
         let p = &mut self.floor11.chambers[index];
@@ -9585,7 +9772,7 @@ impl Expedition {
         Ok("Filed with Runesmith: the current work proves its claim.".into())
     }
     pub fn floor11_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
-        if index >= 4
+        if index >= 5
             || !self.floor11_reachable()
             || !self.floor11_diagnosed(index)
             || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
@@ -9610,7 +9797,7 @@ impl Expedition {
         .into())
     }
     pub fn floor11_reset_chamber(&mut self, index: usize) {
-        if index >= 4 {
+        if index >= 5 {
             return;
         }
         for p in self.floor11.chambers.iter_mut().skip(index) {
@@ -9844,5 +10031,241 @@ mod floor11_step3_state_tests {
         assert_eq!(loaded.floor11.chambers[3].work.error_line, 0);
         assert_eq!(loaded.floor11.chambers[3].work.error_reason, 0);
         assert!(!loaded.floor11_diagnosed(3));
+    }
+}
+
+#[cfg(test)]
+mod floor11_gallery_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first_four(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+        let p = &mut e.floor11.chambers[3];
+        p.work.derived = [true, true];
+        p.work.error_line = content::DERIVE_ERROR_LINE;
+        p.work.error_reason = content::DERIVE_ERROR_REASON;
+        e.floor11_file_proof(3).unwrap();
+        e.floor11_repair_chamber(3).unwrap();
+    }
+    #[test]
+    fn gallery_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(4).is_err(),
+            "prior chambers gate the gallery"
+        );
+        first_four(&mut e);
+        assert_eq!(e.floor11_chambers_repaired(), 4);
+        let p = &mut e.floor11.chambers[4];
+        p.work.matches = content::GALLERY_MATCHES;
+        p.work.gentle_flagged = true;
+        p.work.panic_flagged = true;
+        // The gallery's diagnosis carries no judged flag: matches + flags
+        // alone prove the chamber (judged only displays the comparison).
+        assert!(e.floor11_diagnosed(4));
+        e.floor11_file_proof(4).unwrap();
+        e.floor11_repair_chamber(4).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 5);
+        assert!(e.floor11.chambers[4].facet);
+        assert!(!e.floor11_complete(), "the FOE still stands");
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_gallery_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_four(&mut e);
+        {
+            let p = &mut e.floor11.chambers[4];
+            let mut wrong = content::GALLERY_MATCHES;
+            wrong[0] = 0;
+            p.work.matches = wrong;
+            p.work.gentle_flagged = true;
+            p.work.panic_flagged = true;
+        }
+        assert!(!e.floor11_diagnosed(4));
+        assert!(e.floor11_file_proof(4).is_err());
+        e.floor11.chambers[4].work.matches = content::GALLERY_MATCHES;
+        e.floor11.chambers[4].work.panic_flagged = false;
+        assert!(!e.floor11_diagnosed(4), "the panic flag is required");
+        assert!(e.floor11_file_proof(4).is_err());
+        let mut bad = e.clone();
+        bad.floor11.chambers[4].work.matches[1] = 4;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_gallery_work_defaults_to_unmatched_unflagged() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][4]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[4].work.matches, [0; 4]);
+        assert!(!loaded.floor11.chambers[4].work.gentle_flagged);
+        assert!(!loaded.floor11.chambers[4].work.panic_flagged);
+        assert!(!loaded.floor11_diagnosed(4));
+    }
+}
+#[cfg(test)]
+mod floor11_foe_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+
+    fn repair_all(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11.chambers[1].work.marks = content::RUNE_MARKS_KEY;
+        e.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11.chambers[3].work.derived = [true, true];
+        e.floor11.chambers[3].work.error_line = content::DERIVE_ERROR_LINE;
+        e.floor11.chambers[3].work.error_reason = content::DERIVE_ERROR_REASON;
+        e.floor11.chambers[4].work.matches = content::GALLERY_MATCHES;
+        e.floor11.chambers[4].work.gentle_flagged = true;
+        e.floor11.chambers[4].work.panic_flagged = true;
+        for index in 0..5 {
+            e.floor11_file_proof(index).unwrap();
+            e.floor11_repair_chamber(index).unwrap();
+        }
+    }
+
+    fn foe_ready(e: &mut Expedition) {
+        for index in 0..3 {
+            e.floor11_foe_exhibit(index).unwrap();
+        }
+        let f = &mut e.floor11.foe;
+        f.census_count = content::FOE_CENSUS_COUNT;
+        f.census_names = content::FOE_CENSUS_NAMES;
+        f.class_size = content::FOE_CLASS_SIZE;
+        f.arrival = content::FOE_ARRIVAL;
+        f.trials = puzzles::rune_hashmark_totals();
+        f.table = content::FOE_TABLE;
+    }
+
+    fn prepared() -> Expedition {
+        let mut e = ready();
+        repair_all(&mut e);
+        foe_ready(&mut e);
+        e
+    }
+
+    // validation: the default slate (table untouched, census empty,
+    // arrival at a named keep) proves nothing and exhibits refuse
+    // before the chambers are repaired.
+    #[test]
+    fn default_slate_proves_nothing() {
+        let mut e = ready();
+        assert_eq!(e.floor11.foe.table, [content::FOE_TABLE_UNSET; 3]);
+        assert_eq!(puzzles::foe_table_missing(&e.floor11.foe.table), 3);
+        assert!(!e.floor11_foe_proof());
+        assert!(!e.floor11_foe_gate());
+        assert!(e.floor11_foe_exhibit(0).is_err());
+    }
+
+    // validation: the three exhibits open only in sequence, after
+    // all five chambers are repaired.
+    #[test]
+    fn exhibits_are_sequential() {
+        let mut e = ready();
+        repair_all(&mut e);
+        assert!(e.floor11_foe_exhibit(1).is_err());
+        let first = e.floor11_foe_exhibit(0).unwrap();
+        assert!(first.contains("wax tablet"));
+        assert!(e.floor11_foe_exhibit(2).is_err());
+        e.floor11_foe_exhibit(1).unwrap();
+        e.floor11_foe_exhibit(2).unwrap();
+        assert!(e.floor11.foe.exhibits.iter().all(|v| *v));
+    }
+
+    // validation: the full proof exposes, arms, and fells the FOE;
+    // stone and loot are recorded and the save round-trips.
+    #[test]
+    fn full_proof_exposes_arms_and_falls() {
+        let mut e = prepared();
+        assert!(e.floor11_foe_proof());
+        assert!(e.floor11_foe_gate());
+        e.floor11_foe_prove().unwrap();
+        assert_eq!(e.floor11.foe.state, FoeState::Exposed);
+        e.floor11_foe_arm_strike().unwrap();
+        assert_eq!(e.floor11.foe.strike, StrikePhase::Armed);
+        e.floor11_foe_confirm_strike("2026-11-14").unwrap();
+        assert_eq!(e.floor11.foe.state, FoeState::Fallen);
+        assert_eq!(e.floor11.foe.fallen_date.as_deref(), Some("2026-11-14"));
+        assert!(e.codex.iter().any(|s| s == content::RUNESTONE_TEXT));
+        assert!(e.pack.iter().any(|s| s == "The Runesmith's Die"));
+        assert!(e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+
+    // adversarial: one unset cell refuses the proof — the press
+    // accepts only the complete table.
+    #[test]
+    fn incomplete_table_refuses_proof() {
+        let mut e = prepared();
+        e.floor11.foe.table[2] = content::FOE_TABLE_UNSET;
+        assert_eq!(puzzles::foe_table_missing(&e.floor11.foe.table), 1);
+        assert!(!e.floor11_foe_proof());
+        assert!(e.floor11_foe_prove().is_err());
+    }
+
+    // adversarial: filing the unreached keep D, or landing the
+    // traveller at a named keep, each refuse the proof.
+    #[test]
+    fn wrong_census_or_arrival_refuses_proof() {
+        let mut e = prepared();
+        e.floor11.foe.census_names[2] = true;
+        assert!(!e.floor11_foe_proof());
+        e.floor11.foe.census_names[2] = false;
+        e.floor11.foe.arrival = 0;
+        assert!(!e.floor11_foe_proof());
+    }
+
+    // adversarial: forged FOE saves refuse to load — out-of-domain
+    // filings, out-of-sequence exhibits, a gate claimed without the
+    // trials, and a fall with no date.
+    #[test]
+    fn forged_foe_loads_refuse() {
+        let mut e = prepared();
+        e.floor11.foe.census_count = 9;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.table[0] = 9;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.trials[4] = 10;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.exhibits = [false, true, false];
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.trials = [0; 5];
+        e.floor11.foe.gate_passed = true;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.state = FoeState::Fallen;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
     }
 }

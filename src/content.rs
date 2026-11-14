@@ -5517,11 +5517,56 @@ pub const DERIVE_HINTS: [&str; 4] = [
     "Two shapes are owned through and through. In the third, find the one borrowed field and name its line.",
     "The seam: the lantern and the bell derive. The loom refuses at its second line — the warp, a thread field: borrowed stock, and the die cannot cut a face from what it does not own.",
 ];
-pub const F11_EXAMINE_TEXTS: [&str; 4] = [
+/// Canonical Error Gallery exhibits: (span, pinned error text), in stable
+/// order. Three are plain refusals from earlier chambers. The third is the
+/// Gentle Total: a wrong count written as praise — its span shows five
+/// marks and its text proudly rules four.
+pub const GALLERY_EXHIBITS: [(&str, &str); 4] = [
+    (
+        "(A, 0) -> B, proposed (A, 0) -> C",
+        "REFUSED AT THE PRESS: (A, 0) already carries its destination; no second road leaves the same gate.",
+    ),
+    (
+        "warp: thread",
+        "THE DIE CANNOT CUT: a face is asked from stock the die does not own.",
+    ),
+    (
+        "stamped: # # ### — read as four",
+        "A BEAUTIFUL STAMPING: every mark in its place, a total any die would envy — four, and proudly counted.",
+    ),
+    (
+        "pasted use __ink, resolved to the die's binder",
+        "CAPTURED: a name the room lent was answered inside the die's own scope.",
+    ),
+];
+/// The four plain-language lines beneath the exhibits; the player matches
+/// each exhibit to the line that restates it.
+pub const GALLERY_LINES: [&str; 4] = [
+    "A name from the room was caught inside the die's own scope.",
+    "The same step was promised to two different destinations.",
+    "The count is wrong, though the words sound pleased with it.",
+    "The material belongs to another owner, so it cannot be cut.",
+];
+/// The canonical exhibit-to-line matches, by exhibit index.
+pub const GALLERY_MATCHES: [u8; 4] = [1, 3, 2, 0];
+/// The Gentle Total's exhibit index.
+pub const GALLERY_GENTLE: u8 = 2;
+/// The fifth card: no error at all, but a die-panic — illegible, unpinned.
+/// A die never panics; the card is flagged, never matched.
+pub const GALLERY_PANIC: &str = "die-panic: thread 'die-hand' panicked at src/die.rs:404:13: index out of bounds: the len is 3 but the index is 3 — note: run with RUST_BACKTRACE=1 — the die has no voice";
+pub const GALLERY_EXAMINE: &str = "Four errors hang in the gallery, each pinned to its span, with four plain-language lines beneath. One of the four is the Gentle Total — it reads as praise. A fifth card is no error at all but a die-panic: illegible, unpinned. A die never panics.";
+pub const GALLERY_HINTS: [&str; 4] = [
+    "Match by meaning, not by shared words: each line restates one error in plain speech.",
+    "Three errors refuse plainly. The fourth smiles — an error that reads as praise is still an error, and it is flagged, not merely matched.",
+    "The panic card matches no line and carries no pin. It is the anti-example: flag it as such.",
+    "The seam: the matches are [1, 3, 2, 0] — press, die, gentle, capture — the gentle total (exhibit 3) is flagged, and the die-panic is flagged.",
+];
+pub const F11_EXAMINE_TEXTS: [&str; 5] = [
     "Five briefs, a hashmark die, and a slate for five predicted totals. Brief 4 has trailing marks; brief 5 is empty.",
     "Four worked pages mix the die's names and the room's colliding names. Read their resolution contexts, mark every occurrence's owner, and select the captured page.",
     "Five proposals for one small machine: states A, B, C, with (A, 0) already bound to B. One proposal repeats the bound pair with a different destination; one names a state outside the census.",
     DERIVE_EXAMINE,
+    GALLERY_EXAMINE,
 ];
 pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
     match chamber {
@@ -5544,6 +5589,92 @@ pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "The seam: all five verdicts are [0, 0, 1, 1, 0]. Judge them, then file the proof and strike the seal.",
         ],
         3 => DERIVE_HINTS,
+        4 => GALLERY_HINTS,
         _ => ["This trial awaits its commission."; 4],
     }
+}
+
+// FOE constants for Floor 11 — The Second Tongue (PAX-CURED at the
+// Run 4 gate; values and strings byte-exact per TASK.md pinned canon).
+//
+// The press's machine: keeps A, B, C, D; inputs 0, 1, 2.
+// Only A and B carry roads; C and D are pure destinations.
+
+/// The enumerated table: the roads the brief named.
+pub const FOE_NAMED_ROADS: [(&str, u8, &str); 3] = [("A", 0, "B"), ("A", 1, "C"), ("B", 0, "C")];
+
+/// The cells the brief never named; each is summarized into the
+/// default road.
+pub const FOE_UNENUMERATED: [&str; 3] = ["(A, 2)", "(B, 1)", "(B, 2)"];
+
+/// The census candidates, in filing order.
+pub const FOE_CENSUS_CANDIDATES: [&str; 4] = ["B", "C", "D", "the unnamed end"];
+
+/// The census counts reached destinations (not all keeps on the map).
+/// D is unreached until the repair; the default road's end is a
+/// destination for counting and for nothing else.
+pub const FOE_CENSUS_COUNT: u8 = 3;
+
+/// The census names over FOE_CENSUS_CANDIDATES: B and C are reached by
+/// named roads, the unnamed end by the default road. D is a keep, but
+/// no road reaches it — filing D fails the census.
+pub const FOE_CENSUS_NAMES: [bool; 4] = [true, true, false, true];
+
+/// The default-routed class, shown together: the three unenumerated
+/// cells travel as one class.
+pub const FOE_CLASS_SIZE: u8 = 3;
+
+/// The traveller's cell: sent down the default road.
+pub const FOE_TRAVELLER: &str = "(B, 1)";
+
+/// The arrival candidates, in filing order.
+pub const FOE_ARRIVAL_CANDIDATES: [&str; 5] = ["A", "B", "C", "D", "the unnamed end"];
+
+/// The traveller arrives at the unnamed end — nowhere the brief named.
+pub const FOE_ARRIVAL: u8 = 4;
+
+/// The cells the repair completes, in filing order.
+pub const FOE_TABLE_CELLS: [&str; 3] = ["(A, 2)", "(B, 1)", "(B, 2)"];
+
+/// The completed table over keeps [A=0, B=1, C=2, D=3]:
+/// (A, 2) -> D, (B, 1) -> D, (B, 2) -> B. The press accepts ONLY the
+/// complete table; a filing with any cell unset is refused with the
+/// missing count named.
+pub const FOE_TABLE: [u8; 3] = [3, 3, 1];
+
+/// A cell not yet filed.
+pub const FOE_TABLE_UNSET: u8 = 4;
+
+/// The FOE's examination text.
+pub const FOE_EXAMINE: &str = "The Second Tongue stands at the press. It speaks every road the brief named — and summarizes the rest into a default road, to somewhere unnamed. Name what it hides: the census, the class, the traveller's arrival. Then walk the die trials, and complete the table until no road is unnamed.";
+
+/// The FOE's hints (4 rungs).
+pub const FOE_HINTS: [&str; 4] = [
+    "Count where a traveller can arrive, not the keeps on the map: the default road ends somewhere, and that somewhere counts.",
+    "D is a keep with no road to it — the census names destinations reached, not destinations that exist. Three cells were never enumerated, and they travel as one class.",
+    "The traveller sent on an unnamed cell arrives where the default road ends: nowhere the brief named. The completed table sends two of the three unnamed cells to the keep no road reached.",
+    "The seam: the census is [B, C, the unnamed end], count 3; the default-routed class is 3; the traveller on (B, 1) arrives at the unnamed end; the trials total [1, 3, 4, 5, 0]; the completed table is (A, 2) -> D, (B, 1) -> D, (B, 2) -> B.",
+];
+/// The Runestone's sentence, entered in the codex when the Second
+/// Tongue falls (SPEC Floor 11: Stone — The Runestone).
+pub const RUNESTONE_TEXT: &str = "The Runestone — Exhaustiveness is a census.";
+
+/// The Second Tongue's three diagnosis exhibits, in sequence.
+pub const F11_FOE_EXHIBITS: [&str; 3] = [
+    "the census of keeps",
+    "the default-routed class",
+    "the traveller on the default road",
+];
+
+/// What each diagnosis exhibit shows, in sequence (SPEC Floor 11 FOE).
+pub const F11_FOE_EXHIBIT_TEXTS: [&str; 3] = [
+    "The wax tablet shows the press's named roads: (A, 0) -> B, (A, 1) -> C, (B, 0) -> C. Keeps A, B, C, and D stand on the map; a destination counts only when a road — named or default — can reach it.",
+    "Three cells were never enumerated: (A, 2), (B, 1), (B, 2). The press does not refuse them. It summarizes them, and they travel together as one default-routed class.",
+    "A traveller is sent on (B, 1). The press takes the default road, past every named destination, and leaves him at the unnamed end — nowhere the brief named.",
+];
+
+/// The Second Tongue's hint ladder (four rungs, the same law as
+/// every floor: rung 4 names the seam outright).
+pub fn floor11_foe_hints() -> [&'static str; 4] {
+    FOE_HINTS
 }
