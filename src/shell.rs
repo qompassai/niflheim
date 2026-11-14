@@ -1018,6 +1018,7 @@ fn rebuild_now(
         Screen::Floor8Hub => build_floor8_hub(commands, game, &pal, fonts, stage),
         Screen::Floor9Foe => build_floor9_foe(commands, game, &pal, fonts, stage),
         Screen::Floor10Foe => build_floor10_foe(commands, game, &pal, fonts, stage),
+        Screen::Floor11Foe => build_floor11_foe(commands, game, &pal, fonts, stage),
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
         Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Hub => build_floor11_hub(commands, game, &pal, fonts, stage),
@@ -1223,6 +1224,7 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
             content::HOARD_CHAMBERS[index].name
         ),
         Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
+        Screen::Floor11Foe => "Niflheim — The Second Tongue · The Runestone".into(),
         Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
         Screen::Floor11Hub => "Niflheim — Floor 11 · The Second Tongue".into(),
         Screen::Floor11Chamber(index) => format!(
@@ -9852,6 +9854,53 @@ fn build_floor10_foe(
     }
 }
 
+fn build_floor11_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Second Tongue — the press summarizes what the brief did not name",
+    );
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Runestone",
+        "Exhaustiveness is a census.",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        "PRESS DESK",
+        "read the inscription",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+    for (_, r, label) in crate::game::floor11_foe_controls(game) {
+        spawn_button(commands, stage, r, &label, pal, false, fonts);
+    }
+}
 fn build_floor9_chamber(
     commands: &mut Commands,
     game: &Game,

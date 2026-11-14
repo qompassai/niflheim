@@ -215,6 +215,7 @@ pub enum Screen {
     Floor10Hub,
     Floor11Hub,
     Floor11Chamber(usize),
+    Floor11Foe,
     Floor10Foe,
     Floor10Chamber(usize),
     /// A Floor 7 chamber, by index (0-4).
@@ -376,6 +377,9 @@ pub enum El {
     F11Derive(u8),
     F11ErrorLine,
     F11ErrorReason,
+    F11Gentle,
+    F11Match(u8),
+    F11Panic,
     Floor9Door(u8),
     Floor10Door(u8),
     F9Return,
@@ -392,6 +396,7 @@ pub enum El {
     F10Regenerate,
     F10Wrap(u8),
     F10Foe(TreatyAction),
+    F11Foe(RuneAction),
     F9Prediction(u8, u8),
     F9Slot(u8),
     F9Next(u8),
@@ -411,6 +416,7 @@ pub enum El {
     F9Find,
     DoorFoe9,
     DoorFoe10,
+    DoorFoe11,
     F9Foe(HoardAction),
     /// A Floor 7 chamber door.
     Floor7Door(u8),
@@ -863,6 +869,8 @@ enum ArmedFor {
     Foe9,
     /// Floor 10 FOE's strike.
     Foe10,
+    /// Floor 11 FOE's strike.
+    Foe11,
     /// The FOE's strike.
     Foe,
     /// Floor 2 FOE's strike.
@@ -1048,6 +1056,7 @@ impl Game {
                 | Screen::Floor8Foe
                 | Screen::Floor9Foe
                 | Screen::Floor10Foe
+                | Screen::Floor11Foe
                 | Screen::Floor7Foe
                 | Screen::Foe
                 | Screen::Floor2Foe
@@ -1110,6 +1119,7 @@ impl Game {
             Screen::Floor6Foe => self.expedition.floor6.foe.strike == StrikePhase::Armed,
             Screen::Floor9Foe => self.expedition.floor9.foe.strike == StrikePhase::Armed,
             Screen::Floor10Foe => self.expedition.floor10.foe.strike == StrikePhase::Armed,
+            Screen::Floor11Foe => self.expedition.floor11.foe.strike == StrikePhase::Armed,
             Screen::Floor8Foe => self.expedition.floor8.foe.strike == StrikePhase::Armed,
             Screen::Floor7Foe => self.expedition.floor7.foe.strike == StrikePhase::Armed,
             _ => false,
@@ -1348,14 +1358,16 @@ impl Game {
                 Verb::Hint,
                 Verb::Map,
             ],
-            Screen::Floor9Foe | Screen::Floor8Foe | Screen::Floor10Foe => vec![
-                Verb::Examine,
-                Verb::Read,
-                Verb::Enumerate,
-                Verb::Prove,
-                Verb::Hint,
-                Verb::Map,
-            ],
+            Screen::Floor9Foe | Screen::Floor8Foe | Screen::Floor10Foe | Screen::Floor11Foe => {
+                vec![
+                    Verb::Examine,
+                    Verb::Read,
+                    Verb::Enumerate,
+                    Verb::Prove,
+                    Verb::Hint,
+                    Verb::Map,
+                ]
+            }
             Screen::Floor2Foe
             | Screen::Floor3Foe
             | Screen::Floor4Foe
@@ -2192,6 +2204,7 @@ impl Game {
             | Screen::Floor8Foe
             | Screen::Floor9Foe
             | Screen::Floor10Foe
+            | Screen::Floor11Foe
             | Screen::Floor7Foe => (8..10).contains(&cx) && (2..4).contains(&cy) || cell == (2, 7),
             Screen::Title => true,
         }
@@ -2502,6 +2515,7 @@ impl Game {
                     }
                     Screen::Floor9Foe => content::HOARDSTONE_TEXT,
                     Screen::Floor10Foe => content::TREATYSTONE_TEXT,
+                    Screen::Floor11Foe => content::RUNESTONE_TEXT,
                     Screen::Floor9Hub => content::FLOOR9_INTRO,
                     Screen::Floor10Hub => content::FLOOR10_INTRO,
                     Screen::Floor11Hub => content::FLOOR11_INTRO,
@@ -2716,6 +2730,15 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor11Foe {
+                    let result = self.expedition.floor11_foe_prove();
+                    match result {
+                        Ok(s) => self.say(StatusKind::Good, s),
+                        Err(e) => self.say(StatusKind::Refusal, e.0),
+                    }
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     let result = self.expedition.floor10_foe_prove();
                     match result {
@@ -2805,6 +2828,14 @@ impl Game {
                     self.expedition.floor9.foe_hints_used =
                         self.expedition.floor9.foe_hints_used.max(1);
                     self.hint_showing = self.expedition.floor9.foe_hints_used;
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
+                if self.screen == Screen::Floor11Foe {
+                    self.expedition.floor11.foe_hints_used =
+                        self.expedition.floor11.foe_hints_used.max(1);
+                    self.hint_showing = self.expedition.floor11.foe_hints_used;
                     self.overlay = Overlay::Reading(ReadingKind::Hint);
                     self.changed();
                     return;
@@ -3268,7 +3299,7 @@ impl Game {
                     return;
                 }
                 let index = usize::from(index);
-                if index >= 4 {
+                if index >= 5 {
                     self.say(
                         StatusKind::Refusal,
                         "This press awaits its commissioned trial.",
@@ -3283,7 +3314,7 @@ impl Game {
                 }
             }
             El::F11Return => {
-                if matches!(self.screen, Screen::Floor11Chamber(_)) {
+                if matches!(self.screen, Screen::Floor11Chamber(_) | Screen::Floor11Foe) {
                     self.enter_screen(Screen::Floor11Hub);
                     self.say(StatusKind::Info, content::FLOOR11_INTRO);
                 }
@@ -3296,7 +3327,7 @@ impl Game {
                 }
             }
             El::F11Watch => {
-                if let Screen::Floor11Chamber(index @ 0..=3) = self.screen {
+                if let Screen::Floor11Chamber(index @ 0..=4) = self.screen {
                     self.expedition.floor11.chambers[index].work.watched = true;
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
@@ -3356,6 +3387,22 @@ impl Game {
                             &self.expedition.floor11.chambers[3].work.derived,
                             self.expedition.floor11.chambers[3].work.error_line,
                             self.expedition.floor11.chambers[3].work.error_reason,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+                if self.screen == Screen::Floor11Chamber(4)
+                    && self.expedition.floor11.chambers[4].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[4];
+                    p.work.judged = true;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::gallery_comparison(
+                            &self.expedition.floor11.chambers[4].work.matches,
+                            self.expedition.floor11.chambers[4].work.gentle_flagged,
+                            self.expedition.floor11.chambers[4].work.panic_flagged,
                         ),
                     );
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
@@ -3439,6 +3486,45 @@ impl Game {
                     let p = &mut self.expedition.floor11.chambers[3];
                     p.work.error_reason =
                         (p.work.error_reason + 1) % content::DERIVE_REASONS.len() as u8;
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11Match(exhibit) => {
+                if self.screen == Screen::Floor11Chamber(4)
+                    && exhibit < 4
+                    && self.expedition.floor11.chambers[4].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[4];
+                    let i = usize::from(exhibit);
+                    p.work.matches[i] =
+                        (p.work.matches[i] + 1) % content::GALLERY_LINES.len() as u8;
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11Gentle => {
+                if self.screen == Screen::Floor11Chamber(4)
+                    && self.expedition.floor11.chambers[4].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[4];
+                    p.work.gentle_flagged = !p.work.gentle_flagged;
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11Panic => {
+                if self.screen == Screen::Floor11Chamber(4)
+                    && self.expedition.floor11.chambers[4].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[4];
+                    p.work.panic_flagged = !p.work.panic_flagged;
                     p.work.judged = false;
                     p.state = ChamberState::Unworked;
                     self.armed = None;
@@ -3625,6 +3711,22 @@ impl Game {
                     self.say(
                         StatusKind::Refusal,
                         "Repair all five chambers before entering The Treaty of Two Tongues.",
+                    );
+                }
+            }
+            El::DoorFoe11 => {
+                if self.screen == Screen::Floor11Hub
+                    && self.expedition.floor11_chambers_repaired() == 5
+                {
+                    self.enter_screen(Screen::Floor11Foe);
+                    self.say(
+                        StatusKind::Info,
+                        "The press summarizes what the brief did not name into a default road. Exhibit them in sequence.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "Repair all five chambers before entering The Second Tongue.",
                     );
                 }
             }
@@ -3941,6 +4043,60 @@ impl Game {
                     )),
                 };
                 self.expedition.floor10.foe.gate_passed = self.expedition.floor10_foe_gate();
+                match result {
+                    Ok(s) => self.say(StatusKind::Info, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
+            }
+            El::F11Foe(action) => {
+                if self.screen != Screen::Floor11Foe {
+                    return;
+                }
+                use RuneAction::*;
+                if self.expedition.floor11.foe.state == FoeState::Fallen {
+                    return;
+                }
+                self.armed = None;
+                self.expedition.floor11.foe.strike = StrikePhase::Idle;
+                let seen = self.expedition.floor11.foe.exhibits;
+                let result = match action {
+                    Exhibit(i) => self.expedition.floor11_foe_exhibit(usize::from(i)),
+                    CensusCount if seen[0] => {
+                        let c = &mut self.expedition.floor11.foe.census_count;
+                        *c = (*c + 1) % 5;
+                        Ok("Census count changed. The census is the proof.".into())
+                    }
+                    CensusName(i) if i < 4 && seen[0] => {
+                        let n = &mut self.expedition.floor11.foe.census_names[usize::from(i)];
+                        *n = !*n;
+                        Ok("Census name changed.".into())
+                    }
+                    ClassSize if seen[1] => {
+                        let c = &mut self.expedition.floor11.foe.class_size;
+                        *c = (*c + 1) % 7;
+                        Ok("Class size changed. The missed entries travel as one class.".into())
+                    }
+                    Arrival if seen[2] => {
+                        let a = &mut self.expedition.floor11.foe.arrival;
+                        *a = (*a + 1) % 5;
+                        Ok("Arrival changed.".into())
+                    }
+                    Trial(i) if i < 5 && seen[2] => {
+                        let t = &mut self.expedition.floor11.foe.trials[usize::from(i)];
+                        *t = (*t + 1) % (content::RUNE_COUNT_MAX + 1);
+                        Ok("Trial total changed. The die's own tables are the key.".into())
+                    }
+                    Table(i) if i < 3 && seen[2] => {
+                        let t = &mut self.expedition.floor11.foe.table[usize::from(i)];
+                        *t = (*t + 1) % (content::FOE_TABLE_UNSET + 1);
+                        Ok("Table cell changed. The press accepts only the complete table.".into())
+                    }
+                    _ => Err(crate::state::Refusal(
+                        "Missing prior proof or invalid control.".into(),
+                    )),
+                };
+                self.expedition.floor11.foe.gate_passed = self.expedition.floor11_foe_gate();
                 match result {
                     Ok(s) => self.say(StatusKind::Info, s),
                     Err(e) => self.say(StatusKind::Refusal, e.0),
@@ -7209,6 +7365,13 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor11Foe {
+                    self.expedition.floor11.foe_hints_used =
+                        (self.expedition.floor11.foe_hints_used + 1).min(4);
+                    self.hint_showing = self.expedition.floor11.foe_hints_used;
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     self.expedition.floor10.foe_hints_used =
                         (self.expedition.floor10.foe_hints_used + 1).min(4);
@@ -7424,6 +7587,16 @@ impl Game {
                     self.say(
                         StatusKind::Info,
                         "Stamped repair proven. Confirm the strike or stand down.",
+                    );
+                }
+                Err(e) => self.say(StatusKind::Refusal, e.0),
+            },
+            Screen::Floor11Foe => match self.expedition.floor11_foe_arm_strike() {
+                Ok(()) => {
+                    self.armed = Some(ArmedFor::Foe11);
+                    self.say(
+                        StatusKind::Info,
+                        "Exhaustive table proven. Confirm the strike or stand down.",
                     );
                 }
                 Err(e) => self.say(StatusKind::Refusal, e.0),
@@ -7855,6 +8028,14 @@ impl Game {
             Some(ArmedFor::Foe10) => {
                 self.armed = None;
                 match self.expedition.floor10_foe_confirm_strike(&self.today) {
+                    Ok(s) => self.say(StatusKind::Good, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
+            }
+            Some(ArmedFor::Foe11) => {
+                self.armed = None;
+                match self.expedition.floor11_foe_confirm_strike(&self.today) {
                     Ok(s) => self.say(StatusKind::Good, s),
                     Err(e) => self.say(StatusKind::Refusal, e.0),
                 }
@@ -8313,6 +8494,47 @@ impl Game {
                                 )
                             ));
                         }
+                    } else if index == 4 {
+                        let w = &self.expedition.floor11.chambers[4].work;
+                        for (exhibit, entry) in content::GALLERY_EXHIBITS.iter().enumerate() {
+                            body.push_str(&format!(
+                                "Exhibit {} — {}: {}\n  filed line {}: {}\n",
+                                exhibit + 1,
+                                entry.0,
+                                entry.1,
+                                w.matches[exhibit] + 1,
+                                content::GALLERY_LINES[usize::from(w.matches[exhibit])]
+                            ));
+                        }
+                        body.push_str(&format!("\nFifth card: {}\n", content::GALLERY_PANIC));
+                        body.push_str(&format!(
+                            "The Gentle Total (exhibit {}): {}\nThe die-panic: {}\n",
+                            content::GALLERY_GENTLE + 1,
+                            if w.gentle_flagged {
+                                "FLAGGED"
+                            } else {
+                                "not flagged"
+                            },
+                            if w.panic_flagged {
+                                "FLAGGED"
+                            } else {
+                                "not flagged"
+                            }
+                        ));
+                        body.push_str("\nAll four plain-language lines:\n");
+                        for (i, line) in content::GALLERY_LINES.iter().enumerate() {
+                            body.push_str(&format!("{}: {}\n", i + 1, line));
+                        }
+                        if w.judged {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::gallery_comparison(
+                                    &w.matches,
+                                    w.gentle_flagged,
+                                    w.panic_flagged
+                                )
+                            ));
+                        }
                     } else {
                         body.push_str("This trial awaits its commission.\n");
                     }
@@ -8421,6 +8643,7 @@ impl Game {
                     Screen::Floor6Foe => content::floor6_foe_hints()[rung - 1],
                     Screen::Floor9Foe => content::floor9_foe_hints()[rung - 1],
                     Screen::Floor10Foe => content::floor10_foe_hints()[rung - 1],
+                    Screen::Floor11Foe => content::floor11_foe_hints()[rung - 1],
                     Screen::Floor8Foe => content::floor8_foe_hints()[rung - 1],
                     Screen::Floor7Foe => content::floor7_foe_hints()[rung - 1],
                     _ => {
@@ -8648,6 +8871,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor8Foe
         | Screen::Floor9Foe
         | Screen::Floor10Foe
+        | Screen::Floor11Foe
         | Screen::Floor7Foe
         | Screen::Floor3Hub
         | Screen::Floor4Hub
@@ -8717,6 +8941,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             }
         }
         Screen::Floor11Hub => {
+            els.push((El::DoorFoe11, geom::door_foe()));
             els.push((El::CampStone, geom::camp_stone()));
             for index in 0..5 {
                 els.push((El::Floor11Door(index as u8), geom::door_chamber(index)));
@@ -8987,6 +9212,16 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             );
             layout_seal(&mut els, game);
         }
+        Screen::Floor11Foe => {
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.extend(
+                floor11_foe_controls(game)
+                    .into_iter()
+                    .map(|(e, r, _)| (e, r)),
+            );
+            layout_seal(&mut els, game);
+        }
         Screen::Floor8Foe => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
@@ -9113,6 +9348,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor6Foe => game.expedition.floor6.foe.strike == StrikePhase::Armed,
         Screen::Floor9Foe => game.expedition.floor9.foe.strike == StrikePhase::Armed,
         Screen::Floor10Foe => game.expedition.floor10.foe.strike == StrikePhase::Armed,
+        Screen::Floor11Foe => game.expedition.floor11.foe.strike == StrikePhase::Armed,
         Screen::Floor8Foe => game.expedition.floor8.foe.strike == StrikePhase::Armed,
         Screen::Floor7Foe => game.expedition.floor7.foe.strike == StrikePhase::Armed,
         _ => false,
@@ -13708,6 +13944,99 @@ pub fn floor10_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
     out
 }
 
+/// Actions on Floor 11's FOE screen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RuneAction {
+    Exhibit(u8),
+    CensusCount,
+    CensusName(u8),
+    ClassSize,
+    Arrival,
+    Trial(u8),
+    Table(u8),
+}
+
+/// Pointer controls for Floor 11's FOE, with authored labels.
+pub fn floor11_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
+    use RuneAction::*;
+    let f = &game.expedition.floor11.foe;
+    let mut out = vec![(
+        El::F11Return,
+        geom::floor11_return(),
+        "Return to the Second Tongue".to_string(),
+    )];
+    for (i, name) in content::F11_FOE_EXHIBITS.iter().enumerate() {
+        out.push((
+            El::F11Foe(Exhibit(i as u8)),
+            Rect::new(380.0, 150.0 + i as f32 * 44.0, 376.0, 36.0),
+            format!(
+                "{}: {} {}",
+                i + 1,
+                name,
+                if f.exhibits[i] { "SEEN" } else { "" }
+            ),
+        ));
+    }
+    for i in 0..5usize {
+        out.push((
+            El::F11Foe(Trial(i as u8)),
+            Rect::new(380.0, 294.0 + i as f32 * 38.0, 376.0, 34.0),
+            format!(
+                "Trial {} — {}: {}",
+                i + 1,
+                content::RUNE_BRIEFS[i],
+                f.trials[i]
+            ),
+        ));
+    }
+    out.push((
+        El::F11Foe(CensusCount),
+        Rect::new(808.0, 148.0, 436.0, 34.0),
+        format!("Census count: {} (cycle 0-4)", f.census_count),
+    ));
+    for (i, name) in content::FOE_CENSUS_CANDIDATES.iter().enumerate() {
+        out.push((
+            El::F11Foe(CensusName(i as u8)),
+            Rect::new(808.0, 190.0 + i as f32 * 34.0, 436.0, 30.0),
+            format!(
+                "Census: {} — {}",
+                name,
+                if f.census_names[i] {
+                    "filed"
+                } else {
+                    "not filed"
+                }
+            ),
+        ));
+    }
+    out.push((
+        El::F11Foe(ClassSize),
+        Rect::new(808.0, 330.0, 436.0, 30.0),
+        format!("Default class size: {} (cycle 0-6)", f.class_size),
+    ));
+    out.push((
+        El::F11Foe(Arrival),
+        Rect::new(808.0, 368.0, 436.0, 30.0),
+        format!(
+            "Traveller {} arrives: {}",
+            content::FOE_TRAVELLER,
+            content::FOE_ARRIVAL_CANDIDATES[usize::from(f.arrival).min(4)]
+        ),
+    ));
+    for (i, cell) in content::FOE_TABLE_CELLS.iter().enumerate() {
+        out.push((
+            El::F11Foe(Table(i as u8)),
+            Rect::new(808.0, 416.0 + i as f32 * 32.0, 436.0, 30.0),
+            if f.table[i] == content::FOE_TABLE_UNSET {
+                format!("{}: still unnamed", cell)
+            } else {
+                format!("{}: {} roads", cell, f.table[i])
+            },
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod floor9_step2_gui_tests {
     use super::*;
@@ -14871,7 +15200,7 @@ mod floor11_scaffold_gui_tests {
 
 /// Floor 11's shared draw/hit-test surface; the shell draws these exact rectangles.
 pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
-    if chamber >= 4 {
+    if chamber >= 5 {
         return Vec::new();
     }
     let w = &game.expedition.floor11.chambers[chamber].work;
@@ -14961,7 +15290,7 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
             Rect::new(808.0, 430.0, 440.0, 34.0),
             "Judge all five verdicts".into(),
         ));
-    } else {
+    } else if chamber == 3 {
         for (shape, derived_flag) in w.derived.iter().enumerate() {
             out.push((
                 El::F11Derive(shape as u8),
@@ -15000,6 +15329,49 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
             El::F11Judge,
             Rect::new(808.0, 430.0, 440.0, 34.0),
             "Judge the derivations".into(),
+        ));
+    } else {
+        for exhibit in 0..4 {
+            out.push((
+                El::F11Match(exhibit as u8),
+                Rect::new(808.0, 190.0 + exhibit as f32 * 40.0, 440.0, 34.0),
+                format!(
+                    "Exhibit {}: line {} — {}",
+                    exhibit + 1,
+                    w.matches[exhibit] + 1,
+                    content::GALLERY_LINES[w.matches[exhibit] as usize]
+                ),
+            ));
+        }
+        out.push((
+            El::F11Gentle,
+            Rect::new(808.0, 354.0, 440.0, 34.0),
+            format!(
+                "The Gentle Total (exhibit {}): {}",
+                content::GALLERY_GENTLE + 1,
+                if w.gentle_flagged {
+                    "FLAGGED"
+                } else {
+                    "not flagged"
+                }
+            ),
+        ));
+        out.push((
+            El::F11Panic,
+            Rect::new(808.0, 398.0, 440.0, 34.0),
+            format!(
+                "The die-panic card: {}",
+                if w.panic_flagged {
+                    "FLAGGED"
+                } else {
+                    "not flagged"
+                }
+            ),
+        ));
+        out.push((
+            El::F11Judge,
+            Rect::new(808.0, 446.0, 440.0, 34.0),
+            "Judge the matches".into(),
         ));
     }
     out
@@ -15517,7 +15889,7 @@ mod floor11_step3_gui_tests {
                 );
             }
         }
-        assert!(floor11_controls(&g, 4).is_empty());
+        assert!(floor11_controls(&g, 5).is_empty());
     }
     #[test]
     fn unlocated_derive_error_cannot_file_or_strike() {
@@ -15535,5 +15907,351 @@ mod floor11_step3_gui_tests {
             g.expedition.floor11.chambers[3].state,
             ChamberState::Unworked
         );
+    }
+}
+
+#[cfg(test)]
+mod floor11_gallery_gui_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("missing {el:?} on {:?} / {:?}", g.screen, g.overlay))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        assert_eq!(g.expedition.floor11, crate::state::Floor11Progress::new());
+        click(&mut g, El::DoorFloor2);
+        click(&mut g, El::DoorFloor11);
+        assert_eq!(g.screen, Screen::Floor11Hub);
+        g
+    }
+    fn close(g: &mut Game) {
+        click(g, El::OverlayClose);
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed(), "{}", g.status);
+        click(g, El::SealConfirm);
+        assert!(!g.seal_armed());
+    }
+    fn loadable(g: &Game) {
+        let save = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&save).unwrap(), g.expedition);
+    }
+    fn die(g: &mut Game) {
+        click(g, El::Floor11Door(0));
+        click(g, El::F11Watch);
+        close(g);
+        for (row, total) in puzzles::rune_hashmark_totals().iter().enumerate() {
+            for _ in 0..*total {
+                click(g, El::F11Prediction(row as u8));
+            }
+        }
+        click(g, El::F11Judge);
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn read_page(g: &mut Game, page: u8) {
+        click(g, El::F11ReadPage(page));
+        let text = g.reading_text(ReadingKind::Inscription);
+        assert!(text.contains(content::RUNE_PAGES[usize::from(page)].0));
+        close(g);
+    }
+    fn scriptorium(g: &mut Game) {
+        click(g, El::Floor11Door(1));
+        for (page, key) in content::RUNE_MARKS_KEY.iter().enumerate() {
+            read_page(g, page as u8);
+            for name in 0..4 {
+                if key & (1 << name) != 0 {
+                    click(g, El::F11Mark(page as u8, name));
+                }
+            }
+        }
+        click(g, El::F11Capture(content::RUNE_CAPTURE_PAGE));
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn press(g: &mut Game) {
+        click(g, El::Floor11Door(2));
+        click(g, El::F11Watch);
+        close(g);
+        click(g, El::F11Verdict(2));
+        click(g, El::F11Verdict(3));
+        click(g, El::F11Judge);
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn derive(g: &mut Game) {
+        click(g, El::Floor11Door(3));
+        click(g, El::F11Watch);
+        close(g);
+        click(g, El::F11Derive(0));
+        click(g, El::F11Derive(1));
+        click(g, El::F11ErrorLine);
+        click(g, El::F11ErrorReason);
+        click(g, El::F11Judge);
+        assert!(
+            !g.reading_text(ReadingKind::Inscription)
+                .contains("mismatch")
+        );
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn gallery(g: &mut Game) {
+        click(g, El::Floor11Door(4));
+        click(g, El::F11Watch);
+        assert!(
+            g.reading_text(ReadingKind::Inscription)
+                .contains("Gentle Total")
+        );
+        close(g);
+        // The key is [1, 3, 2, 0], cycled from the default [0, 0, 0, 0].
+        click(g, El::F11Match(0));
+        for _ in 0..3 {
+            click(g, El::F11Match(1));
+        }
+        for _ in 0..2 {
+            click(g, El::F11Match(2));
+        }
+        click(g, El::F11Gentle);
+        click(g, El::F11Panic);
+        click(g, El::F11Judge);
+        let text = g.reading_text(ReadingKind::Inscription);
+        assert!(text.contains("the gallery rules flagged: exact"), "{text}");
+        assert!(!text.contains("mismatch"), "{text}");
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    #[test]
+    fn gallery_is_pointer_earned_after_the_first_four() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        derive(&mut g);
+        gallery(&mut g);
+        assert_eq!(g.expedition.floor11_chambers_repaired(), 5);
+        assert!(g.expedition.floor11.chambers[4].facet);
+        assert!(!g.expedition.floor11_complete(), "the FOE still stands");
+        loadable(&g);
+    }
+    #[test]
+    fn gallery_controls_have_clear_geometry() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        derive(&mut g);
+        click(&mut g, El::Floor11Door(4));
+        let controls = floor11_controls(&g, 4);
+        assert_eq!(controls.len(), 8, "watch + 4 matches + 2 flags + judge");
+        for (el, r, _) in &controls {
+            assert_eq!(hit_test(&g, r.cx(), r.cy()), Some(*el));
+            assert!(r.x >= 16.0 && r.x + r.w <= 1264.0 && r.y >= 76.0 && r.y + r.h < 664.0);
+            for (other, o) in layout(&g) {
+                if other == *el {
+                    continue;
+                }
+                assert!(
+                    !(r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h),
+                    "{el:?} overlaps {other:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn default_gallery_slate_cannot_file_or_strike() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        derive(&mut g);
+        click(&mut g, El::Floor11Door(4));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor11.chambers[4].state,
+            ChamberState::Unworked
+        );
+        assert!(!g.seal_armed());
+        // Matching without flagging still cannot file.
+        click(&mut g, El::F11Match(0));
+        for _ in 0..3 {
+            click(&mut g, El::F11Match(1));
+        }
+        for _ in 0..2 {
+            click(&mut g, El::F11Match(2));
+        }
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor11.chambers[4].state,
+            ChamberState::Unworked
+        );
+        assert!(!g.seal_armed());
+    }
+}
+#[cfg(test)]
+mod floor11_foe_gui_tests {
+    use super::*;
+
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+
+    fn foe_ready_game() -> Game {
+        let mut g = Game::new();
+        g.expedition.floor2.foe.state = FoeState::Fallen;
+        g.expedition.floor4.foe.state = FoeState::Fallen;
+        g.expedition.floor5.foe.state = FoeState::Fallen;
+        g.expedition.floor6.foe.state = FoeState::Fallen;
+        g.expedition.floor7.foe.state = FoeState::Fallen;
+        let e = &mut g.expedition;
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11.chambers[1].work.marks = content::RUNE_MARKS_KEY;
+        e.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11.chambers[3].work.derived = [true, true];
+        e.floor11.chambers[3].work.error_line = content::DERIVE_ERROR_LINE;
+        e.floor11.chambers[3].work.error_reason = content::DERIVE_ERROR_REASON;
+        e.floor11.chambers[4].work.matches = content::GALLERY_MATCHES;
+        e.floor11.chambers[4].work.gentle_flagged = true;
+        e.floor11.chambers[4].work.panic_flagged = true;
+        for index in 0..5 {
+            e.floor11_file_proof(index).unwrap();
+            e.floor11_repair_chamber(index).unwrap();
+        }
+        g.screen = Screen::Floor11Hub;
+        g
+    }
+
+    fn file_everything(g: &mut Game, complete_table: bool) {
+        use RuneAction::*;
+        click(g, El::F11Foe(Exhibit(0)));
+        for _ in 0..content::FOE_CENSUS_COUNT {
+            click(g, El::F11Foe(CensusCount));
+        }
+        for i in [0u8, 1, 3] {
+            click(g, El::F11Foe(CensusName(i)));
+        }
+        click(g, El::F11Foe(Exhibit(1)));
+        for _ in 0..content::FOE_CLASS_SIZE {
+            click(g, El::F11Foe(ClassSize));
+        }
+        click(g, El::F11Foe(Exhibit(2)));
+        for _ in 0..content::FOE_ARRIVAL {
+            click(g, El::F11Foe(Arrival));
+        }
+        for (i, total) in puzzles::rune_hashmark_totals().iter().enumerate() {
+            for _ in 0..*total {
+                click(g, El::F11Foe(Trial(i as u8)));
+            }
+        }
+        // Table cells start UNSET (4) and cycle 4 -> 0 -> 1 -> 2 -> 3,
+        // so reaching value v takes v + 1 clicks.
+        let cells = if complete_table {
+            content::FOE_TABLE
+        } else {
+            [content::FOE_TABLE[0], content::FOE_TABLE[1], 0]
+        };
+        for (i, v) in cells.iter().enumerate() {
+            let clicks = if complete_table || i < 2 {
+                usize::from(*v) + 1
+            } else {
+                0
+            };
+            for _ in 0..clicks {
+                click(g, El::F11Foe(Table(i as u8)));
+            }
+        }
+    }
+
+    // validation: the foe door opens after five repairs and every
+    // foe control hit-tests to itself.
+    #[test]
+    fn foe_door_opens_and_controls_are_clean() {
+        let mut g = foe_ready_game();
+        click(&mut g, El::DoorFoe11);
+        assert_eq!(g.screen, Screen::Floor11Foe);
+        for (el, r) in layout(&g) {
+            if matches!(el, El::F11Foe(_) | El::F11Return) {
+                assert_eq!(hit_test(&g, r.cx(), r.cy()), Some(el), "{el:?}");
+            }
+        }
+    }
+
+    // validation: the full encounter click-through — exhibits,
+    // census, class, arrival, trials, table, prove, seal, confirm —
+    // fells the Second Tongue and completes Floor 11.
+    #[test]
+    fn foe_click_through_fells_the_second_tongue() {
+        let mut g = foe_ready_game();
+        click(&mut g, El::DoorFoe11);
+        file_everything(&mut g, true);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor11.foe.state, FoeState::Exposed);
+        click(&mut g, El::Seal);
+        assert!(g.seal_armed());
+        click(&mut g, El::SealConfirm);
+        assert!(g.expedition.floor11_complete());
+        assert!(
+            g.expedition
+                .codex
+                .iter()
+                .any(|s| s == content::RUNESTONE_TEXT)
+        );
+        assert!(g.expedition.pack.iter().any(|s| s == "The Runesmith's Die"));
+    }
+
+    // adversarial: the foe door refuses before five repairs, and
+    // census filing refuses before the first exhibit.
+    #[test]
+    fn foe_door_and_premature_filing_refuse() {
+        let mut g = Game::new();
+        g.expedition.floor2.foe.state = FoeState::Fallen;
+        g.expedition.floor4.foe.state = FoeState::Fallen;
+        g.expedition.floor5.foe.state = FoeState::Fallen;
+        g.expedition.floor6.foe.state = FoeState::Fallen;
+        g.expedition.floor7.foe.state = FoeState::Fallen;
+        g.screen = Screen::Floor11Hub;
+        click(&mut g, El::DoorFoe11);
+        assert_eq!(g.screen, Screen::Floor11Hub);
+
+        let mut g = foe_ready_game();
+        click(&mut g, El::DoorFoe11);
+        click(&mut g, El::F11Foe(RuneAction::CensusCount));
+        assert_eq!(g.expedition.floor11.foe.census_count, 0);
+    }
+
+    // adversarial: with one table cell left unnamed, Prove refuses
+    // and the FOE stands.
+    #[test]
+    fn foe_incomplete_table_refuses_prove() {
+        let mut g = foe_ready_game();
+        click(&mut g, El::DoorFoe11);
+        file_everything(&mut g, false);
+        assert_eq!(g.expedition.floor11.foe.table[2], content::FOE_TABLE_UNSET);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor11.foe.state, FoeState::Standing);
+        assert!(!g.expedition.floor11_complete());
     }
 }
