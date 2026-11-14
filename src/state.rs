@@ -5912,6 +5912,12 @@ impl Expedition {
                     .iter()
                     .any(|&v| v > crate::content::RUNE_COUNT_MAX)
                 || w.marks.iter().any(|&v| v > 15)
+                || w.verdicts.iter().any(|&v| v > 1)
+                || w.error_reason >= crate::content::DERIVE_REASONS.len() as u8
+                || w.error_line
+                    >= crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize]
+                        .1
+                        .len() as u8
                 || (w.capture_found != crate::content::RUNE_CAPTURE_NOT_YET && w.capture_found >= 4)
                 || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
                 || (p.state != ChamberState::Unworked
@@ -9330,9 +9336,21 @@ pub struct RuneWork {
     pub predictions: [u8; 5],
     #[serde(default)]
     pub judged: bool,
+    /// The Press chamber's filed verdicts: 0 = buildable, 1 = refused.
+    #[serde(default)]
+    pub verdicts: [u8; 5],
     /// One bit per occurrence: set = die-owned, clear = room-owned.
     #[serde(default)]
     pub marks: [u8; 4],
+    /// The Derive Die chamber's filed derivations, one per suitable shape.
+    #[serde(default)]
+    pub derived: [bool; 2],
+    /// The Derive Die chamber's located error line in the refused shape.
+    #[serde(default)]
+    pub error_line: u8,
+    /// The Derive Die chamber's filed error reason.
+    #[serde(default)]
+    pub error_reason: u8,
     #[serde(default = "rune_capture_not_yet")]
     pub capture_found: u8,
 }
@@ -9345,6 +9363,10 @@ impl Default for RuneWork {
             watched: false,
             predictions: [0; 5],
             judged: false,
+            verdicts: [0; 5],
+            derived: [false; 2],
+            error_line: 0,
+            error_reason: 0,
             marks: [0; 4],
             capture_found: rune_capture_not_yet(),
         }
@@ -9525,11 +9547,17 @@ impl Expedition {
         match index {
             0 => p.work.judged && crate::puzzles::rune_predictions_exact(&p.work.predictions),
             1 => crate::puzzles::rune_names_exact(&p.work.marks, p.work.capture_found),
+            2 => p.work.judged && crate::puzzles::press_verdicts_exact(&p.work.verdicts),
+            3 => crate::puzzles::derive_faces_exact(
+                &p.work.derived,
+                p.work.error_line,
+                p.work.error_reason,
+            ),
             _ => false,
         }
     }
     pub fn floor11_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
-        if index >= 2
+        if index >= 4
             || !self.floor11_reachable()
             || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
         {
@@ -9541,8 +9569,12 @@ impl Expedition {
         if !self.floor11_diagnosed(index) {
             return Err(Refusal(if index == 0 {
                 "FIVE EXPANSION COUNTS mismatch: judge all five totals, including trailing marks and the empty page."
-            } else {
+            } else if index == 1 {
                 "OWNERSHIP MARKS + CAPTURE mismatch: mark every occurrence's resolved owner and select the single captured page."
+            } else if index == 2 {
+                "TRANSITION VERDICTS mismatch: judge all five proposals — buildable only when source and destination are in the census and no bound (source, input) pair is contradicted."
+            } else {
+                "DERIVATIONS + LOCATED ERROR mismatch: derive both owned shapes, and locate the refused shape's error — its line and its one true reason."
             }.into()));
         }
         let p = &mut self.floor11.chambers[index];
@@ -9553,7 +9585,7 @@ impl Expedition {
         Ok("Filed with Runesmith: the current work proves its claim.".into())
     }
     pub fn floor11_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
-        if index >= 2
+        if index >= 4
             || !self.floor11_reachable()
             || !self.floor11_diagnosed(index)
             || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
@@ -9578,7 +9610,7 @@ impl Expedition {
         .into())
     }
     pub fn floor11_reset_chamber(&mut self, index: usize) {
-        if index >= 2 {
+        if index >= 4 {
             return;
         }
         for p in self.floor11.chambers.iter_mut().skip(index) {
@@ -9683,5 +9715,134 @@ mod floor11_step2_state_tests {
         e.floor2.foe.state = FoeState::Standing;
         assert!(e.floor11_file_proof(0).is_err());
         assert!(e.floor11_repair_chamber(0).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor11_step3_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first_two(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+    }
+    #[test]
+    fn press_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(2).is_err(),
+            "prior chambers gate the press"
+        );
+        first_two(&mut e);
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        assert!(!e.floor11_diagnosed(2), "verdicts must be judged");
+        assert!(e.floor11_file_proof(2).is_err());
+        e.floor11.chambers[2].work.judged = true;
+        assert!(e.floor11_diagnosed(2));
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 3);
+        assert!(e.floor11.chambers[2].facet);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_press_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_two(&mut e);
+        let mut wrong = content::PRESS_VERDICTS;
+        wrong[3] = 0;
+        e.floor11.chambers[2].work.verdicts = wrong;
+        e.floor11.chambers[2].work.judged = true;
+        assert!(!e.floor11_diagnosed(2));
+        assert!(e.floor11_file_proof(2).is_err());
+        let mut bad = e.clone();
+        bad.floor11.chambers[2].work.verdicts[0] = 2;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_press_work_defaults_to_unjudged_zeros() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][2]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[2].work.verdicts, [0; 5]);
+        assert!(!loaded.floor11.chambers[2].work.judged);
+        assert!(!loaded.floor11_diagnosed(2));
+    }
+    fn first_three(e: &mut Expedition) {
+        first_two(e);
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+    }
+    #[test]
+    fn derive_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(3).is_err(),
+            "prior chambers gate the die"
+        );
+        first_three(&mut e);
+        let w = &mut e.floor11.chambers[3].work;
+        w.derived = [true, true];
+        w.error_line = content::DERIVE_ERROR_LINE;
+        w.error_reason = content::DERIVE_ERROR_REASON;
+        assert!(
+            e.floor11_diagnosed(3),
+            "the filed fields themselves are the proof — no judged flag"
+        );
+        e.floor11_file_proof(3).unwrap();
+        e.floor11_repair_chamber(3).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 4);
+        assert!(e.floor11.chambers[3].facet);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_derive_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_three(&mut e);
+        let w = &mut e.floor11.chambers[3].work;
+        w.derived = [true, false];
+        w.error_line = content::DERIVE_ERROR_LINE;
+        w.error_reason = content::DERIVE_ERROR_REASON;
+        assert!(!e.floor11_diagnosed(3), "an un-derived shape fails");
+        assert!(e.floor11_file_proof(3).is_err());
+        e.floor11.chambers[3].work.derived = [true, true];
+        e.floor11.chambers[3].work.error_line = 0;
+        assert!(!e.floor11_diagnosed(3), "the beam's line is not the error");
+        e.floor11.chambers[3].work.error_line = content::DERIVE_ERROR_LINE;
+        e.floor11.chambers[3].work.error_reason = 2;
+        assert!(!e.floor11_diagnosed(3), "a filed-name reason is not true");
+        let mut bad = e.clone();
+        bad.floor11.chambers[3].work.derived = [true, true];
+        bad.floor11.chambers[3].work.error_reason = 4;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+        let mut bad_line = e.clone();
+        bad_line.floor11.chambers[3].work.error_line = 3;
+        assert!(Expedition::load_json(&bad_line.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_derive_work_defaults_to_unfiled() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][3]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[3].work.derived, [false; 2]);
+        assert_eq!(loaded.floor11.chambers[3].work.error_line, 0);
+        assert_eq!(loaded.floor11.chambers[3].work.error_reason, 0);
+        assert!(!loaded.floor11_diagnosed(3));
     }
 }

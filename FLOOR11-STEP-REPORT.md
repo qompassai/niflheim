@@ -232,3 +232,134 @@ gates, dependencies, unsafe code, merge, rebase, or push. No open question
 blocks this commission. Await Pax's next commission for the remaining floor.
 
 VERDICT: PASS — Floor 11 Commission 1 resumed under D-1441; Steps 1 and 2 complete and locally committed.
+
+## Commission 2 — Steps 3+4 (D-1477; FOE ruled in as Run 4, D-1479)
+
+Executor per contract: the local trio via phlow/rose (64K config,
+D-1475), Pax-gated per chamber run. Run order: Press, Derive Die,
+Error Gallery, FOE. Commits per step: Step 3 = Press + Derive Die;
+Step 4 = Error Gallery + FOE.
+
+### Step 3, first half — the State-Machine Press (Run 1, Pax gate)
+
+Trio run f11-c2-press-20261113 completed with all four deliverables
+in .trio/ws-f11c2-press/deliverables. Pax gate of the pack:
+
+- Content ADMITTED: five briefs on one machine (census A, B, C;
+  bound (A, 0)->B); verdicts [0, 0, 1, 1, 0] verified against the
+  briefed rule — brief 3 is the bound-pair contradiction, brief 4
+  the out-of-census near-name (D), brief 2 the duplicate-looking
+  buildable on a different input. Mix 3 buildable / 2 refused; no
+  two briefs test the identical defect.
+- Two integration cures by Pax (recorded, not re-run): (1) the
+  delivered press_comparison only translated filed verdicts to
+  words and could name no mismatch; it was rewritten at
+  integration to the rune_die_comparison shape — one line per
+  brief generated from the canon tables, ending exact/mismatch.
+  (2) The state proposal asked RuneWork to gain a second `judged`
+  field; `judged` already exists per chamber progress, so only
+  `verdicts: [u8; 5]` was added (serde-defaulted), reusing the
+  existing flag. The trio's PRESS_EXAMINE duplicated the chamber
+  meta's demonstration line; a specific F11_EXAMINE_TEXTS[2] entry
+  was integrated in its place.
+- Integration also required the built-frontier guards to move
+  from 2 to 3 (floor11_file_proof / repair / reset, the save
+  validator's new verdict-domain line, floor11_controls,
+  F11Watch, reading_text chamber-2 branch, F11Verdict toggles +
+  F11Judge on chamber 2). The Floor11Door frontier guard was
+  caught by the new GUI tests after the first run (404 passed /
+  3 failed, all three the door refusal) and fixed the same way.
+
+Interim gates (Press-only tree, 2026-11-13):
+
+| Gate | Result |
+| --- | --- |
+| cargo fmt --check | PASS (clean after formatting the new code) |
+| cargo clippy --all-targets -D warnings | PASS: 0 errors |
+| cargo test (full suite) | PASS: 407 unit + 2 integration + 1 doctest = 410 passed; 0 failed (baseline 398; +12 permanent tests: 6 judge — 3 validation / 3 adversarial — 3 state, 3 GUI) |
+| Frozen surface (interim) | PASS: diff touches only content.rs, game.rs, puzzles.rs, state.rs; gate.rs / Cargo.toml / Cargo.lock untouched |
+
+The remaining SPEC §3 battery (theodolite with producer + planted
+control, determinism twin probes, Android debug build, Xvfb smoke,
+final frozen-surface audit) runs once at Step 3 close, after the
+Derive Die integrates; the Step 3 commit lands then, per the
+contract's commits-per-step rule. No commit is claimed for the
+Press half alone.
+
+### Step 3, second half — the Derive Die (Run 1: NOT ADMITTED; Run 2 commissioned)
+
+Trio run f11-c2-derive-20261113 ended PHLOW EXIT=1 (its own required check failed the run: RUN.md under 5 lines) with all four deliverables present. Pax gate: NOT ADMITTED. The invented content carried no legible rule for which field kinds carry the face; two of the three shapes were byte-identical; the judge comment, state doc, and one test claimed the refused shape had 2 lines while its own table had 3; derive_comparison indexed DERIVE_REASONS with an unchecked filed value (panic on out-of-domain input); hint rung 4 named no seam values; the test split was 2 validation / 9 adversarial. Full itemization: ws-f11c2-derive/PAX-GATE.md. Disposition under the contract: Run 2 (ws-f11c2-derive2) with the canon content authored by Pax and pinned verbatim in the task — owned kinds count/mark/rune carry the face, thread is borrowed and cannot; shapes Lantern / Bell / Loom; the loom refuses at its second line (the warp) for reason 1. The trio authors judge, comparison, tests, and the state proposal only. R-6 stands: a second same-way failure passes the chamber to Pax takeover.
+
+### Step 3, second half — the Derive Die (Run 2: gated, integrated by Pax)
+
+Trio run f11-c2-derive2-20261113 ended PHLOW EXIT=1 at 20:57 — but its
+own required check (check-derive2.py) PASSED (rc 0) and all four
+deliverables plus a complete RUN.md were on disk; the failure sat in
+phlow's verification layer after the artifacts landed. Per the
+takeover protocol Pax gated the artifacts, not the run status
+(ws PAX-GATE.md):
+
+- Content ADMITTED verbatim: DERIVE_SHAPES (Lantern / Bell / Loom),
+  DERIVE_REFUSED=2, DERIVE_ERROR_LINE=1, DERIVE_ERROR_REASON=1,
+  DERIVE_REASONS (reason 1 true), DERIVE_EXAMINE, DERIVE_HINTS with
+  rung 4 naming the seam — all matching the pinned canon.
+- Judge ADMITTED WITH TWO PAX CURES: (a) the refused shape was
+  hardcoded as DERIVE_SHAPES[2]; it is now indexed through
+  DERIVE_REFUSED everywhere. (b) The delivered comparison computed
+  the filed line's text and never rendered it (the raw number was
+  printed instead), so the pinned "(no such line)" catch-all could
+  never appear — and the dead variable would have failed clippy.
+  The integrated comparison is generated from the tables in the
+  press_comparison shape: one line per judged item (each shape's
+  derivation, then the loom's located error), verdict chosen by the
+  comparison itself, out-of-domain filings rendering
+  "(no such line)" / "(no such reason)" and reading mismatch.
+- Tests NOT ADMITTED as delivered: RUN.md claimed a 7/7 split; the
+  file held 8 validation / 9 adversarial with four validation tests
+  re-labelling the identical exact-key assertion, and one test
+  asserted comparison text the delivered judge never printed.
+  Pax rewrote the module at integration (floor11_derive_tests:
+  3 validation / 3 adversarial, distinct assertions including the
+  catch-all renderings).
+- State ADMITTED: RuneWork gains derived [bool; 2], error_line,
+  error_reason (serde-defaulted); load invariants bound error_line
+  to the refused shape's lines and error_reason to DERIVE_REASONS.
+- R-6 NOT triggered: Run 1 failed on content; Run 2's content was
+  admissible with the named cures — not a second same-way failure.
+- Integration (Pax, mirroring Press): frontier guards 3→4
+  (file_proof / repair / reset, Floor11Door, floor11_controls),
+  F11Watch 0..=3, F11_EXAMINE_TEXTS gains DERIVE_EXAMINE at index 3,
+  hints arm 3 = DERIVE_HINTS, reading_text chamber-3 branch listing
+  the shapes, the filed error, and all four candidate reasons.
+  New El controls: F11Derive(shape) toggles, F11ErrorLine /
+  F11ErrorReason cyclers, F11Judge on chamber 3. Diagnosis for
+  chamber 3 is derive_faces_exact alone — no judged flag, per SPEC
+  (the flag remains a display state for the comparison).
+
+### Step 3 close-out battery (Press + Derive Die tree)
+
+| Gate | Result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 419 unit (+24 this step over the 395 Step-2 base: 12 Press + 12 Derive — per chamber 6 judge at 3 validation / 3 adversarial, 3 state, 3 GUI), 2 integration, 1 doctest; 422 total, 0 failed, 0 ignored |
+| Theodolite | PASS: current producer before session; same-session planted theodolite_route_control count=3, all E0308; clean core companion=0; SHA-verified restoration; state/content/puzzles/game/shell each count=0 with arriving push/pull payloads |
+| Determinism | PASS: two normal-load, pointer-earned four-chamber probes, each 1 passed; 26,050-byte saves byte-identical and load-back equal; transient probe removed |
+| Android debug | PASS: cargo build --target aarch64-linux-android, exit 0; libniflheim.so 1,355,353,984 bytes |
+| Linux / Xvfb | PASS: cargo build exit 0; fresh save path; timeout 25 exit 124 expected; cold_start_ms=1267; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs, Cargo.toml, Cargo.lock byte-identical to base ccb8f63; diff touches only content.rs, game.rs, puzzles.rs, state.rs + this report; git diff --check clean |
+
+Artifacts outside the worktree at
+/home/phaedrus/.local/share/pax/niflheim-f11-c1r-gates/:
+step3-{test,fmt,clippy,android,build,smoke}.log, step3-theodolite.json,
+step3-theodolite-check.py, step3-probe.rs, step3-{a,b}.json,
+step3-gate-status.json, step3-bacon.log.
+Determinism SHA-256:
+16cd22bf61ccc900d537a5ef3f3b4b43b7684930742e7d7343da3fc916f168b4.
+Producer stopped and its temporary bacon.toml removed after the
+theodolite session, per the Step 2 discipline.
+
+Step 3 commit: the local commit carrying this section, titled
+"Floor 11 Step 3: author and prove the press and the derive die".
+Its exact hash is recorded in the Step 4 record. Step 4 (Error
+Gallery + FOE) has not begun. No merge, rebase, or push.
