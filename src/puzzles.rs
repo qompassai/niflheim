@@ -5006,6 +5006,245 @@ pub fn rune_die_comparison(predictions: &[u8; 5]) -> String {
         .join("\n")
 }
 
+/// Floor 11 — the press rules each proposal buildable or refused.
+pub fn press_verdicts_exact(verdicts: &[u8; 5]) -> bool {
+    verdicts.iter().all(|&v| v == 0 || v == 1) && *verdicts == crate::content::PRESS_VERDICTS
+}
+fn press_word(verdict: u8) -> &'static str {
+    match verdict {
+        0 => "Buildable",
+        1 => "Refused",
+        _ => "Out-of-domain",
+    }
+}
+/// A legible comparison, generated from the very tables the judge reads.
+pub fn press_comparison(verdicts: &[u8; 5]) -> String {
+    crate::content::PRESS_BRIEFS
+        .iter()
+        .enumerate()
+        .map(|(i, brief)| {
+            format!(
+                "Brief {}: {} — filed {}; the press rules {}: {}",
+                i + 1,
+                brief,
+                press_word(verdicts[i]),
+                press_word(crate::content::PRESS_VERDICTS[i]),
+                if verdicts[i] == crate::content::PRESS_VERDICTS[i] {
+                    "exact"
+                } else {
+                    "mismatch"
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Floor 11 — the die derives a face only from stock it owns.
+/// Domain first: the filed line and reason must name real entries in the
+/// refused shape and the reason table before any equality is read.
+pub fn derive_faces_exact(derived: &[bool; 2], error_line: u8, error_reason: u8) -> bool {
+    let refused_lines = crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize]
+        .1
+        .len() as u8;
+    if error_line >= refused_lines || error_reason >= crate::content::DERIVE_REASONS.len() as u8 {
+        return false;
+    }
+    *derived == [true, true]
+        && error_line == crate::content::DERIVE_ERROR_LINE
+        && error_reason == crate::content::DERIVE_ERROR_REASON
+}
+/// A legible comparison, generated from the very tables the judge reads.
+/// Never panics: an out-of-domain filed line or reason renders as a
+/// catch-all text and reads as a mismatch.
+pub fn derive_comparison(derived: &[bool; 2], error_line: u8, error_reason: u8) -> String {
+    let refused = crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize];
+    let line_text = refused
+        .1
+        .get(usize::from(error_line))
+        .copied()
+        .unwrap_or("(no such line)");
+    let reason_text = crate::content::DERIVE_REASONS
+        .get(usize::from(error_reason))
+        .copied()
+        .unwrap_or("(no such reason)");
+    let key_line = refused.1[usize::from(crate::content::DERIVE_ERROR_LINE)];
+    let key_reason =
+        crate::content::DERIVE_REASONS[usize::from(crate::content::DERIVE_ERROR_REASON)];
+    [
+        format!(
+            "{} derived: filed {}; the die rules {}: {}",
+            crate::content::DERIVE_SHAPES[0].0,
+            derived[0],
+            true,
+            if derived[0] { "exact" } else { "mismatch" }
+        ),
+        format!(
+            "{} derived: filed {}; the die rules {}: {}",
+            crate::content::DERIVE_SHAPES[1].0,
+            derived[1],
+            true,
+            if derived[1] { "exact" } else { "mismatch" }
+        ),
+        format!(
+            "{} error: filed line {}, reason {}; the die rules line {}, reason {}: {}",
+            refused.0,
+            line_text,
+            reason_text,
+            key_line,
+            key_reason,
+            if error_line == crate::content::DERIVE_ERROR_LINE
+                && error_reason == crate::content::DERIVE_ERROR_REASON
+            {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+    ]
+    .join("\n")
+}
+
+#[cfg(test)]
+mod floor11_derive_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn exact_key_passes() {
+        assert!(derive_faces_exact(
+            &[true, true],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+    }
+    // validation: the comparison on the key has three lines, no mismatch,
+    // and quotes the refused shape's true line and reason from the tables.
+    #[test]
+    fn comparison_on_key_is_legible() {
+        let comparison = derive_comparison(&[true, true], DERIVE_ERROR_LINE, DERIVE_ERROR_REASON);
+        assert_eq!(comparison.lines().count(), 3);
+        assert!(!comparison.contains("mismatch"));
+        assert!(comparison.contains("warp: thread"));
+        assert!(comparison.contains(DERIVE_REASONS[usize::from(DERIVE_ERROR_REASON)]));
+    }
+    // validation: the comparison is generated from the shapes themselves.
+    #[test]
+    fn comparison_quotes_each_shape() {
+        let comparison = derive_comparison(&[true, true], DERIVE_ERROR_LINE, DERIVE_ERROR_REASON);
+        for (name, _) in DERIVE_SHAPES {
+            assert!(comparison.contains(name));
+        }
+    }
+    // adversarial: either shape left un-derived fails.
+    #[test]
+    fn underived_shapes_are_refused() {
+        assert!(!derive_faces_exact(
+            &[false, true],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+        assert!(!derive_faces_exact(
+            &[true, false],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+        assert!(!derive_faces_exact(
+            &[false, false],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+    }
+    // adversarial: every wrong in-domain line or reason fails.
+    #[test]
+    fn wrong_line_or_reason_is_refused() {
+        for line in [0u8, 2] {
+            assert!(!derive_faces_exact(
+                &[true, true],
+                line,
+                DERIVE_ERROR_REASON
+            ));
+            assert!(
+                derive_comparison(&[true, true], line, DERIVE_ERROR_REASON).contains("mismatch")
+            );
+        }
+        for reason in [0u8, 2, 3] {
+            assert!(!derive_faces_exact(
+                &[true, true],
+                DERIVE_ERROR_LINE,
+                reason
+            ));
+            assert!(
+                derive_comparison(&[true, true], DERIVE_ERROR_LINE, reason).contains("mismatch")
+            );
+        }
+    }
+    // adversarial: out-of-domain filings fail, never panic, and render
+    // as the catch-all texts.
+    #[test]
+    fn out_of_domain_is_refused_and_legible() {
+        assert!(!derive_faces_exact(&[true, true], 3, DERIVE_ERROR_REASON));
+        assert!(!derive_faces_exact(&[true, true], DERIVE_ERROR_LINE, 4));
+        let by_line = derive_comparison(&[true, true], 3, DERIVE_ERROR_REASON);
+        assert!(by_line.contains("(no such line)"));
+        assert!(by_line.contains("mismatch"));
+        let by_reason = derive_comparison(&[true, true], DERIVE_ERROR_LINE, 4);
+        assert!(by_reason.contains("(no such reason)"));
+        assert!(by_reason.contains("mismatch"));
+    }
+}
+
+#[cfg(test)]
+mod floor11_press_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn exact_key_passes() {
+        assert!(press_verdicts_exact(&PRESS_VERDICTS));
+    }
+    // validation: the comparison names no mismatch on the key.
+    #[test]
+    fn comparison_on_key_names_no_mismatch() {
+        let comparison = press_comparison(&PRESS_VERDICTS);
+        assert_eq!(comparison.lines().count(), 5);
+        assert!(!comparison.contains("mismatch"));
+    }
+    // validation: the comparison is generated from the briefs themselves.
+    #[test]
+    fn comparison_quotes_each_brief() {
+        let comparison = press_comparison(&PRESS_VERDICTS);
+        for brief in PRESS_BRIEFS {
+            assert!(comparison.contains(brief));
+        }
+    }
+    // adversarial: every single flipped verdict fails.
+    #[test]
+    fn every_single_flip_is_refused() {
+        for row in 0..5 {
+            let mut verdicts = PRESS_VERDICTS;
+            verdicts[row] ^= 1;
+            assert!(!press_verdicts_exact(&verdicts), "row {row}");
+            assert!(press_comparison(&verdicts).contains("mismatch"));
+        }
+    }
+    // adversarial: an out-of-domain value is never exact.
+    #[test]
+    fn out_of_domain_is_refused() {
+        for row in 0..5 {
+            let mut verdicts = PRESS_VERDICTS;
+            verdicts[row] = 2;
+            assert!(!press_verdicts_exact(&verdicts), "row {row}");
+        }
+    }
+    // adversarial: uniform slates fail (neither uniform slate is the key).
+    #[test]
+    fn uniform_slates_are_refused() {
+        assert!(!press_verdicts_exact(&[0; 5]));
+        assert!(!press_verdicts_exact(&[1; 5]));
+    }
+}
+
 #[cfg(test)]
 mod floor11_die_tests {
     use super::*;

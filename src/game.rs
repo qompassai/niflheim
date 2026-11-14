@@ -369,9 +369,13 @@ pub enum El {
     F11Watch,
     F11ReadPage(u8),
     F11Prediction(u8),
+    F11Verdict(u8),
     F11Judge,
     F11Mark(u8, u8),
     F11Capture(u8),
+    F11Derive(u8),
+    F11ErrorLine,
+    F11ErrorReason,
     Floor9Door(u8),
     Floor10Door(u8),
     F9Return,
@@ -3264,7 +3268,7 @@ impl Game {
                     return;
                 }
                 let index = usize::from(index);
-                if index >= 2 {
+                if index >= 4 {
                     self.say(
                         StatusKind::Refusal,
                         "This press awaits its commissioned trial.",
@@ -3292,7 +3296,7 @@ impl Game {
                 }
             }
             El::F11Watch => {
-                if let Screen::Floor11Chamber(index @ 0..=1) = self.screen {
+                if let Screen::Floor11Chamber(index @ 0..=3) = self.screen {
                     self.expedition.floor11.chambers[index].work.watched = true;
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
@@ -3327,6 +3331,49 @@ impl Game {
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
                 }
+                if self.screen == Screen::Floor11Chamber(2)
+                    && self.expedition.floor11.chambers[2].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[2];
+                    p.work.judged = true;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::press_comparison(
+                            &self.expedition.floor11.chambers[2].work.verdicts,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+                if self.screen == Screen::Floor11Chamber(3)
+                    && self.expedition.floor11.chambers[3].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[3];
+                    p.work.judged = true;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::derive_comparison(
+                            &self.expedition.floor11.chambers[3].work.derived,
+                            self.expedition.floor11.chambers[3].work.error_line,
+                            self.expedition.floor11.chambers[3].work.error_reason,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F11Verdict(row) => {
+                if self.screen == Screen::Floor11Chamber(2)
+                    && row < 5
+                    && self.expedition.floor11.chambers[2].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[2];
+                    p.work.verdicts[usize::from(row)] ^= 1;
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
             }
             El::F11Mark(page, name) => {
                 if self.screen == Screen::Floor11Chamber(1)
@@ -3352,6 +3399,47 @@ impl Game {
                     } else {
                         page
                     };
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11Derive(shape) => {
+                if self.screen == Screen::Floor11Chamber(3)
+                    && shape < 2
+                    && self.expedition.floor11.chambers[3].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[3];
+                    p.work.derived[usize::from(shape)] = !p.work.derived[usize::from(shape)];
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11ErrorLine => {
+                if self.screen == Screen::Floor11Chamber(3)
+                    && self.expedition.floor11.chambers[3].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[3];
+                    let line_count = content::DERIVE_SHAPES[usize::from(content::DERIVE_REFUSED)]
+                        .1
+                        .len() as u8;
+                    p.work.error_line = (p.work.error_line + 1) % line_count;
+                    p.work.judged = false;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F11ErrorReason => {
+                if self.screen == Screen::Floor11Chamber(3)
+                    && self.expedition.floor11.chambers[3].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor11.chambers[3];
+                    p.work.error_reason =
+                        (p.work.error_reason + 1) % content::DERIVE_REASONS.len() as u8;
+                    p.work.judged = false;
                     p.state = ChamberState::Unworked;
                     self.armed = None;
                     self.changed();
@@ -8169,7 +8257,7 @@ impl Game {
                                 puzzles::rune_die_comparison(&w.predictions)
                             ));
                         }
-                    } else {
+                    } else if index == 1 {
                         body.push_str("Mark each occurrence: DIE or ROOM. Numbers below match the four buttons on each page.\n\n");
                         let page = usize::from(self.f11_page);
                         let (context, names) = &content::RUNE_PAGES[page];
@@ -8178,6 +8266,55 @@ impl Game {
                             body.push_str(&format!("{}: {}\n", i + 1, name));
                         }
                         body.push_str("\nClose this page to mark its names. Use Read page 1–4 to inspect each context.");
+                    } else if index == 2 {
+                        for (row, brief) in content::PRESS_BRIEFS.iter().enumerate() {
+                            body.push_str(&format!("Brief {}: {}\n", row + 1, brief));
+                        }
+                        let w = &self.expedition.floor11.chambers[2].work;
+                        if w.judged {
+                            body.push_str(&format!("\n{}", puzzles::press_comparison(&w.verdicts)));
+                        }
+                    } else if index == 3 {
+                        let w = &self.expedition.floor11.chambers[3].work;
+                        for (shape, entry) in content::DERIVE_SHAPES.iter().enumerate() {
+                            body.push_str(&format!("{}:\n", entry.0));
+                            for line in entry.1.iter() {
+                                body.push_str(&format!("  {}\n", line));
+                            }
+                            if shape < 2 {
+                                body.push_str(&format!(
+                                    "  filed: {}\n",
+                                    if w.derived[shape] {
+                                        "DERIVED"
+                                    } else {
+                                        "not derived"
+                                    }
+                                ));
+                            }
+                        }
+                        body.push_str(&format!(
+                            "\nLoom error filed: line {} ({}), reason: {}\n",
+                            w.error_line + 1,
+                            content::DERIVE_SHAPES[usize::from(content::DERIVE_REFUSED)].1
+                                [usize::from(w.error_line)],
+                            content::DERIVE_REASONS[usize::from(w.error_reason)]
+                        ));
+                        body.push_str("\nAll four candidate reasons:\n");
+                        for (i, reason) in content::DERIVE_REASONS.iter().enumerate() {
+                            body.push_str(&format!("{}: {}\n", i + 1, reason));
+                        }
+                        if w.judged {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::derive_comparison(
+                                    &w.derived,
+                                    w.error_line,
+                                    w.error_reason
+                                )
+                            ));
+                        }
+                    } else {
+                        body.push_str("This trial awaits its commission.\n");
                     }
                     body
                 }
@@ -14734,7 +14871,7 @@ mod floor11_scaffold_gui_tests {
 
 /// Floor 11's shared draw/hit-test surface; the shell draws these exact rectangles.
 pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
-    if chamber >= 2 {
+    if chamber >= 4 {
         return Vec::new();
     }
     let w = &game.expedition.floor11.chambers[chamber].work;
@@ -14761,7 +14898,7 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
             Rect::new(808.0, 430.0, 440.0, 34.0),
             "Judge all five expansions".into(),
         ));
-    } else {
+    } else if chamber == 1 {
         let page = usize::from(game.f11_page);
         for (name, label) in content::RUNE_PAGES[page].1.iter().enumerate() {
             let owner = if w.marks[page] & (1 << name) != 0 {
@@ -14803,6 +14940,67 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
                 ),
             ));
         }
+    } else if chamber == 2 {
+        for row in 0..5 {
+            out.push((
+                El::F11Verdict(row as u8),
+                Rect::new(808.0, 202.0 + row as f32 * 44.0, 440.0, 34.0),
+                format!(
+                    "Brief {}: {}",
+                    row + 1,
+                    if w.verdicts[row] == 0 {
+                        "BUILDABLE"
+                    } else {
+                        "REFUSED"
+                    }
+                ),
+            ));
+        }
+        out.push((
+            El::F11Judge,
+            Rect::new(808.0, 430.0, 440.0, 34.0),
+            "Judge all five verdicts".into(),
+        ));
+    } else {
+        for (shape, derived_flag) in w.derived.iter().enumerate() {
+            out.push((
+                El::F11Derive(shape as u8),
+                Rect::new(808.0, 202.0 + shape as f32 * 44.0, 440.0, 34.0),
+                format!(
+                    "{}: {}",
+                    content::DERIVE_SHAPES[shape].0,
+                    if *derived_flag {
+                        "DERIVED"
+                    } else {
+                        "not derived"
+                    }
+                ),
+            ));
+        }
+        out.push((
+            El::F11ErrorLine,
+            Rect::new(808.0, 290.0, 440.0, 34.0),
+            format!(
+                "Loom error line {}: {}",
+                w.error_line + 1,
+                content::DERIVE_SHAPES[usize::from(content::DERIVE_REFUSED)].1
+                    [usize::from(w.error_line)]
+            ),
+        ));
+        out.push((
+            El::F11ErrorReason,
+            Rect::new(808.0, 334.0, 440.0, 34.0),
+            format!(
+                "Loom error reason {} of {} (cycle)",
+                w.error_reason + 1,
+                content::DERIVE_REASONS.len()
+            ),
+        ));
+        out.push((
+            El::F11Judge,
+            Rect::new(808.0, 430.0, 440.0, 34.0),
+            "Judge the derivations".into(),
+        ));
     }
     out
 }
@@ -15112,5 +15310,230 @@ mod floor11_step2_gui_tests {
             "reset cannot wash hint history"
         );
         loadable(&g);
+    }
+}
+
+#[cfg(test)]
+mod floor11_step3_gui_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("missing {el:?} on {:?} / {:?}", g.screen, g.overlay))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        assert_eq!(g.expedition.floor11, crate::state::Floor11Progress::new());
+        click(&mut g, El::DoorFloor2);
+        click(&mut g, El::DoorFloor11);
+        assert_eq!(g.screen, Screen::Floor11Hub);
+        g
+    }
+    fn close(g: &mut Game) {
+        click(g, El::OverlayClose);
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed(), "{}", g.status);
+        click(g, El::SealConfirm);
+        assert!(!g.seal_armed());
+    }
+    fn loadable(g: &Game) {
+        let save = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&save).unwrap(), g.expedition);
+    }
+    fn die(g: &mut Game) {
+        click(g, El::Floor11Door(0));
+        click(g, El::F11Watch);
+        close(g);
+        for (row, total) in puzzles::rune_hashmark_totals().iter().enumerate() {
+            for _ in 0..*total {
+                click(g, El::F11Prediction(row as u8));
+            }
+        }
+        click(g, El::F11Judge);
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn read_page(g: &mut Game, page: u8) {
+        click(g, El::F11ReadPage(page));
+        let text = g.reading_text(ReadingKind::Inscription);
+        assert!(text.contains(content::RUNE_PAGES[usize::from(page)].0));
+        close(g);
+    }
+    fn scriptorium(g: &mut Game) {
+        click(g, El::Floor11Door(1));
+        for (page, key) in content::RUNE_MARKS_KEY.iter().enumerate() {
+            read_page(g, page as u8);
+            for name in 0..4 {
+                if key & (1 << name) != 0 {
+                    click(g, El::F11Mark(page as u8, name));
+                }
+            }
+        }
+        click(g, El::F11Capture(content::RUNE_CAPTURE_PAGE));
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn press(g: &mut Game) {
+        click(g, El::Floor11Door(2));
+        click(g, El::F11Watch);
+        assert!(
+            g.reading_text(ReadingKind::Inscription)
+                .contains(content::PRESS_BRIEFS[4])
+        );
+        close(g);
+        // The key is [0, 0, 1, 1, 0]: refuse briefs 3 and 4 (rows 2 and 3).
+        click(g, El::F11Verdict(2));
+        click(g, El::F11Verdict(3));
+        click(g, El::F11Judge);
+        assert!(
+            g.reading_text(ReadingKind::Inscription)
+                .contains("the press rules Refused: exact")
+        );
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    fn derive(g: &mut Game) {
+        click(g, El::Floor11Door(3));
+        click(g, El::F11Watch);
+        assert!(
+            g.reading_text(ReadingKind::Inscription)
+                .contains("warp: thread")
+        );
+        close(g);
+        click(g, El::F11Derive(0));
+        click(g, El::F11Derive(1));
+        // The loom refuses at its second line (index 1), for reason 1.
+        click(g, El::F11ErrorLine);
+        click(g, El::F11ErrorReason);
+        click(g, El::F11Judge);
+        assert!(
+            !g.reading_text(ReadingKind::Inscription)
+                .contains("mismatch")
+        );
+        close(g);
+        repair(g);
+        click(g, El::F11Return);
+    }
+    #[test]
+    fn press_chamber_is_pointer_earned_after_the_first_two() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        assert_eq!(g.expedition.floor11_chambers_repaired(), 3);
+        assert!(g.expedition.floor11.chambers[2].facet);
+        assert!(
+            g.expedition.floor11.chambers[3..]
+                .iter()
+                .all(|p| p.state == ChamberState::Unworked)
+        );
+        assert!(!g.expedition.floor11_complete());
+        loadable(&g);
+    }
+    #[test]
+    fn press_controls_have_clear_geometry() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        click(&mut g, El::Floor11Door(2));
+        for (el, r, _) in floor11_controls(&g, 2) {
+            assert_eq!(hit_test(&g, r.cx(), r.cy()), Some(el));
+            assert!(r.x >= 16.0 && r.x + r.w <= 1264.0 && r.y >= 76.0 && r.y + r.h < 664.0);
+            for (other, o) in layout(&g) {
+                if other == el {
+                    continue;
+                }
+                assert!(
+                    !(r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h),
+                    "{el:?} overlaps {other:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn unjudged_press_verdicts_cannot_file_or_strike() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        click(&mut g, El::Floor11Door(2));
+        click(&mut g, El::F11Verdict(2));
+        click(&mut g, El::F11Verdict(3));
+        click(&mut g, El::Chip(Verb::Prove));
+        click(&mut g, El::Seal);
+        assert!(!g.seal_armed());
+        assert_eq!(
+            g.expedition.floor11.chambers[2].state,
+            ChamberState::Unworked
+        );
+    }
+    #[test]
+    fn derive_chamber_is_pointer_earned_after_the_first_three() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        derive(&mut g);
+        assert_eq!(g.expedition.floor11_chambers_repaired(), 4);
+        assert!(g.expedition.floor11.chambers[3].facet);
+        assert_eq!(
+            g.expedition.floor11.chambers[4].state,
+            ChamberState::Unworked
+        );
+        assert!(!g.expedition.floor11_complete());
+        loadable(&g);
+    }
+    #[test]
+    fn derive_controls_have_clear_geometry() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        click(&mut g, El::Floor11Door(3));
+        for (el, r, _) in floor11_controls(&g, 3) {
+            assert_eq!(hit_test(&g, r.cx(), r.cy()), Some(el));
+            assert!(r.x >= 16.0 && r.x + r.w <= 1264.0 && r.y >= 76.0 && r.y + r.h < 664.0);
+            for (other, o) in layout(&g) {
+                if other == el {
+                    continue;
+                }
+                assert!(
+                    !(r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h),
+                    "{el:?} overlaps {other:?}"
+                );
+            }
+        }
+        assert!(floor11_controls(&g, 4).is_empty());
+    }
+    #[test]
+    fn unlocated_derive_error_cannot_file_or_strike() {
+        let mut g = ready();
+        die(&mut g);
+        scriptorium(&mut g);
+        press(&mut g);
+        click(&mut g, El::Floor11Door(3));
+        click(&mut g, El::F11Derive(0));
+        click(&mut g, El::F11Derive(1));
+        click(&mut g, El::Chip(Verb::Prove));
+        click(&mut g, El::Seal);
+        assert!(!g.seal_armed());
+        assert_eq!(
+            g.expedition.floor11.chambers[3].state,
+            ChamberState::Unworked
+        );
     }
 }

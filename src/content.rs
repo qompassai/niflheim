@@ -5470,9 +5470,58 @@ pub const RUNE_MARKS_KEY: [u8; 4] = [0b0101, 0b1010, 0b1110, 0b1001];
 pub const RUNE_CAPTURE_PAGE: u8 = 2;
 /// Dedicated not-yet state, distinct from every valid zero-based page index.
 pub const RUNE_CAPTURE_NOT_YET: u8 = u8::MAX;
-pub const F11_EXAMINE_TEXTS: [&str; 2] = [
+/// Canonical Press briefs, in stable order. Every brief works the same
+/// small machine — census A, B, C with (A, 0) already bound to B — and
+/// proposes exactly one transition.
+pub const PRESS_BRIEFS: [&str; 5] = [
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->C.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->B.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,0)->C.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->D.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,2)->C.",
+];
+/// The press's rulings, in brief order: 0 = buildable, 1 = refused-at-the-press.
+/// A proposal is buildable iff source and destination are both in the census
+/// and no bound transition gives the same (source, input) pair a different
+/// destination. Brief 3 contradicts the bound pair; brief 4's D is out-of-census.
+pub const PRESS_VERDICTS: [u8; 5] = [0, 0, 1, 1, 0];
+/// Canonical Derive Die shapes, in stable order. The die cuts a face only
+/// from stock it owns: count, mark, and rune are owned kinds; thread is
+/// borrowed, and borrowed stock cannot carry a face. Two shapes are owned
+/// through and through; the third hides a borrowed field.
+pub const DERIVE_SHAPES: [(&str, &[&str]); 3] = [
+    ("Lantern", &["wick: count", "flame: mark", "glass: rune"]),
+    (
+        "Bell",
+        &["rim: rune", "tongue: count", "crown: mark", "peal: rune"],
+    ),
+    ("Loom", &["beam: count", "warp: thread", "shed: mark"]),
+];
+/// The refused shape's index in DERIVE_SHAPES.
+pub const DERIVE_REFUSED: u8 = 2;
+/// The refused shape's error line: the warp, its second line.
+pub const DERIVE_ERROR_LINE: u8 = 1;
+/// The four candidate reasons; exactly one is true of the refusal.
+pub const DERIVE_REASONS: [&str; 4] = [
+    "The beam's count is too large for the die to cut.",
+    "The warp is thread — a borrowed kind — and the die cannot cut a face from borrowed stock.",
+    "The shed's mark is filed under the wrong name.",
+    "The loom has more fields than the die allows.",
+];
+/// The one true reason's index in DERIVE_REASONS.
+pub const DERIVE_ERROR_REASON: u8 = 1;
+pub const DERIVE_EXAMINE: &str = "Three shapes wait on the bench. The die cuts a face only from stock it owns: count, mark, and rune are owned kinds, and thread is borrowed — borrowed stock cannot carry a face. Two shapes are owned through and through; the third hides a borrowed field.";
+pub const DERIVE_HINTS: [&str; 4] = [
+    "Read the field kinds, not the field names. The die cares what a field is made of.",
+    "Count, mark, and rune are owned — the die can cut them. Thread is borrowed, and borrowed stock cannot carry a face.",
+    "Two shapes are owned through and through. In the third, find the one borrowed field and name its line.",
+    "The seam: the lantern and the bell derive. The loom refuses at its second line — the warp, a thread field: borrowed stock, and the die cannot cut a face from what it does not own.",
+];
+pub const F11_EXAMINE_TEXTS: [&str; 4] = [
     "Five briefs, a hashmark die, and a slate for five predicted totals. Brief 4 has trailing marks; brief 5 is empty.",
     "Four worked pages mix the die's names and the room's colliding names. Read their resolution contexts, mark every occurrence's owner, and select the captured page.",
+    "Five proposals for one small machine: states A, B, C, with (A, 0) already bound to B. One proposal repeats the bound pair with a different destination; one names a state outside the census.",
+    DERIVE_EXAMINE,
 ];
 pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
     match chamber {
@@ -5488,6 +5537,13 @@ pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "The copied-text counter-example is unhygienic: a room-intended use resolves to the die's binder.",
             "The seam: die-owned occurrence numbers are [1,3], [2,4], [2,3,4], [1,4]. Page 3 contains capture. Select it and file the marks.",
         ],
+        2 => [
+            "Read all five briefs before judging the press.",
+            "A transition is buildable if its source and destination are in the census.",
+            "A transition is refused if the press already has a different destination for the same source and input.",
+            "The seam: all five verdicts are [0, 0, 1, 1, 0]. Judge them, then file the proof and strike the seal.",
+        ],
+        3 => DERIVE_HINTS,
         _ => ["This trial awaits its commission."; 4],
     }
 }
