@@ -5977,7 +5977,9 @@ impl Expedition {
             return Err(corrupt("the save does not hold five Floor 12 chambers"));
         }
         for (index, p) in self.floor12.chambers.iter().enumerate() {
+            let w = &p.work;
             if p.hints_used > 4
+                || w.audit.iter().any(|&v| v > 1)
                 || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
                 || (p.state != ChamberState::Unworked
                     && (!self.floor12_diagnosed(index)
@@ -9570,6 +9572,18 @@ impl Default for Floor11Progress {
 pub struct CellWork {
     #[serde(default)]
     pub watched: bool,
+    /// C1: the six store audits (0 = core-only, 1 = std-tainted).
+    #[serde(default)]
+    pub audit: [u8; 6],
+    /// C1: the port trial walked on the Cell.
+    #[serde(default)]
+    pub ported: bool,
+    /// C2: the boot walked, step by step (entry, greeting, halt).
+    #[serde(default)]
+    pub boot: [bool; 3],
+    /// C2: the induced panic, handled per the handler's contract.
+    #[serde(default)]
+    pub panic_walked: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -10072,12 +10086,14 @@ impl Expedition {
 
 impl Expedition {
     pub fn floor12_diagnosed(&self, index: usize) -> bool {
-        if self.floor12.chambers.get(index).is_none() {
+        let Some(p) = self.floor12.chambers.get(index) else {
             return false;
+        };
+        match index {
+            0 => crate::puzzles::cell_audit_exact(&p.work.audit) && p.work.ported,
+            1 => crate::puzzles::cell_boot_exact(&p.work.boot, p.work.panic_walked),
+            _ => false,
         }
-        // Step 1: no chamber judge has landed; nothing on the
-        // Cell diagnoses until its chamber's step.
-        false
     }
     pub fn floor12_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
         if index >= 5
@@ -10090,9 +10106,13 @@ impl Expedition {
             ));
         }
         if !self.floor12_diagnosed(index) {
-            return Err(Refusal(
-                "This trial awaits its commission: the Cell's proof cannot be filed yet.".into(),
-            ));
+            return Err(Refusal(if index == 0 {
+                "STORE AUDIT + PORT WALK mismatch: audit all six stores against their mechanisms — one secretly reaches for std — and run the port trial on the Cell."
+            } else if index == 1 {
+                "BOOT SEQUENCE + PANIC HANDLED mismatch: walk entry, greeting, and halt in order, then induce the panic the handler names and stops."
+            } else {
+                "This trial awaits its commission: the Cell's proof cannot be filed yet."
+            }.into()));
         }
         let p = &mut self.floor12.chambers[index];
         if p.state == ChamberState::Repaired {
@@ -10684,5 +10704,105 @@ mod floor12_scaffolding_tests {
             Expedition::load_json(&v.to_string()),
             Err(SaveError::FutureVersion { found: 13 })
         );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step2_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first(e: &mut Expedition) {
+        e.floor12.chambers[0].work.audit = content::CELL_AUDIT_KEY;
+        e.floor12.chambers[0].work.ported = true;
+        e.floor12_file_proof(0).unwrap();
+        e.floor12_repair_chamber(0).unwrap();
+    }
+    // validation: a v11-era partial CellWork (watched only)
+    // loads with the Step 2 fields defaulted and undiagnosed.
+    #[test]
+    fn partial_v12_work_defaults_step2_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][0]["work"] = serde_json::json!({"watched": true});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[0].work;
+        assert!(w.watched);
+        assert_eq!(w.audit, [0; 6]);
+        assert!(!w.ported);
+        assert_eq!(w.boot, [false; 3]);
+        assert!(!w.panic_walked);
+        assert!(!loaded.floor12_diagnosed(0));
+        assert!(!puzzles::cell_audit_exact(&w.audit));
+    }
+    // validation: ordered proofs roundtrip; the fourth hint
+    // forfeits only its own chamber's facet.
+    #[test]
+    fn ordered_proofs_roundtrip_and_fourth_hint_forfeits_only_its_facet() {
+        let mut e = ready();
+        first(&mut e);
+        let p = &mut e.floor12.chambers[1];
+        p.work.boot = [true, true, true];
+        p.work.panic_walked = true;
+        p.hints_used = 4;
+        e.floor12_file_proof(1).unwrap();
+        e.floor12_repair_chamber(1).unwrap();
+        assert!(e.floor12.chambers[0].facet);
+        assert!(!e.floor12.chambers[1].facet);
+        assert_eq!(e.floor12_chambers_repaired(), 2);
+        assert!(!e.floor12_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor12_repair_chamber(1).is_err());
+    }
+    // adversarial: forged proofs, order, facets, and
+    // out-of-domain work refuse the load.
+    #[test]
+    fn forged_proofs_order_facets_and_out_of_domain_work_refuse_load() {
+        let mut e = ready();
+        first(&mut e);
+        e.floor12.chambers[1].work.boot = [true, true, true];
+        e.floor12.chambers[1].work.panic_walked = true;
+        e.floor12_file_proof(1).unwrap();
+        e.floor12_repair_chamber(1).unwrap();
+        for forge in 0..8 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.chambers[0].work.audit[5] = 0,
+                1 => bad.floor12.chambers[0].work.ported = false,
+                2 => bad.floor12.chambers[1].work.boot = [true, false, true],
+                3 => bad.floor12.chambers[1].work.panic_walked = false,
+                4 => bad.floor12.chambers[0].state = ChamberState::Unworked,
+                5 => bad.floor12.chambers[1].hints_used = 4,
+                6 => bad.floor12.chambers[2].state = ChamberState::Diagnosed,
+                _ => bad.floor12.chambers[2].work.audit[0] = 2,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: premature, unreachable, and invalid-index
+    // proofs refuse; the audit without the port cannot file.
+    #[test]
+    fn premature_unwalked_unreachable_and_invalid_index_proofs_refuse() {
+        let mut e = ready();
+        assert!(e.floor12_repair_chamber(0).is_err());
+        assert!(e.floor12_file_proof(1).is_err());
+        for i in [2, 4, 5, usize::MAX] {
+            assert!(!e.floor12_diagnosed(i));
+            assert!(e.floor12_file_proof(i).is_err());
+            assert!(e.floor12_repair_chamber(i).is_err());
+            e.floor12_reset_chamber(i);
+        }
+        e.floor12.chambers[0].work.audit = content::CELL_AUDIT_KEY;
+        assert!(e.floor12_file_proof(0).is_err(), "the port must be walked");
+        e.floor12.chambers[0].work.ported = true;
+        e.floor5.chambers[0].state = ChamberState::Unworked;
+        assert!(!e.floor12_reachable());
+        assert!(e.floor12_file_proof(0).is_err());
+        assert!(e.floor12_repair_chamber(0).is_err());
     }
 }

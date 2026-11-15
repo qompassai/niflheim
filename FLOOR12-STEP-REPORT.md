@@ -89,3 +89,53 @@ bundle) + two GUI scaffold (1 validation / 1 adversarial).
 Gates dir: /home/phaedrus/.local/share/pax/niflheim-f12-gates-20261115/
 (step1-* artifacts). Step 1 commit: recorded in the
 Step 2 section.
+
+## Step 2 — Chambers 1–2 (The Quarry Ported, The Two Panic Doors)
+
+Step 1 commit: e6b757d.
+
+Implementation: `CellWork` gains `audit: [u8; 6]`,
+`ported: bool` (C1) and `boot: [bool; 3]`,
+`panic_walked: bool` (C2), all serde-defaulted.
+**C1 — The Quarry Ported:** `CELL_STORES` names the Hoard
+arena's six parts in bench order (the Shelf, the Chain,
+the Cellar, the Steward's Counter, the Tally Scrolls, the
+Interner's Map), each with the mechanism the player reads;
+`CELL_AUDIT_KEY = [0,0,0,0,0,1]` — the Interner's Map
+secretly reaches for std (its hash seed is std's
+RandomState, drawn from the system random source; core
+has no random source and no such map). Judges in
+puzzles.rs: `cell_audit_exact` (domain first),
+`cell_audit_comparison` (generated from the same table,
+never panics), `cell_port_summary` — the port walked is
+Floor 9's real `hoard_shelf_trace` rendered for the Cell
+(reserve 4, seals [101..108], copy costs and their total
+computed from the trace, never typed). Controls:
+`F12Audit(u8)` toggles, `F12Port`, `F12Judge`. **C2 —
+The Two Panic Doors:** `BOOT_STEPS`/`BOOT_STEP_TEXTS`
+(entry → greeting → halt) and `PANIC_RITE_TEXT` (the
+handler names the panic and stops; no unwind);
+`F12Boot(u8)` presses are refused out of order with the
+missing prior named, `F12Panic` refuses before a complete
+boot; judge `cell_boot_exact`. `floor12_diagnosed` arms
+0–1 land; `floor12_file_proof` mismatch texts name the
+proof kinds in caps; the validate clause gains the audit
+domain (any verdict > 1 is corrupt). Frontier 0 → 2; the
+Step 1 scaffold GUI test's frontier tail was updated to
+the grown frontier (door 0 enters, door 2 still pending).
+Tests: +20 (puzzles 12 = 6/chamber, half adversarial;
+state 4; GUI 4 — pointer-earn + repair + roundtrip per
+chamber, order/refusal/reset adversarial).
+
+| Gate | Step 2 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 483 unit + 2 F9 + 2 F11 playthrough + 1 doctest = 488 total, 0 failed (+20) |
+| Theodolite | PASS: planted control count=3 E0308; state/content/puzzles/game each count=0; SHA-verified restore (step2-theodolite.json) |
+| Determinism | PASS: twin probes through C1+C2 pointer-earned; saves 27,488 B byte-identical, sha256 bf72ce1ea14bb7bff20a8a1b23541f2e18a8e7685242400c7f18711ded05ecb5 |
+| Android debug | PASS: exit 0; libniflheim.so 1,356,771,384 B |
+| Linux / Xvfb | PASS: exit 124 expected; cold_start_ms=1000; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
+
+Step 2 commit: recorded in the Step 3 section.

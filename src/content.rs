@@ -5733,6 +5733,59 @@ pub const CELL_CHAMBERS: [ChamberMeta; 5] = [
     },
 ];
 
+/// The Quarry Ported's six stores: the Hoard arena's parts,
+/// in bench order, each with the mechanism the player reads
+/// to audit it. The manifest claims core for all six; five
+/// claims are true.
+pub const CELL_STORES: [(&str, &str); 6] = [
+    (
+        "The Shelf",
+        "Fixed blocks in a plain array; a push copies a seal into the next free block. Arrays and copying are core's own.",
+    ),
+    (
+        "The Chain",
+        "An index of borrowed line-slices over the source text; it copies nothing. Slices and str work are core's own.",
+    ),
+    (
+        "The Cellar",
+        "The overflow cellar: a second fixed array the shelf spills into, walked by index. Core arithmetic only.",
+    ),
+    (
+        "The Steward's Counter",
+        "One counter, incremented by the steward's hand and read back whole. A single integer, core to the bone.",
+    ),
+    (
+        "The Tally Scrolls",
+        "Stamped tallies kept in a fixed ring of slots; a stamp is a number and a mark. Core only.",
+    ),
+    (
+        "The Interner's Map",
+        "Each distinct string is stored once and named by a small symbol; the map that finds a string's symbol hashes it with a seed drawn fresh from the system random source each time the map is built.",
+    ),
+];
+
+/// The audit key over CELL_STORES: 0 = core-only,
+/// 1 = std-tainted. Five stores run on core alone. The
+/// Interner's Map secretly reaches for std: its hash seed
+/// is std's RandomState, drawn from the system random
+/// source — core has no random source, and no such map.
+pub const CELL_AUDIT_KEY: [u8; 6] = [0, 0, 0, 0, 0, 1];
+
+/// The Two Panic Doors' boot steps, in walking order.
+pub const BOOT_STEPS: [&str; 3] = ["entry", "greeting", "halt"];
+
+/// What each boot press exhibits, in walking order.
+pub const BOOT_STEP_TEXTS: [&str; 3] = [
+    "Entry: the cell wakes on its own rite — no loader, no servant; its first instruction is its own.",
+    "Greeting: the cell calls out of the speaking-tube: 'The Cell Without Windows keeps its own hours.'",
+    "Halt: the cell departs cleanly, on cue — its work done, its state its own.",
+];
+
+/// The panic handler's rite, exhibited when the red press
+/// is struck after a clean boot: the handler names the
+/// panic and stops. There is no unwind.
+pub const PANIC_RITE_TEXT: &str = "The red press is struck. The handler does its one job: it names the panic — 'panic at the speaking-tube: the bell was rung with no clapper' — writes the naming where the keeper can read it, and stops the cell. There is no unwind: nothing is caught, nothing resumes.";
+
 pub const F12_EXAMINE_TEXTS: [&str; 5] = [
     "The Hoard's arena stands in pieces on the bench: six stores, each labelled with what it draws on. One label lies.",
     "A bare dwelling with a speaking-tube. Three brass presses — entry, greeting, halt — and a fourth, red, that induces a panic.",
@@ -5744,8 +5797,21 @@ pub const F12_EXAMINE_TEXTS: [&str; 5] = [
 /// The Cell's chamber hint ladders. The frontier grows per
 /// step: an unbuilt chamber's ladder awaits its commission.
 pub fn floor12_chamber_hints(chamber: usize) -> [&'static str; 4] {
-    let _ = chamber;
-    ["This trial awaits its commission."; 4]
+    match chamber {
+        0 => [
+            "Read each store's mechanism, not its label. The manifest claims core for all six; one claim is false.",
+            "Arrays, slices, and counters are core's own. Ask of each store: what does it reach for that core does not provide?",
+            "One store's mechanism names a seed drawn from the system random source. Core has no random source — that reach is std's.",
+            "The seam: the Interner's Map is std-tainted — its hash seed is std's RandomState. Audit it tainted, the other five core-only, and run the port trial: the arena's own summary, on the Cell.",
+        ],
+        1 => [
+            "The boot is a sequence, not a set: entry, then greeting, then halt. A press out of order is refused.",
+            "Walk the three presses in order. Only a booted cell can be made to panic on cue.",
+            "The panic is induced, not suffered: strike the red press and read what the handler does — one job, then a stop.",
+            "The seam: entry, greeting, halt, in that order, then the red press. The handler names the panic and stops; there is no unwind to file.",
+        ],
+        _ => ["This trial awaits its commission."; 4],
+    }
 }
 
 /// The Cellstone's sentence, entered in the codex when the

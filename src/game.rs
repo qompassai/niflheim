@@ -375,6 +375,11 @@ pub enum El {
     F11Watch,
     F12Return,
     F12Watch,
+    F12Audit(u8),
+    F12Judge,
+    F12Port,
+    F12Boot(u8),
+    F12Panic,
     F11ReadPage(u8),
     F11Prediction(u8),
     F11Verdict(u8),
@@ -3455,6 +3460,89 @@ impl Game {
                 if let Screen::Floor12Chamber(index @ 0..=4) = self.screen {
                     self.expedition.floor12.chambers[index].work.watched = true;
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F12Audit(store) => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && store < 6
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor12.chambers[0];
+                    p.work.audit[usize::from(store)] = (p.work.audit[usize::from(store)] + 1) % 2;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F12Port => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[0].work.ported = true;
+                    self.say(StatusKind::Info, puzzles::cell_port_summary());
+                    self.changed();
+                }
+            }
+            El::F12Judge => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_audit_comparison(
+                            &self.expedition.floor12.chambers[0].work.audit,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F12Boot(step) => {
+                if self.screen == Screen::Floor12Chamber(1)
+                    && step < 3
+                    && self.expedition.floor12.chambers[1].state != ChamberState::Repaired
+                {
+                    let step = usize::from(step);
+                    if self.expedition.floor12.chambers[1].work.boot[step] {
+                        self.say(StatusKind::Info, "That step already stands walked.");
+                    } else if step > 0 && !self.expedition.floor12.chambers[1].work.boot[step - 1] {
+                        self.say(
+                            StatusKind::Refusal,
+                            format!(
+                                "The boot walks in order: entry, greeting, halt — {} first.",
+                                content::BOOT_STEPS[step - 1]
+                            ),
+                        );
+                    } else {
+                        self.expedition.floor12.chambers[1].work.boot[step] = true;
+                        self.expedition.floor12.chambers[1].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::BOOT_STEP_TEXTS[step]);
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Panic => {
+                if self.screen == Screen::Floor12Chamber(1)
+                    && self.expedition.floor12.chambers[1].state != ChamberState::Repaired
+                {
+                    if self.expedition.floor12.chambers[1]
+                        .work
+                        .boot
+                        .iter()
+                        .all(|v| *v)
+                    {
+                        self.expedition.floor12.chambers[1].work.panic_walked = true;
+                        self.expedition.floor12.chambers[1].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::PANIC_RITE_TEXT);
+                    } else {
+                        self.say(
+                            StatusKind::Refusal,
+                            "The cell must boot before it can panic on cue: walk entry, greeting, and halt first.",
+                        );
+                    }
                     self.changed();
                 }
             }
@@ -8756,7 +8844,36 @@ impl Game {
                     body
                 }
                 Screen::Floor12Chamber(index) => {
-                    content::CELL_CHAMBERS[index].inscription.to_string()
+                    let mut body = format!("{}\n\n", content::CELL_CHAMBERS[index].inscription);
+                    if index == 0 {
+                        body.push_str(
+                            "The stores-manifest — the manifest claims core for all six:\n",
+                        );
+                        for (i, (name, mechanism)) in content::CELL_STORES.iter().enumerate() {
+                            body.push_str(&format!("Store {} — {}: {}\n", i + 1, name, mechanism));
+                        }
+                        let w = &self.expedition.floor12.chambers[0].work;
+                        body.push_str(&format!("\nFiled audit: {:?}\n", w.audit));
+                        if w.ported {
+                            body.push_str(&format!("\n{}", puzzles::cell_port_summary()));
+                        }
+                    } else if index == 1 {
+                        for text in content::BOOT_STEP_TEXTS {
+                            body.push_str(&format!("{text}\n"));
+                        }
+                        body.push_str(&format!("\n{}", content::PANIC_RITE_TEXT));
+                        let w = &self.expedition.floor12.chambers[1].work;
+                        body.push_str(&format!(
+                            "\n\nFiled boot: {:?}; panic {}",
+                            w.boot,
+                            if w.panic_walked {
+                                "handled"
+                            } else {
+                                "not induced"
+                            }
+                        ));
+                    }
+                    body
                 }
                 Screen::Floor9Chamber(index) => {
                     content::HOARD_CHAMBERS[index].inscription.to_string()
@@ -15536,6 +15653,8 @@ mod floor12_scaffold_gui_tests {
             5
         );
         assert!(!g.expedition.floor12_complete());
+        // Doors inside the frontier enter their chambers;
+        // doors beyond it report their trials pending.
         let door0 = layout(&g)
             .into_iter()
             .find(|(el, _)| *el == El::Floor12Door(0))
@@ -15543,10 +15662,162 @@ mod floor12_scaffold_gui_tests {
             .1;
         g.pointer_down(door0.cx(), door0.cy());
         g.pointer_up(door0.cx(), door0.cy());
+        assert_eq!(g.screen, Screen::Floor12Chamber(0));
+        let back = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::F12Return)
+            .unwrap()
+            .1;
+        g.pointer_down(back.cx(), back.cy());
+        g.pointer_up(back.cx(), back.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        let door2 = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::Floor12Door(2))
+            .unwrap()
+            .1;
+        g.pointer_down(door2.cx(), door2.cy());
+        g.pointer_up(door2.cx(), door2.cy());
         assert_eq!(g.screen, Screen::Floor12Hub);
         assert!(
             g.status.contains("awaits its commissioned trial"),
             "frontier refusal: {}",
+            g.status
+        );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step2_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("missing {el:?} on {:?} / {:?}", g.screen, g.overlay))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        assert_eq!(g.expedition.floor12, crate::state::Floor12Progress::new());
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn close(g: &mut Game) {
+        click(g, El::OverlayClose);
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed(), "{}", g.status);
+        click(g, El::SealConfirm);
+        assert!(!g.seal_armed());
+    }
+    fn quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        click(g, El::F12Watch);
+        close(g);
+        click(g, El::F12Port);
+        click(g, El::F12Audit(5));
+        click(g, El::F12Judge);
+        close(g);
+        repair(g);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    // validation: C1 earned by pointer — watch, port, audit,
+    // judge, seal — and the save roundtrips.
+    #[test]
+    fn quarry_pointer_earn_repair_and_roundtrip() {
+        let mut g = ready();
+        quarry(&mut g);
+        assert!(g.expedition.floor12.chambers[0].facet);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 1);
+        let json = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&json).unwrap(), g.expedition);
+    }
+    // adversarial: filing before the work refuses by name;
+    // a wrong audit (a core store filed tainted) refuses;
+    // the chamber reset clears the work.
+    #[test]
+    fn quarry_refusals_and_reset() {
+        let mut g = ready();
+        click(&mut g, El::Floor12Door(0));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(
+            g.status.contains("STORE AUDIT + PORT WALK"),
+            "refusal names the proof kind: {}",
+            g.status
+        );
+        click(&mut g, El::F12Audit(0));
+        click(&mut g, El::F12Port);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(g.status.contains("STORE AUDIT + PORT WALK"), "{}", g.status);
+        click(&mut g, El::ResetChamber);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].work,
+            crate::state::CellWork::default()
+        );
+    }
+    // validation: C2 earned by pointer after C1 — boot in
+    // order, the panic induced, the seal struck.
+    #[test]
+    fn panic_doors_pointer_earn_and_repair() {
+        let mut g = ready();
+        quarry(&mut g);
+        click(&mut g, El::Floor12Door(1));
+        click(&mut g, El::F12Watch);
+        close(&mut g);
+        for step in 0..3u8 {
+            click(&mut g, El::F12Boot(step));
+        }
+        click(&mut g, El::F12Panic);
+        assert!(g.expedition.floor12.chambers[1].work.panic_walked);
+        repair(&mut g);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 2);
+        let json = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&json).unwrap(), g.expedition);
+    }
+    // adversarial: out-of-order boot presses and an early
+    // panic are refused and walk nothing.
+    #[test]
+    fn panic_doors_refuse_out_of_order() {
+        let mut g = ready();
+        quarry(&mut g);
+        click(&mut g, El::Floor12Door(1));
+        click(&mut g, El::F12Panic);
+        assert!(
+            g.status.contains("must boot before it can panic"),
+            "{}",
+            g.status
+        );
+        click(&mut g, El::F12Boot(1));
+        assert!(g.status.contains("walks in order"), "{}", g.status);
+        assert_eq!(g.expedition.floor12.chambers[1].work.boot, [false; 3]);
+        click(&mut g, El::F12Boot(0));
+        click(&mut g, El::F12Boot(2));
+        assert!(g.status.contains("walks in order"), "{}", g.status);
+        assert_eq!(
+            g.expedition.floor12.chambers[1].work.boot,
+            [true, false, false]
+        );
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(
+            g.status.contains("BOOT SEQUENCE + PANIC HANDLED"),
+            "{}",
             g.status
         );
     }
@@ -15735,7 +16006,7 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
 /// the frontier grows per step (Step 1: none — every chamber
 /// door reports its trial pending).
 fn floor12_frontier() -> usize {
-    0
+    2
 }
 
 /// Floor 12's shared draw/hit-test surface; the shell draws
@@ -15744,12 +16015,69 @@ pub fn floor12_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
     if chamber >= 5 {
         return Vec::new();
     }
-    let _ = game;
-    vec![(
+    let w = &game.expedition.floor12.chambers[chamber].work;
+    let mut out = vec![(
         El::F12Watch,
         Rect::new(30.0, 150.0, 374.0, 34.0),
         "Watch the demonstration".into(),
-    )]
+    )];
+    if chamber == 0 {
+        out.push((
+            El::F12Port,
+            Rect::new(30.0, 202.0, 374.0, 34.0),
+            format!(
+                "Run the port trial on the Cell: {}",
+                if w.ported { "WALKED" } else { "not walked" }
+            ),
+        ));
+        for (i, (name, _)) in content::CELL_STORES.iter().enumerate() {
+            out.push((
+                El::F12Audit(i as u8),
+                Rect::new(808.0, 190.0 + i as f32 * 38.0, 440.0, 34.0),
+                format!(
+                    "Store {} — {}: {}",
+                    i + 1,
+                    name,
+                    if w.audit[i] == 0 {
+                        "CORE-ONLY"
+                    } else {
+                        "STD-TAINTED"
+                    }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 430.0, 440.0, 34.0),
+            "Judge the audit".into(),
+        ));
+    } else if chamber == 1 {
+        for (i, step) in content::BOOT_STEPS.iter().enumerate() {
+            out.push((
+                El::F12Boot(i as u8),
+                Rect::new(808.0, 202.0 + i as f32 * 44.0, 440.0, 34.0),
+                format!(
+                    "Press {} — {}: {}",
+                    i + 1,
+                    step,
+                    if w.boot[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Panic,
+            Rect::new(808.0, 354.0, 440.0, 34.0),
+            format!(
+                "Strike the red press — induce the panic: {}",
+                if w.panic_walked {
+                    "HANDLED"
+                } else {
+                    "not induced"
+                }
+            ),
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
