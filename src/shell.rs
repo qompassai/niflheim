@@ -1019,11 +1019,16 @@ fn rebuild_now(
         Screen::Floor9Foe => build_floor9_foe(commands, game, &pal, fonts, stage),
         Screen::Floor10Foe => build_floor10_foe(commands, game, &pal, fonts, stage),
         Screen::Floor11Foe => build_floor11_foe(commands, game, &pal, fonts, stage),
+        Screen::Floor12Foe => build_floor12_foe(commands, game, &pal, fonts, stage),
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
         Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Hub => build_floor11_hub(commands, game, &pal, fonts, stage),
+        Screen::Floor12Hub => build_floor12_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Chamber(index) => {
             build_floor11_chamber(commands, game, &pal, fonts, stage, index)
+        }
+        Screen::Floor12Chamber(index) => {
+            build_floor12_chamber(commands, game, &pal, fonts, stage, index)
         }
         Screen::Floor9Chamber(index) => {
             build_floor9_chamber(commands, game, &pal, fonts, stage, index)
@@ -1225,12 +1230,19 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         ),
         Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
         Screen::Floor11Foe => "Niflheim — The Second Tongue · The Runestone".into(),
+        Screen::Floor12Foe => "Niflheim — The Cell Without Windows · The Cellstone".into(),
         Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
         Screen::Floor11Hub => "Niflheim — Floor 11 · The Second Tongue".into(),
+        Screen::Floor12Hub => "Niflheim — Floor 12 · The Cell Without Windows".into(),
         Screen::Floor11Chamber(index) => format!(
             "Floor 11 · Chamber {} — {}",
             index + 1,
             content::RUNE_CHAMBERS[index].name
+        ),
+        Screen::Floor12Chamber(index) => format!(
+            "Floor 12 · Chamber {} — {}",
+            index + 1,
+            content::CELL_CHAMBERS[index].name
         ),
         Screen::Floor10Chamber(index) => format!(
             "Floor 10 · Chamber {} — {}",
@@ -9901,6 +9913,53 @@ fn build_floor11_foe(
         spawn_button(commands, stage, r, &label, pal, false, fonts);
     }
 }
+fn build_floor12_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows — two halves, each signed complete, never built whole",
+    );
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows",
+        "Wholes that cannot be built in halves.",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        "CELL DESK",
+        "read the inscription",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+    for (_, r, label) in crate::game::floor12_foe_controls(game) {
+        spawn_button(commands, stage, r, &label, pal, false, fonts);
+    }
+}
 fn build_floor9_chamber(
     commands: &mut Commands,
     game: &Game,
@@ -10459,6 +10518,20 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         pal.card,
         content::FLOOR10_NAME,
         if game.expedition.floor10_reachable() {
+            "OPEN"
+        } else {
+            "BARRED"
+        },
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor12(),
+        pal.card,
+        "FLOOR 12 · The Cell Without Windows",
+        if game.expedition.floor12_reachable() {
             "OPEN"
         } else {
             "BARRED"
@@ -11730,6 +11803,27 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     &status,
                     game.expedition.floor11_complete(),
                 );
+            } else if index == 11 {
+                let repaired = game.expedition.floor12_chambers_repaired();
+                let status = if !game.expedition.floor12_reachable() {
+                    "BARRED".into()
+                } else if repaired > 0 {
+                    format!("CHARTING ({repaired}/5)")
+                } else {
+                    "UNCHARTED".into()
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    12,
+                    floor.domain,
+                    floor.class,
+                    &status,
+                    game.expedition.floor12_complete(),
+                );
             } else {
                 build_square(
                     commands,
@@ -12728,6 +12822,154 @@ fn build_floor11_chamber(
         fonts,
     );
     for (_, rect, label) in crate::game::floor11_controls(game, index) {
+        spawn_button(commands, stage, rect, &label, pal, false, fonts);
+    }
+    spawn_button(
+        commands,
+        stage,
+        rects::RESET_BTN,
+        "Reset chamber",
+        pal,
+        false,
+        fonts,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+}
+
+fn build_floor12_hub(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows — cells that run on almost nothing",
+    );
+    for (index, meta) in content::CELL_CHAMBERS.iter().enumerate() {
+        let rect = geom::door_chamber(index);
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.card),
+            Some((2.0, pal.edge)),
+            0.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 4.0,
+            rect.w - 8.0,
+            meta.name,
+            10.0,
+            false,
+            pal.ink,
+            fonts,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 42.0,
+            rect.w,
+            &format!(
+                "{} · {:?}",
+                index + 1,
+                game.expedition.floor12.chambers[index].state
+            ),
+            9.0,
+            true,
+            pal.ink_dim,
+            fonts,
+        );
+    }
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_foe(),
+        pal.wax,
+        "THE CELL WITHOUT WINDOWS — TRIALS PENDING",
+        &format!("{:?}", game.expedition.floor12.foe.state),
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::camp_stone(),
+        pal.card,
+        "CAMP",
+        "rest and save",
+    );
+}
+
+fn build_floor12_chamber(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    index: usize,
+) {
+    let meta = &content::CELL_CHAMBERS[index];
+    build_header(commands, game, pal, fonts, stage);
+    build_room_base(commands, pal, fonts, stage, meta.name);
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        meta.name,
+        content::FLOOR12_KEEPER,
+    );
+    let progress = &game.expedition.floor12.chambers[index];
+    build_slot(
+        commands,
+        pal,
+        fonts,
+        stage,
+        progress.state,
+        meta.slot_wants,
+        progress.facet,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        meta.inscription_title,
+        "read the inscription",
+    );
+    spawn_button(
+        commands,
+        stage,
+        geom::floor12_return(),
+        "Return to the Cell",
+        pal,
+        false,
+        fonts,
+    );
+    for (_, rect, label) in crate::game::floor12_controls(game, index) {
         spawn_button(commands, stage, rect, &label, pal, false, fonts);
     }
     spawn_button(

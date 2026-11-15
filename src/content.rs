@@ -5678,3 +5678,102 @@ pub const F11_FOE_EXHIBIT_TEXTS: [&str; 3] = [
 pub fn floor11_foe_hints() -> [&'static str; 4] {
     FOE_HINTS
 }
+
+/// Floor 12 — The Cell Without Windows (SPEC §4 Floor 12;
+/// chamber tables authored under the D-1441 precedent where
+/// §4 pins names, fields, and judges but not prose).
+pub const FLOOR12_NAME: &str = "The Cell Without Windows";
+pub const FLOOR12_KEEPER: &str = "Anchorite";
+pub const FLOOR12_INTRO: &str = "Anchorite keeps five cells: a quarry ported to core alone, two panic doors, a register frozen as a whole, a storm bell with one producer, and a driver of two roads.";
+pub const CELL_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "The Quarry Ported",
+        room: "The Quarry Ported",
+        inscription_title: "Nothing Past Core",
+        inscription: "Floor 9's quarry is ported to core alone. Audit its six stores — core-only or std-tainted; one store secretly reaches for std — and walk the port.",
+        demonstration: "The arena runs its Floor 9 trial summary on the Cell, on core alone.",
+        slot_wants: "STORE AUDIT + PORT WALK",
+        prove_label: "File the audit",
+    },
+    ChamberMeta {
+        name: "The Two Panic Doors",
+        room: "The Two Panic Doors",
+        inscription_title: "Begin, Greet, Halt",
+        inscription: "Sequence the Cell's boot — entry, greeting, halt, three presses in order — then induce a panic: the handler names it and stops. There is no unwind.",
+        demonstration: "The Cell boots in three presses, in order, and its panic handler does its one job.",
+        slot_wants: "BOOT SEQUENCE + PANIC HANDLED",
+        prove_label: "File the boot",
+    },
+    ChamberMeta {
+        name: "The Volatile Door",
+        room: "The Volatile Door",
+        inscription_title: "Registers Are Not Memory",
+        inscription: "A door register is read volatile or not at all. Work four register touches under the discipline, watch the caching twin fail, and name the frozen class on the door's card.",
+        demonstration: "The honest door reconciles its count; the caching twin reads a stale count and fails the same test.",
+        slot_wants: "REGISTER OPS + TWIN FAILURE + CLASS NAMED",
+        prove_label: "File the touches",
+    },
+    ChamberMeta {
+        name: "The Storm Bell",
+        room: "The Storm Bell",
+        inscription_title: "One Producer, By Construction",
+        inscription: "Walk the storm in six beats while the ledger is mid-write: write begins, interrupt, handler queues, resume, interrupt, write completes. The queue's producer is exactly one at every beat; nothing is lost.",
+        demonstration: "The bell interrupts twice and the ledger still completes — the queue has one producer by construction.",
+        slot_wants: "STORM LEDGER + ONE PRODUCER",
+        prove_label: "File the storm",
+    },
+    ChamberMeta {
+        name: "The Two Roads Driver",
+        room: "The Two Roads Driver",
+        inscription_title: "One Driver, Two Roads",
+        inscription: "A sense-organ driver generic over two road kinds. Run it on both roads; the readings must agree — swapping the road changes nothing inside the driver.",
+        demonstration: "The same driver on the two-wire road and the four-wire road returns one reading.",
+        slot_wants: "BOTH ROADS + EQUAL READINGS",
+        prove_label: "File the roads",
+    },
+];
+
+pub const F12_EXAMINE_TEXTS: [&str; 5] = [
+    "The Hoard's arena stands in pieces on the bench: six stores, each labelled with what it draws on. One label lies.",
+    "A bare dwelling with a speaking-tube. Three brass presses — entry, greeting, halt — and a fourth, red, that induces a panic.",
+    "A practice door-frame with four registers, and its caching twin beside it. On the door's card a class is named: the register block, frozen as a whole.",
+    "A ledger mid-write, a bell on a timer, and a queue with a single producer's chair. Six beats are chalked on the slate.",
+    "One driver, one sense-organ, two roads — a two-wire road and a four-wire road. The organ reads the same on either.",
+];
+
+/// The Cell's chamber hint ladders. The frontier grows per
+/// step: an unbuilt chamber's ladder awaits its commission.
+pub fn floor12_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    let _ = chamber;
+    ["This trial awaits its commission."; 4]
+}
+
+/// The Cellstone's sentence, entered in the codex when the
+/// Cell Without Windows falls (SPEC Floor 12: Stone — The
+/// Cellstone).
+pub const CELLSTONE_TEXT: &str = "The Cellstone — Wholes that cannot be built in halves.";
+
+/// The Cell's examination text.
+pub const F12_FOE_EXAMINE: &str = "The Cell Without Windows stands at the hermitage gate. Two builders delivered it in halves — the bell half and the clapper half — and each half passes its own trials. Assembled, the whole fails to boot: the bell does not fit its clapper, and the join contract mismatches. Exhibit the halves, then the join; walk the boot trial log line by line; then rebuild the dwelling as one construction.";
+
+/// The Cell's three diagnosis exhibits, in sequence.
+pub const F12_FOE_EXHIBITS: [&str; 3] = [
+    "half A passes its trials",
+    "half B passes its trials",
+    "the join mismatch",
+];
+
+/// What each diagnosis exhibit shows, in sequence (SPEC §4
+/// Floor 12 FOE).
+pub const F12_FOE_EXHIBIT_TEXTS: [&str; 3] = [
+    "Half A — the bell half: the entry, the greeting, and the bell itself — is tried on its own bench and passes every trial its builder signed for.",
+    "Half B — the clapper half: the panic handler and the exit rite — is tried on its own bench and passes every trial its builder signed for.",
+    "The whole is booted. Its log walks the banner and stops at the join: the clapper's contract names a bell the bell half did not hang. The failing line names the join.",
+];
+
+/// The Cell's hint ladder (four rungs). The ladder's text
+/// lands with the FOE's step; until then it awaits its
+/// commission, as the chambers' ladders do.
+pub fn floor12_foe_hints() -> [&'static str; 4] {
+    ["This trial awaits its commission."; 4]
+}

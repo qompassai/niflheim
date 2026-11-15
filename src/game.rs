@@ -216,6 +216,9 @@ pub enum Screen {
     Floor11Hub,
     Floor11Chamber(usize),
     Floor11Foe,
+    Floor12Hub,
+    Floor12Chamber(usize),
+    Floor12Foe,
     Floor10Foe,
     Floor10Chamber(usize),
     /// A Floor 7 chamber, by index (0-4).
@@ -365,9 +368,13 @@ pub enum El {
     DoorFloor9,
     DoorFloor10,
     DoorFloor11,
+    DoorFloor12,
     Floor11Door(u8),
+    Floor12Door(u8),
     F11Return,
     F11Watch,
+    F12Return,
+    F12Watch,
     F11ReadPage(u8),
     F11Prediction(u8),
     F11Verdict(u8),
@@ -417,6 +424,7 @@ pub enum El {
     DoorFoe9,
     DoorFoe10,
     DoorFoe11,
+    DoorFoe12,
     F9Foe(HoardAction),
     /// A Floor 7 chamber door.
     Floor7Door(u8),
@@ -856,6 +864,7 @@ enum ArmedFor {
     /// A Floor 10 chamber's repair.
     Floor10Chamber(usize),
     Floor11Chamber(usize),
+    Floor12Chamber(usize),
     /// Floor 3 FOE's strike.
     Foe3,
     /// Floor 4 FOE's strike.
@@ -871,6 +880,8 @@ enum ArmedFor {
     Foe10,
     /// Floor 11 FOE's strike.
     Foe11,
+    /// Floor 12 FOE's strike.
+    Foe12,
     /// The FOE's strike.
     Foe,
     /// Floor 2 FOE's strike.
@@ -1041,9 +1052,11 @@ impl Game {
                 | Screen::Floor9Hub
                 | Screen::Floor10Hub
                 | Screen::Floor11Hub
+                | Screen::Floor12Hub
                 | Screen::Floor9Chamber(_)
                 | Screen::Floor10Chamber(_)
                 | Screen::Floor11Chamber(_)
+                | Screen::Floor12Chamber(_)
                 | Screen::Floor7Chamber(_)
                 | Screen::Floor8Chamber(_)
                 | Screen::Chamber(_)
@@ -1057,6 +1070,7 @@ impl Game {
                 | Screen::Floor9Foe
                 | Screen::Floor10Foe
                 | Screen::Floor11Foe
+                | Screen::Floor12Foe
                 | Screen::Floor7Foe
                 | Screen::Foe
                 | Screen::Floor2Foe
@@ -1111,6 +1125,7 @@ impl Game {
             Screen::Floor9Chamber(index) => self.armed == Some(ArmedFor::Floor9Chamber(index)),
             Screen::Floor10Chamber(index) => self.armed == Some(ArmedFor::Floor10Chamber(index)),
             Screen::Floor11Chamber(index) => self.armed == Some(ArmedFor::Floor11Chamber(index)),
+            Screen::Floor12Chamber(index) => self.armed == Some(ArmedFor::Floor12Chamber(index)),
             Screen::Foe => self.expedition.foe.strike == StrikePhase::Armed,
             Screen::Floor2Foe => self.expedition.floor2.foe.strike == StrikePhase::Armed,
             Screen::Floor3Foe => self.expedition.floor3.foe.strike == StrikePhase::Armed,
@@ -1120,6 +1135,7 @@ impl Game {
             Screen::Floor9Foe => self.expedition.floor9.foe.strike == StrikePhase::Armed,
             Screen::Floor10Foe => self.expedition.floor10.foe.strike == StrikePhase::Armed,
             Screen::Floor11Foe => self.expedition.floor11.foe.strike == StrikePhase::Armed,
+            Screen::Floor12Foe => self.expedition.floor12.foe.strike == StrikePhase::Armed,
             Screen::Floor8Foe => self.expedition.floor8.foe.strike == StrikePhase::Armed,
             Screen::Floor7Foe => self.expedition.floor7.foe.strike == StrikePhase::Armed,
             _ => false,
@@ -1330,7 +1346,8 @@ impl Game {
             | Screen::Floor8Hub
             | Screen::Floor9Hub
             | Screen::Floor10Hub
-            | Screen::Floor11Hub => {
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub => {
                 vec![Verb::Read, Verb::Map]
             }
             Screen::Chamber(_)
@@ -1343,7 +1360,8 @@ impl Game {
             | Screen::Floor8Chamber(_)
             | Screen::Floor9Chamber(_)
             | Screen::Floor10Chamber(_)
-            | Screen::Floor11Chamber(_) => vec![
+            | Screen::Floor11Chamber(_)
+            | Screen::Floor12Chamber(_) => vec![
                 Verb::Examine,
                 Verb::Read,
                 Verb::Prove,
@@ -1358,7 +1376,11 @@ impl Game {
                 Verb::Hint,
                 Verb::Map,
             ],
-            Screen::Floor9Foe | Screen::Floor8Foe | Screen::Floor10Foe | Screen::Floor11Foe => {
+            Screen::Floor9Foe
+            | Screen::Floor8Foe
+            | Screen::Floor10Foe
+            | Screen::Floor11Foe
+            | Screen::Floor12Foe => {
                 vec![
                     Verb::Examine,
                     Verb::Read,
@@ -1499,6 +1521,24 @@ pub mod geom {
     }
 
     pub fn floor11_return() -> Rect {
+        Rect::new(380.0, 578.0, 376.0, 32.0)
+    }
+
+    /// Floor 12 on Floor 5: the middle band below Floor 7's
+    /// door — the y=150 row is full (Floors 10, 9, 7, 6 west
+    /// to east, the panel from x=792), so the Cell's door
+    /// stands at (440, 292): clear of the chamber row (ends
+    /// y=136), the door row (ends y=274), the camp stone
+    /// (x 334–396, y 332–394; 44 px west clearance), Floor
+    /// 5's FOE door (x from 600; 36 px east clearance), and
+    /// the panel (x from 792). Verified against every
+    /// element rect on Floor 5's hub by the Step 1 scaffold
+    /// GUI test.
+    pub fn door_floor12() -> Rect {
+        Rect::new(440.0, 292.0, 124.0, 124.0)
+    }
+
+    pub fn floor12_return() -> Rect {
         Rect::new(380.0, 578.0, 376.0, 32.0)
     }
 
@@ -2183,7 +2223,8 @@ impl Game {
             | Screen::Floor8Hub
             | Screen::Floor9Hub
             | Screen::Floor10Hub
-            | Screen::Floor11Hub => cy == 0 || cell == (5, 4),
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub => cy == 0 || cell == (5, 4),
             Screen::Chamber(_)
             | Screen::Floor2Chamber(_)
             | Screen::Floor3Chamber(_)
@@ -2195,6 +2236,7 @@ impl Game {
             | Screen::Floor9Chamber(_)
             | Screen::Floor10Chamber(_)
             | Screen::Floor11Chamber(_)
+            | Screen::Floor12Chamber(_)
             | Screen::Foe
             | Screen::Floor2Foe
             | Screen::Floor3Foe
@@ -2205,6 +2247,7 @@ impl Game {
             | Screen::Floor9Foe
             | Screen::Floor10Foe
             | Screen::Floor11Foe
+            | Screen::Floor12Foe
             | Screen::Floor7Foe => (8..10).contains(&cx) && (2..4).contains(&cy) || cell == (2, 7),
             Screen::Title => true,
         }
@@ -2516,10 +2559,13 @@ impl Game {
                     Screen::Floor9Foe => content::HOARDSTONE_TEXT,
                     Screen::Floor10Foe => content::TREATYSTONE_TEXT,
                     Screen::Floor11Foe => content::RUNESTONE_TEXT,
+                    Screen::Floor12Foe => content::CELLSTONE_TEXT,
                     Screen::Floor9Hub => content::FLOOR9_INTRO,
                     Screen::Floor10Hub => content::FLOOR10_INTRO,
                     Screen::Floor11Hub => content::FLOOR11_INTRO,
+                    Screen::Floor12Hub => content::FLOOR12_INTRO,
                     Screen::Floor11Chamber(index) => content::F11_EXAMINE_TEXTS[index],
+                    Screen::Floor12Chamber(index) => content::F12_EXAMINE_TEXTS[index],
                     Screen::Floor9Chamber(index) => content::F9_EXAMINE_TEXTS[index],
                     Screen::Floor10Chamber(index) => content::F10_EXAMINE_TEXTS[index],
                     Screen::Floor8Hub => {
@@ -2739,6 +2785,15 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    let result = self.expedition.floor12_foe_prove();
+                    match result {
+                        Ok(s) => self.say(StatusKind::Good, s),
+                        Err(e) => self.say(StatusKind::Refusal, e.0),
+                    }
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     let result = self.expedition.floor10_foe_prove();
                     match result {
@@ -2757,6 +2812,14 @@ impl Game {
                 }
                 if let Screen::Floor11Chamber(index) = self.screen {
                     match self.expedition.floor11_file_proof(index) {
+                        Ok(text) => self.say(StatusKind::Good, text),
+                        Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
+                    }
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    match self.expedition.floor12_file_proof(index) {
                         Ok(text) => self.say(StatusKind::Good, text),
                         Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
                     }
@@ -2840,6 +2903,14 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    self.expedition.floor12.foe_hints_used =
+                        self.expedition.floor12.foe_hints_used.max(1);
+                    self.hint_showing = self.expedition.floor12.foe_hints_used;
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     self.expedition.floor10.foe_hints_used =
                         self.expedition.floor10.foe_hints_used.max(1);
@@ -2862,6 +2933,17 @@ impl Game {
                     self.hint_showing = *hints;
                     if self.hint_showing == 4 {
                         self.expedition.floor11.chambers[index].facet = false;
+                    }
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    let hints = &mut self.expedition.floor12.chambers[index].hints_used;
+                    *hints = (*hints).max(1);
+                    self.hint_showing = *hints;
+                    if self.hint_showing == 4 {
+                        self.expedition.floor12.chambers[index].facet = false;
                     }
                     self.overlay = Overlay::Reading(ReadingKind::Hint);
                     self.changed();
@@ -3294,6 +3376,17 @@ impl Game {
                     self.say(StatusKind::Refusal, "The Second Tongue is barred: FOE 2 must fall and Stratum III must open (FOEs 4 and 5, plus two of 6, 7, 8).");
                 }
             }
+            El::DoorFloor12 => {
+                if self.screen != Screen::Floor5Hub {
+                    return;
+                }
+                if self.expedition.floor12_reachable() {
+                    self.enter_screen(Screen::Floor12Hub);
+                    self.say(StatusKind::Info, content::FLOOR12_INTRO);
+                } else {
+                    self.say(StatusKind::Refusal, "The Cell Without Windows is barred: Stratum III must stand open and the Veilworks must stand complete — five chambers repaired and the Thing Behind the Veil fallen.");
+                }
+            }
             El::Floor11Door(index) => {
                 if self.screen != Screen::Floor11Hub || !self.expedition.floor11_reachable() {
                     return;
@@ -3313,10 +3406,35 @@ impl Game {
                     self.say(StatusKind::Info, content::RUNE_CHAMBERS[index].inscription);
                 }
             }
+            El::Floor12Door(index) => {
+                if self.screen != Screen::Floor12Hub || !self.expedition.floor12_reachable() {
+                    return;
+                }
+                let index = usize::from(index);
+                if index >= floor12_frontier() {
+                    self.say(
+                        StatusKind::Refusal,
+                        "This press awaits its commissioned trial.",
+                    );
+                } else if index > 0
+                    && self.expedition.floor12.chambers[index - 1].state != ChamberState::Repaired
+                {
+                    self.say(StatusKind::Refusal, "Repair the prior chamber first.");
+                } else {
+                    self.enter_screen(Screen::Floor12Chamber(index));
+                    self.say(StatusKind::Info, content::CELL_CHAMBERS[index].inscription);
+                }
+            }
             El::F11Return => {
                 if matches!(self.screen, Screen::Floor11Chamber(_) | Screen::Floor11Foe) {
                     self.enter_screen(Screen::Floor11Hub);
                     self.say(StatusKind::Info, content::FLOOR11_INTRO);
+                }
+            }
+            El::F12Return => {
+                if matches!(self.screen, Screen::Floor12Chamber(_) | Screen::Floor12Foe) {
+                    self.enter_screen(Screen::Floor12Hub);
+                    self.say(StatusKind::Info, content::FLOOR12_INTRO);
                 }
             }
             El::F11ReadPage(page) => {
@@ -3329,6 +3447,13 @@ impl Game {
             El::F11Watch => {
                 if let Screen::Floor11Chamber(index @ 0..=4) = self.screen {
                     self.expedition.floor11.chambers[index].work.watched = true;
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F12Watch => {
+                if let Screen::Floor12Chamber(index @ 0..=4) = self.screen {
+                    self.expedition.floor12.chambers[index].work.watched = true;
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
                 }
@@ -3727,6 +3852,22 @@ impl Game {
                     self.say(
                         StatusKind::Refusal,
                         "Repair all five chambers before entering The Second Tongue.",
+                    );
+                }
+            }
+            El::DoorFoe12 => {
+                if self.screen == Screen::Floor12Hub
+                    && self.expedition.floor12_chambers_repaired() == 5
+                {
+                    self.enter_screen(Screen::Floor12Foe);
+                    self.say(
+                        StatusKind::Info,
+                        "Two halves, each signed complete, were never built as one. Exhibit them in sequence.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "Repair all five chambers before entering The Cell Without Windows.",
                     );
                 }
             }
@@ -7238,6 +7379,15 @@ impl Game {
                     );
                     self.changed();
                 }
+                Screen::Floor12Chamber(index) => {
+                    self.expedition.floor12_reset_chamber(index);
+                    self.armed = None;
+                    self.say(
+                        StatusKind::Info,
+                        "This chamber and its dependent proofs are reset. Hint records stay.",
+                    );
+                    self.changed();
+                }
                 Screen::Floor10Chamber(index) => {
                     // The FOE depends on all five repairs; retain only its hint history.
                     self.expedition.floor10.foe = Default::default();
@@ -7372,6 +7522,13 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    self.expedition.floor12.foe_hints_used =
+                        (self.expedition.floor12.foe_hints_used + 1).min(4);
+                    self.hint_showing = self.expedition.floor12.foe_hints_used;
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     self.expedition.floor10.foe_hints_used =
                         (self.expedition.floor10.foe_hints_used + 1).min(4);
@@ -7392,6 +7549,16 @@ impl Game {
                     self.hint_showing = *hints;
                     if self.hint_showing == 4 {
                         self.expedition.floor11.chambers[index].facet = false;
+                    }
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    let hints = &mut self.expedition.floor12.chambers[index].hints_used;
+                    *hints = hints.saturating_add(1).min(4);
+                    self.hint_showing = *hints;
+                    if self.hint_showing == 4 {
+                        self.expedition.floor12.chambers[index].facet = false;
                     }
                     self.changed();
                     return;
@@ -7601,6 +7768,16 @@ impl Game {
                 }
                 Err(e) => self.say(StatusKind::Refusal, e.0),
             },
+            Screen::Floor12Foe => match self.expedition.floor12_foe_arm_strike() {
+                Ok(()) => {
+                    self.armed = Some(ArmedFor::Foe12);
+                    self.say(
+                        StatusKind::Info,
+                        "Single construction proven. Confirm the strike or stand down.",
+                    );
+                }
+                Err(e) => self.say(StatusKind::Refusal, e.0),
+            },
             Screen::Floor10Foe => match self.expedition.floor10_foe_arm_strike() {
                 Ok(()) => {
                     self.armed = Some(ArmedFor::Foe10);
@@ -7632,6 +7809,22 @@ impl Game {
                     && self.expedition.floor11_diagnosed(index)
                 {
                     self.armed = Some(ArmedFor::Floor11Chamber(index));
+                    self.say(
+                        StatusKind::Info,
+                        "The seal is pressed. Confirm the repair or stand down.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "The seal sleeps until the proof is complete.",
+                    );
+                }
+            }
+            Screen::Floor12Chamber(index) => {
+                if self.expedition.floor12.chambers[index].state == ChamberState::Diagnosed
+                    && self.expedition.floor12_diagnosed(index)
+                {
+                    self.armed = Some(ArmedFor::Floor12Chamber(index));
                     self.say(
                         StatusKind::Info,
                         "The seal is pressed. Confirm the repair or stand down.",
@@ -7903,6 +8096,14 @@ impl Game {
                 }
                 self.changed();
             }
+            Some(ArmedFor::Floor12Chamber(index)) => {
+                self.armed = None;
+                match self.expedition.floor12_repair_chamber(index) {
+                    Ok(text) => self.say(StatusKind::Good, text),
+                    Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
+                }
+                self.changed();
+            }
             Some(ArmedFor::Floor10Chamber(index)) => {
                 self.armed = None;
                 match self.expedition.floor10_repair_chamber(index) {
@@ -8036,6 +8237,14 @@ impl Game {
             Some(ArmedFor::Foe11) => {
                 self.armed = None;
                 match self.expedition.floor11_foe_confirm_strike(&self.today) {
+                    Ok(s) => self.say(StatusKind::Good, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
+            }
+            Some(ArmedFor::Foe12) => {
+                self.armed = None;
+                match self.expedition.floor12_foe_confirm_strike(&self.today) {
                     Ok(s) => self.say(StatusKind::Good, s),
                     Err(e) => self.say(StatusKind::Refusal, e.0),
                 }
@@ -8356,6 +8565,11 @@ impl Game {
                     index + 1,
                     content::RUNE_CHAMBERS[index].name
                 ),
+                Screen::Floor12Chamber(index) => format!(
+                    "Chamber {} — {}",
+                    index + 1,
+                    content::CELL_CHAMBERS[index].name
+                ),
                 Screen::Chamber(index) => CHAMBERS[index].inscription_title.to_string(),
                 Screen::Floor2Chamber(index) => content::MENAGERIE_CHAMBERS[index]
                     .inscription_title
@@ -8415,6 +8629,7 @@ impl Game {
                 Screen::Floor9Hub => format!("Floor 9 — {}", content::FLOOR9_NAME),
                 Screen::Floor10Hub => format!("Floor 10 — {}", content::FLOOR10_NAME),
                 Screen::Floor11Hub => format!("Floor 11 — {}", content::FLOOR11_NAME),
+                Screen::Floor12Hub => format!("Floor 12 — {}", content::FLOOR12_NAME),
                 _ => format!("Floor 1 — {}", content::FLOOR_NAME),
             },
             ReadingKind::MasterPlan => "The Master Plan".to_string(),
@@ -8540,6 +8755,9 @@ impl Game {
                     }
                     body
                 }
+                Screen::Floor12Chamber(index) => {
+                    content::CELL_CHAMBERS[index].inscription.to_string()
+                }
                 Screen::Floor9Chamber(index) => {
                     content::HOARD_CHAMBERS[index].inscription.to_string()
                 }
@@ -8573,6 +8791,11 @@ impl Game {
                 Screen::Floor11Chamber(index) => format!(
                     "{}\n\n{}",
                     content::RUNE_CHAMBERS[index].demonstration,
+                    self.reading_text(ReadingKind::Inscription)
+                ),
+                Screen::Floor12Chamber(index) => format!(
+                    "{}\n\n{}",
+                    content::CELL_CHAMBERS[index].demonstration,
                     self.reading_text(ReadingKind::Inscription)
                 ),
                 Screen::Floor9Chamber(index) => {
@@ -8636,6 +8859,9 @@ impl Game {
                     Screen::Floor11Chamber(index) => {
                         content::floor11_chamber_hints(index)[rung - 1]
                     }
+                    Screen::Floor12Chamber(index) => {
+                        content::floor12_chamber_hints(index)[rung - 1]
+                    }
                     Screen::Floor2Foe => content::floor2_foe_hints()[rung - 1],
                     Screen::Floor3Foe => content::floor3_foe_hints()[rung - 1],
                     Screen::Floor4Foe => content::floor4_foe_hints()[rung - 1],
@@ -8644,6 +8870,7 @@ impl Game {
                     Screen::Floor9Foe => content::floor9_foe_hints()[rung - 1],
                     Screen::Floor10Foe => content::floor10_foe_hints()[rung - 1],
                     Screen::Floor11Foe => content::floor11_foe_hints()[rung - 1],
+                    Screen::Floor12Foe => content::floor12_foe_hints()[rung - 1],
                     Screen::Floor8Foe => content::floor8_foe_hints()[rung - 1],
                     Screen::Floor7Foe => content::floor7_foe_hints()[rung - 1],
                     _ => {
@@ -8688,6 +8915,7 @@ impl Game {
                 Screen::Floor9Hub => content::FLOOR9_INTRO.to_string(),
                 Screen::Floor10Hub => content::FLOOR10_INTRO.to_string(),
                 Screen::Floor11Hub => content::FLOOR11_INTRO.to_string(),
+                Screen::Floor12Hub => content::FLOOR12_INTRO.to_string(),
                 _ => content::FLOOR_INTRO.to_string(),
             },
             ReadingKind::MasterPlan => content::MASTER_PLAN.to_string(),
@@ -8862,6 +9090,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor9Chamber(_)
         | Screen::Floor10Chamber(_)
         | Screen::Floor11Chamber(_)
+        | Screen::Floor12Chamber(_)
         | Screen::Foe
         | Screen::Floor2Foe
         | Screen::Floor3Foe
@@ -8872,6 +9101,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor9Foe
         | Screen::Floor10Foe
         | Screen::Floor11Foe
+        | Screen::Floor12Foe
         | Screen::Floor7Foe
         | Screen::Floor3Hub
         | Screen::Floor4Hub
@@ -8881,7 +9111,8 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor8Hub
         | Screen::Floor9Hub
         | Screen::Floor10Hub
-        | Screen::Floor11Hub => {
+        | Screen::Floor11Hub
+        | Screen::Floor12Hub => {
             els.push((El::TabFloor, rects::TAB_FLOOR));
             els.push((El::TabMap, rects::TAB_MAP));
             els.push((El::TabLog, rects::TAB_LOG));
@@ -8925,6 +9156,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::DoorFloor7, geom::door_floor7()));
             els.push((El::DoorFloor9, geom::door_floor9()));
             els.push((El::DoorFloor10, geom::door_floor10()));
+            els.push((El::DoorFloor12, geom::door_floor12()));
         }
         Screen::Floor7Hub => {
             els.push((El::CampStone, geom::camp_stone()));
@@ -8945,6 +9177,13 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::CampStone, geom::camp_stone()));
             for index in 0..5 {
                 els.push((El::Floor11Door(index as u8), geom::door_chamber(index)));
+            }
+        }
+        Screen::Floor12Hub => {
+            els.push((El::DoorFoe12, geom::door_foe()));
+            els.push((El::CampStone, geom::camp_stone()));
+            for index in 0..5 {
+                els.push((El::Floor12Door(index as u8), geom::door_chamber(index)));
             }
         }
         Screen::Floor10Hub => {
@@ -8973,6 +9212,18 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::ResetChamber, rects::RESET_BTN));
             els.extend(
                 floor11_controls(game, index)
+                    .into_iter()
+                    .map(|(el, rect, _)| (el, rect)),
+            );
+            layout_seal(&mut els, game);
+        }
+        Screen::Floor12Chamber(index) => {
+            els.push((El::F12Return, geom::floor12_return()));
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.push((El::ResetChamber, rects::RESET_BTN));
+            els.extend(
+                floor12_controls(game, index)
                     .into_iter()
                     .map(|(el, rect, _)| (el, rect)),
             );
@@ -9222,6 +9473,16 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             );
             layout_seal(&mut els, game);
         }
+        Screen::Floor12Foe => {
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.extend(
+                floor12_foe_controls(game)
+                    .into_iter()
+                    .map(|(e, r, _)| (e, r)),
+            );
+            layout_seal(&mut els, game);
+        }
         Screen::Floor8Foe => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
@@ -9340,6 +9601,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor9Chamber(index) => game.armed == Some(ArmedFor::Floor9Chamber(index)),
         Screen::Floor10Chamber(index) => game.armed == Some(ArmedFor::Floor10Chamber(index)),
         Screen::Floor11Chamber(index) => game.armed == Some(ArmedFor::Floor11Chamber(index)),
+        Screen::Floor12Chamber(index) => game.armed == Some(ArmedFor::Floor12Chamber(index)),
         Screen::Foe => game.expedition.foe.strike == StrikePhase::Armed,
         Screen::Floor2Foe => game.expedition.floor2.foe.strike == StrikePhase::Armed,
         Screen::Floor3Foe => game.expedition.floor3.foe.strike == StrikePhase::Armed,
@@ -9349,6 +9611,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor9Foe => game.expedition.floor9.foe.strike == StrikePhase::Armed,
         Screen::Floor10Foe => game.expedition.floor10.foe.strike == StrikePhase::Armed,
         Screen::Floor11Foe => game.expedition.floor11.foe.strike == StrikePhase::Armed,
+        Screen::Floor12Foe => game.expedition.floor12.foe.strike == StrikePhase::Armed,
         Screen::Floor8Foe => game.expedition.floor8.foe.strike == StrikePhase::Armed,
         Screen::Floor7Foe => game.expedition.floor7.foe.strike == StrikePhase::Armed,
         _ => false,
@@ -14037,6 +14300,18 @@ pub fn floor11_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
     out
 }
 
+/// Pointer controls for Floor 12's FOE, with authored labels.
+/// Step 1 lands the return row; the exhibits and filings land
+/// with Step 4.
+pub fn floor12_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
+    let _ = game;
+    vec![(
+        El::F12Return,
+        geom::floor12_return(),
+        "Return to the Cell".to_string(),
+    )]
+}
+
 #[cfg(test)]
 mod floor9_step2_gui_tests {
     use super::*;
@@ -15198,6 +15473,85 @@ mod floor11_scaffold_gui_tests {
     }
 }
 
+#[cfg(test)]
+mod floor12_scaffold_gui_tests {
+    use super::*;
+    // adversarial: the Cell's door rect overlaps no other
+    // element on Floor 5's hub, hit-tests to itself, and a
+    // barred click refuses without moving or mutating.
+    #[test]
+    fn barred_door_pointer_refuses_and_geometry_is_clear() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor5Hub;
+        let door = geom::door_floor12();
+        let rects = layout(&g);
+        for (el, r) in &rects {
+            if *el == El::DoorFloor12 {
+                continue;
+            }
+            assert!(
+                !(door.x < r.x + r.w
+                    && r.x < door.x + door.w
+                    && door.y < r.y + r.h
+                    && r.y < door.y + door.h),
+                "overlap {el:?}"
+            );
+        }
+        assert_eq!(hit_test(&g, door.cx(), door.cy()), Some(El::DoorFloor12));
+        g.pointer_down(door.cx(), door.cy());
+        g.pointer_up(door.cx(), door.cy());
+        assert_eq!(g.screen, Screen::Floor5Hub);
+        assert!(
+            g.status.contains("barred"),
+            "the refusal speaks its condition: {}",
+            g.status
+        );
+        assert_eq!(g.expedition.floor12, crate::state::Floor12Progress::new());
+    }
+    // validation: with both reachability legs earned, the door
+    // enters the Cell's hub, which lists five chamber doors —
+    // and at Step 1 every chamber door reports its trial
+    // pending.
+    #[test]
+    fn reachable_door_enters_hub_and_lists_five_cells() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor5Hub;
+        g.expedition.floor4.foe.state = FoeState::Fallen;
+        g.expedition.floor5.foe.state = FoeState::Fallen;
+        g.expedition.floor6.foe.state = FoeState::Fallen;
+        g.expedition.floor7.foe.state = FoeState::Fallen;
+        for c in g.expedition.floor5.chambers.iter_mut() {
+            c.state = ChamberState::Repaired;
+        }
+        assert!(g.expedition.floor12_reachable());
+        let r = geom::door_floor12();
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        assert_eq!(
+            layout(&g)
+                .iter()
+                .filter(|(el, _)| matches!(el, El::Floor12Door(_)))
+                .count(),
+            5
+        );
+        assert!(!g.expedition.floor12_complete());
+        let door0 = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::Floor12Door(0))
+            .unwrap()
+            .1;
+        g.pointer_down(door0.cx(), door0.cy());
+        g.pointer_up(door0.cx(), door0.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        assert!(
+            g.status.contains("awaits its commissioned trial"),
+            "frontier refusal: {}",
+            g.status
+        );
+    }
+}
+
 /// Floor 11's shared draw/hit-test surface; the shell draws these exact rectangles.
 pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
     if chamber >= 5 {
@@ -15375,6 +15729,27 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
         ));
     }
     out
+}
+
+/// How many of the Cell's chambers have landed their trials;
+/// the frontier grows per step (Step 1: none — every chamber
+/// door reports its trial pending).
+fn floor12_frontier() -> usize {
+    0
+}
+
+/// Floor 12's shared draw/hit-test surface; the shell draws
+/// these exact rectangles.
+pub fn floor12_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
+    if chamber >= 5 {
+        return Vec::new();
+    }
+    let _ = game;
+    vec![(
+        El::F12Watch,
+        Rect::new(30.0, 150.0, 374.0, 34.0),
+        "Watch the demonstration".into(),
+    )]
 }
 
 #[cfg(test)]

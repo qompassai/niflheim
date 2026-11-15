@@ -1573,6 +1573,8 @@ struct SaveFile {
     floor10: Floor10Progress,
     #[serde(default)]
     floor11: Floor11Progress,
+    #[serde(default)]
+    floor12: Floor12Progress,
 }
 
 /// The whole expedition: the campaign's one source of truth.
@@ -1611,6 +1613,7 @@ pub struct Expedition {
     pub floor9: Floor9Progress,
     pub floor10: Floor10Progress,
     pub floor11: Floor11Progress,
+    pub floor12: Floor12Progress,
 }
 
 impl Default for Expedition {
@@ -1658,6 +1661,7 @@ impl Expedition {
             floor9: Floor9Progress::new(),
             floor10: Floor10Progress::new(),
             floor11: Floor11Progress::new(),
+            floor12: Floor12Progress::new(),
         }
     }
 
@@ -5724,6 +5728,7 @@ impl Expedition {
             floor9: self.floor9.clone(),
             floor10: self.floor10.clone(),
             floor11: self.floor11.clone(),
+            floor12: self.floor12.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5797,6 +5802,7 @@ impl Expedition {
             floor9: file.floor9,
             floor10: file.floor10,
             floor11: file.floor11,
+            floor12: file.floor12,
         };
         expedition.validate_invariants()?;
         Ok(expedition)
@@ -5964,6 +5970,45 @@ impl Expedition {
         {
             return Err(corrupt(
                 "the Floor 11 Second Tongue proof, gate, or strike is forged",
+            ));
+        }
+        // Floor 12 — recompute its proofs, ordering, domains, and facets.
+        if self.floor12.chambers.len() != 5 {
+            return Err(corrupt("the save does not hold five Floor 12 chambers"));
+        }
+        for (index, p) in self.floor12.chambers.iter().enumerate() {
+            if p.hints_used > 4
+                || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
+                || (p.state != ChamberState::Unworked
+                    && (!self.floor12_diagnosed(index)
+                        || (index > 0
+                            && self.floor12.chambers[index - 1].state != ChamberState::Repaired)))
+            {
+                return Err(corrupt(
+                    "the Floor 12 work, ordered proof, or facet is forged",
+                ));
+            }
+        }
+        let f12 = &self.floor12.foe;
+        if self.floor12.foe_hints_used > 4
+            || (f12.exhibits[1] && !f12.exhibits[0])
+            || (f12.exhibits[2] && !f12.exhibits[1])
+            || (f12.exhibits.iter().any(|v| *v) && self.floor12_chambers_repaired() != 5)
+            || (f12.gate_passed && !self.floor12_foe_gate())
+            || (f12.strike == StrikePhase::Armed && f12.state != FoeState::Exposed)
+            || (f12.fallen_date.is_some() != (f12.state == FoeState::Fallen))
+            || (f12.state != FoeState::Standing && !self.floor12_foe_proof())
+            || (f12.state == FoeState::Fallen
+                && (f12.strike != StrikePhase::Idle
+                    || !f12.gate_passed
+                    || !self
+                        .codex
+                        .iter()
+                        .any(|s| s == crate::content::CELLSTONE_TEXT)
+                    || !self.pack.iter().any(|s| s == "The Anchorite's Cell")))
+        {
+            return Err(corrupt(
+                "the Floor 12 Cell proof, gate, or strike is forged",
             ));
         }
         if self.floor10.chambers.len() != 5 {
@@ -6405,7 +6450,7 @@ mod tests {
     fn load_refuses_future_versions() {
         let expedition = Expedition::new();
         let text = expedition.save_json().expect("save");
-        let future = text.replace("\"version\":11", "\"version\":99");
+        let future = text.replace("\"version\":12", "\"version\":99");
         assert_eq!(
             Expedition::load_json(&future),
             Err(SaveError::FutureVersion { found: 99 })
@@ -6475,7 +6520,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v1 loads");
         assert_eq!(loaded.floor2, Floor2Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 2 opens only when the Hoard has fallen.
@@ -6508,7 +6553,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v2 loads");
         assert_eq!(loaded.floor3, Floor3Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: a version-3 save (no floor4 field at all)
@@ -6523,7 +6568,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v3 loads");
         assert_eq!(loaded.floor4, Floor4Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: a version-4 save (no floor5 field at all)
@@ -6538,7 +6583,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v4 loads");
         assert_eq!(loaded.floor5, Floor5Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 5 opens only when Floor 4 stands
@@ -6952,7 +6997,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).unwrap();
         assert_eq!(loaded.floor8, Floor8Progress::new());
         assert_eq!(loaded.floor6, e.floor6);
-        assert!(loaded.save_json().unwrap().contains("\"version\":11"));
+        assert!(loaded.save_json().unwrap().contains("\"version\":12"));
     }
 
     fn hour_test_walk_gate(e: &mut Expedition) {
@@ -7236,7 +7281,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v6 loads");
         assert_eq!(loaded.floor7, Floor7Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 7 opens when the Veilworks stands
@@ -7335,7 +7380,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v5 loads");
         assert_eq!(loaded.floor6, Floor6Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 6 opens when the Veilworks stands
@@ -8712,7 +8757,7 @@ mod floor9_scaffolding_tests {
         assert_eq!(loaded.floor7, expedition.floor7);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 11);
+        assert_eq!(resaved["version"], 12);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -9274,7 +9319,7 @@ mod floor10_scaffolding_tests {
         assert_eq!(loaded.floor9, expedition.floor9);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 11);
+        assert_eq!(resaved["version"], 12);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -9518,6 +9563,95 @@ impl Default for Floor11Progress {
     }
 }
 
+/// Floor 12's work record: what the Cell's trials are made of.
+/// Step 1 lands the watched flag; each chamber's fields land
+/// with its step, always serde-defaulted.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CellWork {
+    #[serde(default)]
+    pub watched: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12ChamberProgress {
+    #[serde(default = "floor12_unworked")]
+    pub state: ChamberState,
+    #[serde(default)]
+    pub work: CellWork,
+    #[serde(default)]
+    pub hints_used: u8,
+    #[serde(default)]
+    pub facet: bool,
+}
+fn floor12_unworked() -> ChamberState {
+    ChamberState::Unworked
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    #[serde(default = "floor12_standing")]
+    pub state: FoeState,
+    #[serde(default)]
+    pub gate_passed: bool,
+    #[serde(default = "floor12_idle")]
+    pub strike: StrikePhase,
+    #[serde(default)]
+    pub fallen_date: Option<String>,
+}
+fn floor12_standing() -> FoeState {
+    FoeState::Standing
+}
+fn floor12_idle() -> StrikePhase {
+    StrikePhase::Idle
+}
+impl Default for Floor12FoeProgress {
+    fn default() -> Self {
+        Self {
+            exhibits: [false; 3],
+            state: FoeState::Standing,
+            gate_passed: false,
+            strike: StrikePhase::Idle,
+            fallen_date: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12Progress {
+    #[serde(default = "floor12_chambers")]
+    pub chambers: Vec<Floor12ChamberProgress>,
+    #[serde(default)]
+    pub foe: Floor12FoeProgress,
+    #[serde(default)]
+    pub foe_hints_used: u8,
+}
+fn floor12_chambers() -> Vec<Floor12ChamberProgress> {
+    (0..5)
+        .map(|_| Floor12ChamberProgress {
+            state: ChamberState::Unworked,
+            work: CellWork::default(),
+            hints_used: 0,
+            facet: false,
+        })
+        .collect()
+}
+impl Floor12Progress {
+    pub fn new() -> Self {
+        Self {
+            chambers: floor12_chambers(),
+            foe: Floor12FoeProgress::default(),
+            foe_hints_used: 0,
+        }
+    }
+}
+impl Default for Floor12Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Expedition {
     pub fn floor11_reachable(&self) -> bool {
         self.stairs_23() && self.floor2.foe.state == FoeState::Fallen
@@ -9531,6 +9665,26 @@ impl Expedition {
     }
     pub fn floor11_complete(&self) -> bool {
         self.floor11_chambers_repaired() == 5 && self.floor11.foe.state == FoeState::Fallen
+    }
+}
+
+impl Expedition {
+    /// Whether the Cell stands open: Stratum III entry
+    /// (stairs_23) AND the Veilworks complete (SPEC §4
+    /// Floor 12 — the contract's form governs over the
+    /// brief's simpler floor5-only predicate).
+    pub fn floor12_reachable(&self) -> bool {
+        self.stairs_23() && self.floor5_complete()
+    }
+    pub fn floor12_chambers_repaired(&self) -> usize {
+        self.floor12
+            .chambers
+            .iter()
+            .filter(|c| c.state == ChamberState::Repaired)
+            .count()
+    }
+    pub fn floor12_complete(&self) -> bool {
+        self.floor12_chambers_repaired() == 5 && self.floor12.foe.state == FoeState::Fallen
     }
 }
 
@@ -9646,6 +9800,113 @@ impl Expedition {
     }
 }
 
+impl Expedition {
+    /// Whether the Cell's whole proof stands: five repairs, all
+    /// diagnosed, three exhibits in sequence, and the gate
+    /// walked. Step 1: the gate judge lands with Step 4, so no
+    /// proof can stand yet.
+    pub fn floor12_foe_proof(&self) -> bool {
+        let f = &self.floor12.foe;
+        self.floor12_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor12_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && self.floor12_foe_gate()
+    }
+
+    /// Whether the boot trial log stands walked line by line.
+    /// The log judge lands with Step 4; until then the gate
+    /// cannot pass.
+    pub fn floor12_foe_gate(&self) -> bool {
+        false
+    }
+
+    /// Exhibit one of the Cell's three diagnosis exhibits, in
+    /// sequence.
+    pub fn floor12_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor12.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor12_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor12.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit {}.",
+                crate::content::F12_FOE_EXHIBITS[index - 1]
+            )));
+        }
+        self.floor12.foe.exhibits[index] = true;
+        Ok(crate::content::F12_FOE_EXHIBIT_TEXTS[index].into())
+    }
+
+    /// File the FOE proof: the Cell Without Windows stands
+    /// exposed.
+    pub fn floor12_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor12_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits and walk the boot trial log \
+                 after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor12.foe.state == FoeState::Standing {
+            self.floor12.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "The Cell Without Windows is EXPOSED: each half passed alone; the whole was never built."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and gate stand complete.
+    pub fn floor12_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor12.foe.gate_passed = self.floor12_foe_gate();
+        if self.floor12.foe.state != FoeState::Exposed
+            || !self.floor12_foe_proof()
+            || !self.floor12_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and the boot trial log walked exactly.".into(),
+            ));
+        }
+        self.floor12.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: the Cell Without Windows falls.
+    pub fn floor12_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor12.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor12_foe_arm_strike()?;
+        self.floor12.foe.strike = StrikePhase::Idle;
+        self.floor12.foe.state = FoeState::Fallen;
+        self.floor12.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::CELLSTONE_TEXT)
+        {
+            self.codex.push(crate::content::CELLSTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Anchorite's Cell") {
+            self.pack.push("The Anchorite's Cell".into());
+        }
+        Ok("The Cell Without Windows falls. The Cellstone enters the codex; The Anchorite's Cell enters the pack. What is built whole cannot be delivered in halves.".into())
+    }
+
+    /// How many of the Cell's hint rungs have been read.
+    pub fn floor12_foe_hints_used(&self) -> u8 {
+        self.floor12.foe_hints_used
+    }
+
+    /// Read the next rung of the Cell's ladder (the count is
+    /// the ladder's memory, as on every floor).
+    pub fn floor12_foe_view_hint(&mut self) {
+        self.floor12.foe_hints_used = (self.floor12.foe_hints_used + 1).min(4);
+    }
+}
+
 #[cfg(test)]
 mod floor11_scaffolding_tests {
     use super::*;
@@ -9659,7 +9920,7 @@ mod floor11_scaffolding_tests {
         let loaded = Expedition::load_json(&old.to_string()).unwrap();
         assert_eq!(loaded.floor11, Floor11Progress::new());
         let saved: serde_json::Value = serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(saved["version"], 11);
+        assert_eq!(saved["version"], 12);
         for (key, value) in old.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&saved[key], value, "{key}");
@@ -9711,10 +9972,10 @@ mod floor11_scaffolding_tests {
         }
         let mut v: serde_json::Value =
             serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
-        v["version"] = serde_json::json!(12);
+        v["version"] = serde_json::json!(13);
         assert_eq!(
             Expedition::load_json(&v.to_string()),
-            Err(SaveError::FutureVersion { found: 12 })
+            Err(SaveError::FutureVersion { found: 13 })
         );
     }
 }
@@ -9806,6 +10067,75 @@ impl Expedition {
             p.facet = false;
         }
         self.floor11.foe = Floor11FoeProgress::default();
+    }
+}
+
+impl Expedition {
+    pub fn floor12_diagnosed(&self, index: usize) -> bool {
+        if self.floor12.chambers.get(index).is_none() {
+            return false;
+        }
+        // Step 1: no chamber judge has landed; nothing on the
+        // Cell diagnoses until its chamber's step.
+        false
+    }
+    pub fn floor12_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor12_reachable()
+            || (index > 0 && self.floor12.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "This proof is unavailable: open the floor and repair the prior chamber first."
+                    .into(),
+            ));
+        }
+        if !self.floor12_diagnosed(index) {
+            return Err(Refusal(
+                "This trial awaits its commission: the Cell's proof cannot be filed yet.".into(),
+            ));
+        }
+        let p = &mut self.floor12.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Anchorite: the current work proves its claim.".into())
+    }
+    pub fn floor12_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor12_reachable()
+            || !self.floor12_diagnosed(index)
+            || (index > 0 && self.floor12.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor12.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repair cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A Cellstone facet is earned."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
+    }
+    pub fn floor12_reset_chamber(&mut self, index: usize) {
+        if index >= 5 {
+            return;
+        }
+        for p in self.floor12.chambers.iter_mut().skip(index) {
+            p.work = CellWork::default();
+            p.state = ChamberState::Unworked;
+            p.facet = false;
+        }
+        self.floor12.foe = Floor12FoeProgress::default();
     }
 }
 
@@ -10267,5 +10597,92 @@ mod floor11_foe_state_tests {
         let mut e = prepared();
         e.floor11.foe.state = FoeState::Fallen;
         assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_scaffolding_tests {
+    use super::*;
+    // validation: a v11 save loads with the Cell fresh and every
+    // older record preserved byte-for-byte.
+    #[test]
+    fn version_eleven_loads_fresh_cell_preserving_earned_records() {
+        let e =
+            Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap();
+        let mut old: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        old["version"] = serde_json::json!(11);
+        old.as_object_mut().unwrap().remove("floor12");
+        let loaded = Expedition::load_json(&old.to_string()).unwrap();
+        assert_eq!(loaded.floor12, Floor12Progress::new());
+        let saved: serde_json::Value = serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
+        assert_eq!(saved["version"], 12);
+        for (key, value) in old.as_object().unwrap() {
+            if key != "version" {
+                assert_eq!(&saved[key], value, "{key}");
+            }
+        }
+    }
+    // validation: omitted Cell fields default and roundtrip.
+    #[test]
+    fn omitted_cell_fields_default_and_roundtrip() {
+        let mut saved: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        for partial in [
+            serde_json::json!({}),
+            serde_json::json!({"chambers":[{},{},{},{},{}],"foe":{}}),
+        ] {
+            saved["floor12"] = partial;
+            let e = Expedition::load_json(&saved.to_string()).unwrap();
+            assert_eq!(e.floor12, Floor12Progress::new());
+            assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        }
+    }
+    // validation: reachability needs BOTH legs — Stratum III
+    // entry and the Veilworks complete.
+    #[test]
+    fn reachability_requires_each_independent_leg() {
+        let mut e = Expedition::new();
+        e.floor4.foe.state = FoeState::Fallen;
+        e.floor5.foe.state = FoeState::Fallen;
+        e.floor6.foe.state = FoeState::Fallen;
+        e.floor7.foe.state = FoeState::Fallen;
+        for c in e.floor5.chambers.iter_mut() {
+            c.state = ChamberState::Repaired;
+        }
+        assert!(e.stairs_23());
+        assert!(e.floor5_complete());
+        assert!(e.floor12_reachable());
+        e.floor5.chambers[4].state = ChamberState::Unworked;
+        assert!(!e.floor12_reachable(), "Veilworks incomplete bars the Cell");
+        e.floor5.chambers[4].state = ChamberState::Repaired;
+        e.floor7.foe.state = FoeState::Standing;
+        e.floor6.foe.state = FoeState::Standing;
+        assert!(!e.stairs_23());
+        assert!(!e.floor12_reachable(), "Stratum III shut bars the Cell");
+    }
+    // adversarial: forged scaffolding refuses; a v13 writer is
+    // refused by version, not by shape.
+    #[test]
+    fn forged_scaffolding_and_future_writer_refuse() {
+        for kind in 0..5 {
+            let mut e = Expedition::new();
+            match kind {
+                0 => {
+                    e.floor12.chambers.pop();
+                }
+                1 => e.floor12.chambers[0].state = ChamberState::Diagnosed,
+                2 => e.floor12.chambers[0].facet = true,
+                3 => e.floor12.foe.state = FoeState::Fallen,
+                _ => e.floor12.chambers[0].hints_used = 5,
+            }
+            assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+        }
+        let mut v: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        v["version"] = serde_json::json!(13);
+        assert_eq!(
+            Expedition::load_json(&v.to_string()),
+            Err(SaveError::FutureVersion { found: 13 })
+        );
     }
 }
