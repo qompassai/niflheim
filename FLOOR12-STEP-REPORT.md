@@ -139,3 +139,56 @@ chamber, order/refusal/reset adversarial).
 | Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
 
 Step 2 commit: recorded in the Step 3 section.
+
+## Step 3 — Chambers 3–4 (The Volatile Door, The Storm Bell)
+
+Step 2 commit: 8e576bf.
+
+Implementation: `CellWork` gains `ops: [bool; 4]`,
+`twin_failed: bool`, `class_named: bool` (C3) and
+`storm: [bool; 6]`, `judged: bool` (C4), all
+serde-defaulted. **C3 — The Volatile Door:** `DOOR_OPS`
+authors the four register touches (write 3, read, write
+9, read); `door_final_count()` reconciles the real count
+from the table's last write (9). `F12Op` presses walk in
+order with the missing prior named; `F12Twin` exhibits
+`TWIN_EXHIBIT_TEXT` — the caching twin reads its cached 3
+after the second write and fails; `F12NameClass` offers
+the three classes attested across SPEC §4 (#4 The Twin
+Bells, #10 The Ice Ledger, #12 The Gentle Total) and only
+#10 files `class_named` (the secondary §4 names for this
+door). Judge `cell_door_exact` + `cell_door_comparison`,
+both derived from the same tables. **C4 — The Storm
+Bell:** `STORM_BEATS` are §4's six beats; `F12Beat`
+presses walk in order. `storm_sim()` runs the storm as a
+real two-phase write (ledger 40 → shadow 41, two
+interrupts, the handler — the queue's only producer —
+enqueues both bells, commit lands 41); the judge
+`cell_storm_exact` requires the walk, the `F12Judge`
+judgement, and the sim's three truths (ledger complete,
+bells lost 0, producers total 1), and
+`cell_storm_comparison` renders the sim's per-beat record
+rather than a typed table. Frontier 2 → 4; the Step 1
+scaffold test's pending-door assertion moves to door 4.
+Tests: +20 (puzzles 12, state 4, GUI 4), half adversarial
+throughout. Two build findings cured in place: the Step 3
+GUI module first used shorthand element names (the tree's
+real API is the free `hit_test(g, …)`, `El::F12Watch`,
+`El::OverlayClose`), and a fixed-array partial in the
+defaults test was corrected to a full-length array with
+the remaining fields absent (serde rejects short arrays
+for `[bool; 4]` — the test's point is the absent fields'
+defaults).
+
+| Gate | Step 3 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 503 unit + 2 F9 + 2 F11 playthrough + 1 doctest = 508 total, 0 failed (+20) |
+| Theodolite | PASS: planted control count=3 E0308; state/content/puzzles/game each count=0; SHA-verified restore (step3-theodolite.json) |
+| Determinism | PASS: twin probes through C1–C4 pointer-earned state path; saves 28,140 B byte-identical, sha256 81f3b8cd739a799e5e950b18ac3c1133a7e616000121b38eaaf78171daacbd76 |
+| Android debug | PASS: exit 0; libniflheim.so 1,356,944,720 B |
+| Linux / Xvfb | PASS: exit 124 expected; cold_start_ms=1290; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
+
+Step 3 commit: recorded in the Step 4 section.

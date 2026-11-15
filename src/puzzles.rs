@@ -5953,3 +5953,313 @@ mod floor12_panic_door_tests {
         assert!(!cell_boot_exact(&[true, true, true], false));
     }
 }
+
+/// Floor 12 C3 — the door's real count, reconciled from the
+/// authored touches: the last write in DOOR_OPS. Computed
+/// from the table, never typed twice.
+pub fn door_final_count() -> u8 {
+    crate::content::DOOR_OPS
+        .iter()
+        .filter_map(|(_, write)| *write)
+        .next_back()
+        .unwrap_or(0)
+}
+
+/// Floor 12 C3 — the Volatile Door judge: the four touches
+/// walked (their order is enforced by the presses), the
+/// caching twin's failure exhibited, and the frozen class
+/// named.
+pub fn cell_door_exact(ops: &[bool; 4], twin_failed: bool, class_named: bool) -> bool {
+    ops.iter().all(|v| *v) && twin_failed && class_named
+}
+
+/// A legible comparison, generated from the same tables
+/// the judge reads.
+pub fn cell_door_comparison(ops: &[bool; 4], twin_failed: bool, class_named: bool) -> String {
+    let mut lines: Vec<String> = crate::content::DOOR_OPS
+        .iter()
+        .enumerate()
+        .map(|(i, (label, _))| {
+            format!(
+                "Touch {} — {}: filed {}; the door rules walked: {}",
+                i + 1,
+                label,
+                if ops[i] { "walked" } else { "not walked" },
+                if ops[i] { "exact" } else { "mismatch" }
+            )
+        })
+        .collect();
+    lines.push(format!(
+        "The real count reconciles at {}: {}",
+        door_final_count(),
+        if ops.iter().all(|v| *v) {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.push(format!(
+        "The caching twin: filed {}; the door rules failed at its stale count: {}",
+        if twin_failed {
+            "failure exhibited"
+        } else {
+            "not exhibited"
+        },
+        if twin_failed { "exact" } else { "mismatch" }
+    ));
+    lines.push(format!(
+        "The frozen class: filed {}; the card rules {}: {}",
+        if class_named { "named" } else { "not named" },
+        crate::content::DOOR_CLASSES[usize::from(crate::content::DOOR_CLASS_INDEX)],
+        if class_named { "exact" } else { "mismatch" }
+    ));
+    lines.join("\n")
+}
+
+/// Floor 12 C4 — the storm, simulated: a two-phase ledger
+/// write (40 → 41) interrupted twice. Only the handler can
+/// enqueue; the main line has no enqueue path. Every
+/// number the chamber asserts comes from this walk.
+pub struct StormSim {
+    /// The ledger's value after each beat.
+    pub ledger_after: [u8; 6],
+    /// Bells standing in the queue after each beat.
+    pub queued_after: [u8; 6],
+    /// Distinct producers who have enqueued, after each
+    /// beat. The handler is the only producer that exists.
+    pub producers_after: [u8; 6],
+    /// The ledger's final value.
+    pub ledger_final: u8,
+    /// Bells lost across the whole storm.
+    pub bells_lost: u8,
+    /// Distinct producers across the whole storm.
+    pub producers_total: u8,
+}
+
+/// Run the storm exactly as the beats are chalked.
+pub fn storm_sim() -> StormSim {
+    let mut ledger: u8 = 40;
+    let mut shadow: Option<u8> = None;
+    let mut queued: u8 = 0;
+    let mut bells_rung: u8 = 0;
+    let mut handler_enqueues: u8 = 0;
+    let mut ledger_after = [0u8; 6];
+    let mut queued_after = [0u8; 6];
+    let mut producers_after = [0u8; 6];
+    for beat in 0..6 {
+        match beat {
+            // Write begins: prepare the new count in shadow.
+            0 => shadow = Some(41),
+            // Interrupts: a bell rings; the write suspends.
+            1 | 4 => bells_rung += 1,
+            // Handler queues: the only producer enqueues.
+            2 => {
+                queued += 1;
+                handler_enqueues += 1;
+            }
+            // Resume: the shadow is taken up again, intact.
+            3 => {}
+            // Write completes: the shadow commits, and the
+            // second bell — rung at beat 5 (index 4) — is
+            // queued by the handler as the commit lands.
+            _ => {
+                if let Some(value) = shadow.take() {
+                    ledger = value;
+                }
+                queued += 1;
+                handler_enqueues += 1;
+            }
+        }
+        ledger_after[beat] = ledger;
+        queued_after[beat] = queued;
+        producers_after[beat] = u8::from(handler_enqueues > 0);
+    }
+    StormSim {
+        ledger_after,
+        queued_after,
+        producers_after,
+        ledger_final: ledger,
+        bells_lost: bells_rung - queued,
+        producers_total: u8::from(handler_enqueues > 0),
+    }
+}
+
+/// Floor 12 C4 — the Storm Bell judge: the six beats
+/// walked, the storm judged, and the simulation's truths
+/// holding — ledger complete, nothing lost, one producer.
+pub fn cell_storm_exact(storm: &[bool; 6], judged: bool) -> bool {
+    if !judged || !storm.iter().all(|v| *v) {
+        return false;
+    }
+    let sim = storm_sim();
+    sim.ledger_final == 41 && sim.bells_lost == 0 && sim.producers_total == 1
+}
+
+/// A legible comparison: one line per beat from the
+/// simulation's own record, then the three verdicts.
+pub fn cell_storm_comparison(storm: &[bool; 6]) -> String {
+    let sim = storm_sim();
+    let mut lines: Vec<String> = (0..6)
+        .map(|i| {
+            format!(
+                "Beat {} — {}: filed {}; ledger {}, queued {}, producers so far {}: {}",
+                i + 1,
+                crate::content::STORM_BEATS[i],
+                if storm[i] { "walked" } else { "not walked" },
+                sim.ledger_after[i],
+                sim.queued_after[i],
+                sim.producers_after[i],
+                if storm[i] { "exact" } else { "mismatch" }
+            )
+        })
+        .collect();
+    lines.push(format!(
+        "Ledger complete at {}: {}",
+        sim.ledger_final,
+        if sim.ledger_final == 41 {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.push(format!(
+        "Nothing lost — bells unqueued {}: {}",
+        sim.bells_lost,
+        if sim.bells_lost == 0 {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.push(format!(
+        "Producers across the whole storm: {} (the handler alone): {}",
+        sim.producers_total,
+        if sim.producers_total == 1 {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod floor12_door_tests {
+    use super::*;
+    use crate::content;
+
+    // validation: the walked door — ops, twin, class — is
+    // exact.
+    #[test]
+    fn walked_door_is_exact() {
+        assert!(cell_door_exact(&[true; 4], true, true));
+    }
+
+    // validation: the reconciled count is the script's last
+    // write, computed from the table.
+    #[test]
+    fn final_count_is_the_last_authored_write() {
+        let last_write = content::DOOR_OPS
+            .iter()
+            .filter_map(|(_, w)| *w)
+            .next_back()
+            .unwrap();
+        assert_eq!(door_final_count(), last_write);
+        assert_eq!(door_final_count(), 9);
+    }
+
+    // validation: the comparison renders the reconciled
+    // count and marks a complete filing exact throughout.
+    #[test]
+    fn comparison_marks_complete_filing_exact() {
+        let comparison = cell_door_comparison(&[true; 4], true, true);
+        assert!(comparison.contains("reconciles at 9"));
+        assert!(!comparison.contains("mismatch"));
+    }
+
+    // adversarial: any unwalked touch fails the door.
+    #[test]
+    fn unwalked_touch_fails() {
+        for i in 0..4 {
+            let mut ops = [true; 4];
+            ops[i] = false;
+            assert!(!cell_door_exact(&ops, true, true));
+        }
+    }
+
+    // adversarial: without the twin's exhibited failure the
+    // honest run proves nothing about caching.
+    #[test]
+    fn unexhibited_twin_fails() {
+        assert!(!cell_door_exact(&[true; 4], false, true));
+    }
+
+    // adversarial: without the class named, the secondary
+    // proof is missing and the door fails.
+    #[test]
+    fn unnamed_class_fails() {
+        assert!(!cell_door_exact(&[true; 4], true, false));
+        let comparison = cell_door_comparison(&[false; 4], false, false);
+        assert_eq!(comparison.matches("mismatch").count(), 7);
+    }
+}
+
+#[cfg(test)]
+mod floor12_storm_tests {
+    use super::*;
+
+    // validation: the walked and judged storm is exact.
+    #[test]
+    fn walked_and_judged_storm_is_exact() {
+        assert!(cell_storm_exact(&[true; 6], true));
+    }
+
+    // validation: the simulation completes the ledger at
+    // the new count with both bells queued.
+    #[test]
+    fn simulation_completes_ledger_and_queue() {
+        let sim = storm_sim();
+        assert_eq!(sim.ledger_final, 41);
+        assert_eq!(sim.queued_after[5], 2);
+        assert_eq!(sim.ledger_after[0], 40);
+        assert_eq!(sim.ledger_after[5], 41);
+    }
+
+    // validation: the simulation loses nothing and knows
+    // exactly one producer.
+    #[test]
+    fn simulation_loses_nothing_with_one_producer() {
+        let sim = storm_sim();
+        assert_eq!(sim.bells_lost, 0);
+        assert_eq!(sim.producers_total, 1);
+        assert!(sim.producers_after.iter().all(|&p| p <= 1));
+    }
+
+    // adversarial: an unjudged storm fails even fully
+    // walked — the ledger must be judged, not merely
+    // survived.
+    #[test]
+    fn unjudged_storm_fails() {
+        assert!(!cell_storm_exact(&[true; 6], false));
+    }
+
+    // adversarial: any unwalked beat fails the storm.
+    #[test]
+    fn unwalked_beat_fails() {
+        for i in 0..6 {
+            let mut storm = [true; 6];
+            storm[i] = false;
+            assert!(!cell_storm_exact(&storm, true));
+        }
+    }
+
+    // adversarial: the comparison names every unwalked
+    // beat a mismatch and never panics on empty filings.
+    #[test]
+    fn comparison_marks_empty_filing_mismatch() {
+        let comparison = cell_storm_comparison(&[false; 6]);
+        assert_eq!(comparison.lines().count(), 9);
+        assert_eq!(comparison.matches("mismatch").count(), 6);
+        assert!(comparison.contains("Producers across the whole storm: 1"));
+    }
+}

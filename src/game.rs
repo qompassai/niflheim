@@ -380,6 +380,10 @@ pub enum El {
     F12Port,
     F12Boot(u8),
     F12Panic,
+    F12Op(u8),
+    F12Twin,
+    F12NameClass(u8),
+    F12Beat(u8),
     F11ReadPage(u8),
     F11Prediction(u8),
     F11Verdict(u8),
@@ -3497,6 +3501,30 @@ impl Game {
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
                 }
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    let w = &self.expedition.floor12.chambers[2].work;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_door_comparison(&w.ops, w.twin_failed, w.class_named),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+                if self.screen == Screen::Floor12Chamber(3)
+                    && self.expedition.floor12.chambers[3].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[3].work.judged = true;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_storm_comparison(
+                            &self.expedition.floor12.chambers[3].work.storm,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
             }
             El::F12Boot(step) => {
                 if self.screen == Screen::Floor12Chamber(1)
@@ -3542,6 +3570,82 @@ impl Game {
                             StatusKind::Refusal,
                             "The cell must boot before it can panic on cue: walk entry, greeting, and halt first.",
                         );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Op(touch) => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    let i = usize::from(touch);
+                    let w = &mut self.expedition.floor12.chambers[2].work;
+                    if i < 4 && w.ops[i] {
+                        self.say(StatusKind::Info, content::DOOR_OP_TEXTS[i]);
+                    } else if i > 0 && i < 4 && !w.ops[i - 1] {
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "The touches walk in order: each register touch is made deliberately, in sequence — {} first.",
+                                content::DOOR_OPS[i - 1].0
+                            ),
+                        );
+                    } else if i < 4 {
+                        w.ops[i] = true;
+                        self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::DOOR_OP_TEXTS[i]);
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Twin => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[2].work.twin_failed = true;
+                    self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.say(StatusKind::Info, content::TWIN_EXHIBIT_TEXT);
+                    self.changed();
+                }
+            }
+            El::F12NameClass(class) => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    if class == content::DOOR_CLASS_INDEX {
+                        self.expedition.floor12.chambers[2].work.class_named = true;
+                        self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, "Named: #10 The Ice Ledger — during the critical section the whole register block is frozen as a whole, and every touch goes volatile. The card is complete.");
+                    } else {
+                        self.say(StatusKind::Info, "The door's card does not name that class: the register block is frozen as a whole under another name.");
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Beat(beat) => {
+                if self.screen == Screen::Floor12Chamber(3)
+                    && self.expedition.floor12.chambers[3].state != ChamberState::Repaired
+                {
+                    let i = usize::from(beat);
+                    let w = &mut self.expedition.floor12.chambers[3].work;
+                    if i < 6 && w.storm[i] {
+                        self.say(StatusKind::Info, content::STORM_BEAT_TEXTS[i]);
+                    } else if i > 0 && i < 6 && !w.storm[i - 1] {
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "The beats walk in order: the storm is weathered beat by beat — {} first.",
+                                content::STORM_BEATS[i - 1]
+                            ),
+                        );
+                    } else if i < 6 {
+                        w.storm[i] = true;
+                        self.expedition.floor12.chambers[3].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::STORM_BEAT_TEXTS[i]);
                     }
                     self.changed();
                 }
@@ -8872,6 +8976,54 @@ impl Game {
                                 "not induced"
                             }
                         ));
+                    } else if index == 2 {
+                        body.push_str("The touches, in order:\n");
+                        for (i, (label, write)) in content::DOOR_OPS.iter().enumerate() {
+                            body.push_str(&format!(
+                                "{}. {} — {}\n",
+                                i + 1,
+                                label,
+                                match write {
+                                    Some(v) => format!("write {v}"),
+                                    None => "read".to_string(),
+                                }
+                            ));
+                        }
+                        body.push_str(&format!(
+                            "\nThe door's card offers three classes: {}. One freezes the register block as a whole.\n",
+                            content::DOOR_CLASSES.join(", ")
+                        ));
+                        let w = &self.expedition.floor12.chambers[2].work;
+                        if w.twin_failed {
+                            body.push_str(&format!("\n{}\n", content::TWIN_EXHIBIT_TEXT));
+                        }
+                        body.push_str(&format!(
+                            "\nFiled: touches {}/4 walked; twin {}; class {}.",
+                            w.ops.iter().filter(|v| **v).count(),
+                            if w.twin_failed {
+                                "failure exhibited"
+                            } else {
+                                "not exhibited"
+                            },
+                            if w.class_named { "named" } else { "not named" },
+                        ));
+                    } else if index == 3 {
+                        body.push_str("The beats, in order:\n");
+                        for (i, beat) in content::STORM_BEATS.iter().enumerate() {
+                            body.push_str(&format!("{}. {}\n", i + 1, beat));
+                        }
+                        let w = &self.expedition.floor12.chambers[3].work;
+                        if w.judged {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::cell_storm_comparison(&w.storm)
+                            ));
+                        } else {
+                            body.push_str(&format!(
+                                "\nFiled: beats {}/6 walked; the storm is unjudged.",
+                                w.storm.iter().filter(|v| **v).count()
+                            ));
+                        }
                     }
                     body
                 }
@@ -15671,13 +15823,13 @@ mod floor12_scaffold_gui_tests {
         g.pointer_down(back.cx(), back.cy());
         g.pointer_up(back.cx(), back.cy());
         assert_eq!(g.screen, Screen::Floor12Hub);
-        let door2 = layout(&g)
+        let door4 = layout(&g)
             .into_iter()
-            .find(|(el, _)| *el == El::Floor12Door(2))
+            .find(|(el, _)| *el == El::Floor12Door(4))
             .unwrap()
             .1;
-        g.pointer_down(door2.cx(), door2.cy());
-        g.pointer_up(door2.cx(), door2.cy());
+        g.pointer_down(door4.cx(), door4.cy());
+        g.pointer_up(door4.cx(), door4.cy());
         assert_eq!(g.screen, Screen::Floor12Hub);
         assert!(
             g.status.contains("awaits its commissioned trial"),
@@ -16006,7 +16158,7 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
 /// the frontier grows per step (Step 1: none — every chamber
 /// door reports its trial pending).
 fn floor12_frontier() -> usize {
-    2
+    4
 }
 
 /// Floor 12's shared draw/hit-test surface; the shell draws
@@ -16075,6 +16227,61 @@ pub fn floor12_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
                     "not induced"
                 }
             ),
+        ));
+    } else if chamber == 2 {
+        out.push((
+            El::F12Twin,
+            Rect::new(30.0, 202.0, 374.0, 34.0),
+            format!(
+                "Exhibit the caching twin: {}",
+                if w.twin_failed {
+                    "FAILED"
+                } else {
+                    "not exhibited"
+                }
+            ),
+        ));
+        for (i, (label, _)) in content::DOOR_OPS.iter().enumerate() {
+            out.push((
+                El::F12Op(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!(
+                    "Touch {} — {}: {}",
+                    i + 1,
+                    label,
+                    if w.ops[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        for (i, class) in content::DOOR_CLASSES.iter().enumerate() {
+            out.push((
+                El::F12NameClass(i as u8),
+                Rect::new(808.0, 338.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!("Name the frozen class — {}", class),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 458.0, 440.0, 32.0),
+            "Judge the door".into(),
+        ));
+    } else if chamber == 3 {
+        for (i, beat) in content::STORM_BEATS.iter().enumerate() {
+            out.push((
+                El::F12Beat(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!(
+                    "Beat {} — {}: {}",
+                    i + 1,
+                    beat,
+                    if w.storm[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 410.0, 440.0, 34.0),
+            "Judge the storm".into(),
         ));
     }
     out
@@ -16956,5 +17163,179 @@ mod floor11_foe_gui_tests {
         click(&mut g, El::Chip(Verb::Prove));
         assert_eq!(g.expedition.floor11.foe.state, FoeState::Standing);
         assert!(!g.expedition.floor11_complete());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step3_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("element not laid out: {el:?}"))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn earn_quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        for i in 0..6u8 {
+            if crate::content::CELL_AUDIT_KEY[usize::from(i)] == 1 {
+                click(g, El::F12Audit(i));
+            }
+        }
+        click(g, El::F12Port);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    fn earn_panic(g: &mut Game) {
+        click(g, El::Floor12Door(1));
+        for step in 0..3u8 {
+            click(g, El::F12Boot(step));
+        }
+        click(g, El::F12Panic);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[1].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    fn earn_door(g: &mut Game) {
+        click(g, El::Floor12Door(2));
+        click(g, El::F12Watch);
+        click(g, El::OverlayClose);
+        for touch in 0..4u8 {
+            click(g, El::F12Op(touch));
+        }
+        click(g, El::F12Twin);
+        click(g, El::F12NameClass(crate::content::DOOR_CLASS_INDEX));
+        click(g, El::F12Judge);
+        click(g, El::OverlayClose);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[2].state,
+            ChamberState::Repaired
+        );
+    }
+    // validation: the Volatile Door is earned by pointer
+    // alone and the repair survives a save/load roundtrip.
+    #[test]
+    fn volatile_door_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        let w = &g.expedition.floor12.chambers[2].work;
+        assert_eq!(w.ops, [true; 4]);
+        assert!(w.twin_failed && w.class_named);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: the touches refuse out of order, a wrong
+    // class name files nothing, and an early filing names
+    // the missing proof kinds.
+    #[test]
+    fn volatile_door_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        click(&mut g, El::Floor12Door(2));
+        click(&mut g, El::F12Op(2));
+        assert!(!g.expedition.floor12.chambers[2].work.ops[2]);
+        assert!(g.status.contains("in order"), "order refusal: {}", g.status);
+        click(&mut g, El::F12NameClass(0));
+        assert!(!g.expedition.floor12.chambers[2].work.class_named);
+        assert!(g.status.contains("does not name that class"));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[2].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("CLASS NAMED"),
+            "kind-naming refusal: {}",
+            g.status
+        );
+    }
+    // validation: the Storm Bell is walked beat by beat,
+    // judged, repaired, and roundtrips.
+    #[test]
+    fn storm_bell_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        click(&mut g, El::F12Return);
+        click(&mut g, El::Floor12Door(3));
+        click(&mut g, El::F12Watch);
+        click(&mut g, El::OverlayClose);
+        for beat in 0..6u8 {
+            click(&mut g, El::F12Beat(beat));
+        }
+        click(&mut g, El::F12Judge);
+        click(&mut g, El::OverlayClose);
+        assert!(g.expedition.floor12.chambers[3].work.judged);
+        click(&mut g, El::Chip(Verb::Prove));
+        click(&mut g, El::Seal);
+        click(&mut g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[3].state,
+            ChamberState::Repaired
+        );
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 4);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: beats refuse out of order, and an
+    // unjudged storm's filing is refused.
+    #[test]
+    fn storm_bell_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        click(&mut g, El::F12Return);
+        click(&mut g, El::Floor12Door(3));
+        click(&mut g, El::F12Beat(3));
+        assert!(!g.expedition.floor12.chambers[3].work.storm[3]);
+        assert!(g.status.contains("in order"), "order refusal: {}", g.status);
+        for beat in 0..6u8 {
+            click(&mut g, El::F12Beat(beat));
+        }
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[3].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("ONE PRODUCER"),
+            "kind-naming refusal: {}",
+            g.status
+        );
     }
 }

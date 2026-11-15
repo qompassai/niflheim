@@ -9584,6 +9584,21 @@ pub struct CellWork {
     /// C2: the induced panic, handled per the handler's contract.
     #[serde(default)]
     pub panic_walked: bool,
+    /// C3: the four register touches, walked in order.
+    #[serde(default)]
+    pub ops: [bool; 4],
+    /// C3: the caching twin's failure, exhibited.
+    #[serde(default)]
+    pub twin_failed: bool,
+    /// C3: the frozen class named (#10 The Ice Ledger).
+    #[serde(default)]
+    pub class_named: bool,
+    /// C4: the storm's six beats, walked in order.
+    #[serde(default)]
+    pub storm: [bool; 6],
+    /// C4: the storm judged (the ledger read against the sim).
+    #[serde(default)]
+    pub judged: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -10092,6 +10107,10 @@ impl Expedition {
         match index {
             0 => crate::puzzles::cell_audit_exact(&p.work.audit) && p.work.ported,
             1 => crate::puzzles::cell_boot_exact(&p.work.boot, p.work.panic_walked),
+            2 => {
+                crate::puzzles::cell_door_exact(&p.work.ops, p.work.twin_failed, p.work.class_named)
+            }
+            3 => crate::puzzles::cell_storm_exact(&p.work.storm, p.work.judged),
             _ => false,
         }
     }
@@ -10110,6 +10129,10 @@ impl Expedition {
                 "STORE AUDIT + PORT WALK mismatch: audit all six stores against their mechanisms — one secretly reaches for std — and run the port trial on the Cell."
             } else if index == 1 {
                 "BOOT SEQUENCE + PANIC HANDLED mismatch: walk entry, greeting, and halt in order, then induce the panic the handler names and stops."
+            } else if index == 2 {
+                "REGISTER OPS + TWIN FAILURE + CLASS NAMED mismatch: walk the four touches in order until the real count reconciles, exhibit the caching twin's failure, and name the frozen class on the door's card."
+            } else if index == 3 {
+                "STORM LEDGER + ONE PRODUCER mismatch: walk the six beats in order and judge the ledger — complete, nothing lost, one producer at every beat."
             } else {
                 "This trial awaits its commission: the Cell's proof cannot be filed yet."
             }.into()));
@@ -10804,5 +10827,115 @@ mod floor12_step2_state_tests {
         assert!(!e.floor12_reachable());
         assert!(e.floor12_file_proof(0).is_err());
         assert!(e.floor12_repair_chamber(0).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step3_state_tests {
+    use super::*;
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn earn(e: &mut Expedition, index: usize) {
+        let w = &mut e.floor12.chambers[index].work;
+        match index {
+            0 => {
+                w.audit = crate::content::CELL_AUDIT_KEY;
+                w.ported = true;
+            }
+            1 => {
+                w.boot = [true; 3];
+                w.panic_walked = true;
+            }
+            2 => {
+                w.ops = [true; 4];
+                w.twin_failed = true;
+                w.class_named = true;
+            }
+            _ => {
+                w.storm = [true; 6];
+                w.judged = true;
+            }
+        }
+        e.floor12_file_proof(index).unwrap();
+        e.floor12_repair_chamber(index).unwrap();
+    }
+    fn through_three(e: &mut Expedition) {
+        for i in 0..3 {
+            earn(e, i);
+        }
+    }
+    // validation: a partial CellWork loads with the Step 3
+    // fields defaulted and undiagnosed.
+    #[test]
+    fn partial_v12_work_defaults_step3_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][2]["work"] =
+            serde_json::json!({"ops": [true, true, false, false]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[2].work;
+        assert_eq!(w.ops, [true, true, false, false]);
+        assert!(!w.twin_failed);
+        assert!(!w.class_named);
+        assert_eq!(w.storm, [false; 6]);
+        assert!(!w.judged);
+        assert!(!loaded.floor12_diagnosed(2));
+        assert!(!loaded.floor12_diagnosed(3));
+    }
+    // validation: ordered proofs through C4 roundtrip; the
+    // fourth hint forfeits only C4's facet.
+    #[test]
+    fn ordered_proofs_through_storm_roundtrip_and_facet_forfeit() {
+        let mut e = ready();
+        through_three(&mut e);
+        e.floor12.chambers[3].hints_used = 4;
+        earn(&mut e, 3);
+        assert!(e.floor12.chambers[2].facet);
+        assert!(!e.floor12.chambers[3].facet);
+        assert_eq!(e.floor12_chambers_repaired(), 4);
+        assert!(!e.floor12_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor12_repair_chamber(3).is_err());
+    }
+    // adversarial: forged door and storm work refuses the
+    // load — each filed truth is recomputed.
+    #[test]
+    fn forged_door_and_storm_work_refuse_load() {
+        let mut e = ready();
+        through_three(&mut e);
+        earn(&mut e, 3);
+        for forge in 0..7 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.chambers[2].work.ops[3] = false,
+                1 => bad.floor12.chambers[2].work.twin_failed = false,
+                2 => bad.floor12.chambers[2].work.class_named = false,
+                3 => bad.floor12.chambers[3].work.storm[5] = false,
+                4 => bad.floor12.chambers[3].work.judged = false,
+                5 => bad.floor12.chambers[2].state = ChamberState::Unworked,
+                _ => bad.floor12.chambers[4].state = ChamberState::Diagnosed,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: C4 cannot file before C3, and an
+    // unjudged storm cannot file at all.
+    #[test]
+    fn premature_and_unjudged_proofs_refuse() {
+        let mut e = ready();
+        earn(&mut e, 0);
+        earn(&mut e, 1);
+        e.floor12.chambers[3].work.storm = [true; 6];
+        e.floor12.chambers[3].work.judged = true;
+        assert!(e.floor12_file_proof(3).is_err(), "prior chamber first");
+        earn(&mut e, 2);
+        e.floor12.chambers[3].work.judged = false;
+        assert!(!e.floor12_diagnosed(3));
+        assert!(e.floor12_file_proof(3).is_err(), "the storm must be judged");
+        assert!(e.floor12_repair_chamber(3).is_err());
     }
 }

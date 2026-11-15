@@ -5786,6 +5786,63 @@ pub const BOOT_STEP_TEXTS: [&str; 3] = [
 /// panic and stops. There is no unwind.
 pub const PANIC_RITE_TEXT: &str = "The red press is struck. The handler does its one job: it names the panic — 'panic at the speaking-tube: the bell was rung with no clapper' — writes the naming where the keeper can read it, and stops the cell. There is no unwind: nothing is caught, nothing resumes.";
 
+/// The Volatile Door's four register touches, in walking
+/// order: (label, write value — Some for a write, None for
+/// a read). The real count reconciles at the last write.
+pub const DOOR_OPS: [(&str, Option<u8>); 4] = [
+    ("Write the count: 3", Some(3)),
+    ("Read the count back", None),
+    ("Write the count: 9", Some(9)),
+    ("Read the count back", None),
+];
+
+/// What each register touch exhibits, in walking order.
+pub const DOOR_OP_TEXTS: [&str; 4] = [
+    "You write 3 to the count register — volatile, as the door demands. The register holds 3.",
+    "You read the count register back, volatile. It reads 3: the write stands.",
+    "You write 9 to the count register — volatile. The register holds 9.",
+    "You read the count register back, volatile. It reads 9: the real count reconciles at 9.",
+];
+
+/// The caching twin's failure, exhibited: it caches its
+/// first read and reports the stale count after the
+/// second write. A register is not memory.
+pub const TWIN_EXHIBIT_TEXT: &str = "The caching twin runs the same four touches — but it caches. It writes 3 and reads 3, from its cache. It writes 9 and reads its cache again: 3. The door's real count is 9; the twin reports 3, and fails the test its honest twin passes. A register is not memory.";
+
+/// The classes offered on the Volatile Door's card. The
+/// register block is frozen as a whole under exactly one.
+pub const DOOR_CLASSES: [&str; 3] = [
+    "#4 The Twin Bells",
+    "#10 The Ice Ledger",
+    "#12 The Gentle Total",
+];
+
+/// The door's true class: #10, The Ice Ledger — during the
+/// critical section the whole register block is frozen as
+/// a whole (SPEC §4 Floor 12, Chamber 3's secondary).
+pub const DOOR_CLASS_INDEX: u8 = 1;
+
+/// The Storm Bell's six beats, in walking order (SPEC §4
+/// Floor 12, Chamber 4).
+pub const STORM_BEATS: [&str; 6] = [
+    "write begins",
+    "interrupt",
+    "handler queues",
+    "resume",
+    "interrupt",
+    "write completes",
+];
+
+/// What each storm beat exhibits, in walking order.
+pub const STORM_BEAT_TEXTS: [&str; 6] = [
+    "Write begins: the ledger's new count — 41 bells — is prepared in shadow. The ledger still reads 40.",
+    "Interrupt: the storm bell rings. The write is suspended mid-beat; the shadow holds, the ledger untouched.",
+    "Handler queues: the bell's keeper — the queue's only producer — enqueues the bell. One producer, by construction.",
+    "Resume: the write takes up its shadow again. Nothing was lost; nothing was written twice.",
+    "Interrupt: the bell rings again. The handler queues the second bell behind the first — still the only producer.",
+    "Write completes: the shadow commits. The ledger reads 41, and both bells stand in the queue. Nothing lost.",
+];
+
 pub const F12_EXAMINE_TEXTS: [&str; 5] = [
     "The Hoard's arena stands in pieces on the bench: six stores, each labelled with what it draws on. One label lies.",
     "A bare dwelling with a speaking-tube. Three brass presses — entry, greeting, halt — and a fourth, red, that induces a panic.",
@@ -5809,6 +5866,18 @@ pub fn floor12_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "Walk the three presses in order. Only a booted cell can be made to panic on cue.",
             "The panic is induced, not suffered: strike the red press and read what the handler does — one job, then a stop.",
             "The seam: entry, greeting, halt, in that order, then the red press. The handler names the panic and stops; there is no unwind to file.",
+        ],
+        2 => [
+            "Work the four touches in order, each one volatile: a register is read as it is, never as it was.",
+            "The twin is not lying about what it saw — it is reading what it cached. Watch where its count stops.",
+            "The door's card names the class that freezes the register block as a whole. Three classes are offered; one is the door's.",
+            "The seam: walk write 3, read 3, write 9, read 9 — the real count reconciles at 9 while the twin still reads its cached 3. The frozen class is #10, The Ice Ledger.",
+        ],
+        3 => [
+            "Walk the beats in the chalked order. The write is two-phase: a shadow first, a commit last — an interrupt can only ever find it in one of those states.",
+            "Ask who can produce into the queue. The main line cannot; it has no enqueue. Only the handler produces.",
+            "Two bells ring during the write. If both stand in the queue at the end and the ledger holds the new count, nothing was lost.",
+            "The seam: write begins, interrupt, handler queues, resume, interrupt, write completes — then judge: the ledger holds 41, both bells are queued, and the producer was the handler alone at every beat.",
         ],
         _ => ["This trial awaits its commission."; 4],
     }
