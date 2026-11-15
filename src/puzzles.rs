@@ -5778,3 +5778,178 @@ mod floor11_foe_tests {
         assert!(comparison.contains("3 roads still unnamed"));
     }
 }
+
+/// Floor 12 C1 — the stores-manifest audit. Domain first:
+/// any verdict outside {0, 1} refuses the slate outright.
+pub fn cell_audit_exact(audit: &[u8; 6]) -> bool {
+    if audit.iter().any(|&v| v > 1) {
+        return false;
+    }
+    *audit == crate::content::CELL_AUDIT_KEY
+}
+fn cell_audit_word(verdict: u8) -> &'static str {
+    match verdict {
+        0 => "core-only",
+        1 => "std-tainted",
+        _ => "(no such verdict)",
+    }
+}
+/// A legible comparison, generated from the very table the
+/// judge reads. Never panics on out-of-domain filings.
+pub fn cell_audit_comparison(audit: &[u8; 6]) -> String {
+    crate::content::CELL_STORES
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| {
+            format!(
+                "Store {} — {}: filed {}; the manifest rules {}: {}",
+                i + 1,
+                name,
+                cell_audit_word(audit[i]),
+                cell_audit_word(crate::content::CELL_AUDIT_KEY[i]),
+                if audit[i] == crate::content::CELL_AUDIT_KEY[i] {
+                    "exact"
+                } else {
+                    "mismatch"
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Floor 12 C1 — the port walked: the Hoard arena's own
+/// trial summary, computed by Floor 9's real trace and
+/// rendered for the Cell. Every number in it comes from
+/// the trace, never from a typed answer.
+pub fn cell_port_summary() -> String {
+    let (_, costs) = hoard_shelf_trace();
+    format!(
+        "The port trial — the Hoard arena's trial summary, run on the Cell: reserve {} · seals {:?}\nCOPY COST per push {:?}; total {}\nThe summary is the arena's own, unchanged: the port holds on core alone.",
+        crate::content::F9_RESERVE,
+        crate::content::F9_CRATES,
+        costs,
+        costs.iter().sum::<usize>()
+    )
+}
+
+/// Floor 12 C2 — the boot and the panic: exact when the
+/// three steps stand walked (their order is enforced by
+/// the presses) and the panic stands handled.
+pub fn cell_boot_exact(boot: &[bool; 3], panic_walked: bool) -> bool {
+    boot.iter().all(|v| *v) && panic_walked
+}
+
+#[cfg(test)]
+mod floor12_quarry_tests {
+    use super::*;
+    use crate::content;
+
+    // validation: the authored key diagnoses exactly.
+    #[test]
+    fn audit_key_is_exact() {
+        assert!(cell_audit_exact(&content::CELL_AUDIT_KEY));
+    }
+
+    // validation: the port summary carries the trace's real
+    // total, computed here from the same Floor 9 trace.
+    #[test]
+    fn port_summary_reports_the_traces_real_total() {
+        let (_, costs) = hoard_shelf_trace();
+        let total: usize = costs.iter().sum();
+        let summary = cell_port_summary();
+        assert!(summary.contains(&format!("total {total}")));
+        assert!(summary.contains(&format!("reserve {}", content::F9_RESERVE)));
+    }
+
+    // validation: the comparison marks the key exact on all
+    // six lines.
+    #[test]
+    fn comparison_marks_key_exact_on_six_lines() {
+        let comparison = cell_audit_comparison(&content::CELL_AUDIT_KEY);
+        assert_eq!(comparison.lines().count(), 6);
+        assert_eq!(comparison.matches("exact").count(), 6);
+        assert!(!comparison.contains("mismatch"));
+    }
+
+    // adversarial: the secretly tainted store filed
+    // core-only fails the audit.
+    #[test]
+    fn tainted_store_filed_core_only_fails() {
+        assert!(!cell_audit_exact(&[0; 6]));
+    }
+
+    // adversarial: a core-only store filed tainted fails,
+    // and an out-of-domain verdict refuses the slate.
+    #[test]
+    fn wrong_and_out_of_domain_verdicts_fail() {
+        let mut wrong = content::CELL_AUDIT_KEY;
+        wrong[0] = 1;
+        assert!(!cell_audit_exact(&wrong));
+        let mut forged = content::CELL_AUDIT_KEY;
+        forged[5] = 2;
+        assert!(!cell_audit_exact(&forged));
+    }
+
+    // adversarial: the comparison renders six lines on an
+    // out-of-domain filing — "(no such verdict)", never a
+    // panic.
+    #[test]
+    fn comparison_renders_out_of_domain_without_panic() {
+        let comparison = cell_audit_comparison(&[9; 6]);
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(comparison.contains("(no such verdict)"));
+        assert_eq!(comparison.matches("mismatch").count(), 6);
+    }
+}
+
+#[cfg(test)]
+mod floor12_panic_door_tests {
+    use super::*;
+
+    // validation: a full boot plus the handled panic is
+    // exact.
+    #[test]
+    fn walked_boot_and_handled_panic_are_exact() {
+        assert!(cell_boot_exact(&[true, true, true], true));
+    }
+
+    // validation: the default work is not exact.
+    #[test]
+    fn untouched_work_is_not_exact() {
+        assert!(!cell_boot_exact(&[false, false, false], false));
+    }
+
+    // validation: each single walked step alone is not
+    // exact — the sequence is the proof.
+    #[test]
+    fn single_steps_alone_are_not_exact() {
+        for i in 0..3 {
+            let mut boot = [false; 3];
+            boot[i] = true;
+            assert!(!cell_boot_exact(&boot, true));
+        }
+    }
+
+    // adversarial: the panic without the boot fails — a
+    // handler cannot be filed for a cell that never began.
+    #[test]
+    fn panic_without_boot_fails() {
+        assert!(!cell_boot_exact(&[false, false, false], true));
+        assert!(!cell_boot_exact(&[true, true, false], true));
+    }
+
+    // adversarial: a gap in the sequence (halt walked,
+    // greeting skipped) fails even with the panic handled.
+    #[test]
+    fn gapped_sequence_fails() {
+        assert!(!cell_boot_exact(&[true, false, true], true));
+    }
+
+    // adversarial: the boot without the panic fails — the
+    // handler's half of the proof is not optional.
+    #[test]
+    fn boot_without_panic_fails() {
+        assert!(!cell_boot_exact(&[true, true, true], false));
+    }
+}
