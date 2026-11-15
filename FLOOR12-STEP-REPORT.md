@@ -1,0 +1,91 @@
+# Floor 12 — Step report (The Cell Without Windows)
+
+Branch: `local/floor12-build-20261115` on primo worktree
+`~/.local/share/pax/niflheim-f12-wt-20261115`, forked from
+`4ead2d5` (tip of `local/floor11-build-20261110`; Floors 1–11
+complete, suite 462/0). All commits LOCAL ONLY — no merge, no
+rebase, no push, per CONTRACT-F12. Commission of record:
+`~/workspace/niflheim-completion-spec-20261110/CONTRACT-F12.md`;
+SPEC.md §3 + §4 Floor 12 govern. Origin lane: qompass-general.
+Content label: general.
+
+## Contract rulings recorded before Step 1
+
+- **Reachability:** CONTRACT-F12 pins
+  `floor12_reachable()` = `stairs_23()` AND
+  `floor5_complete()`; FLOOR12-BRIEF.md's simpler
+  `floor5_complete()`-only form loses (contract is law).
+- **Stone name:** SPEC §4 pins **The Cellstone** ("Wholes
+  that cannot be built in halves."); the brief's "The Twin
+  Bells Stone" is the failure class's name (#4 Twin Bells),
+  not the stone's. §4 governs.
+- **Chamber names/fields/judges:** §4's five chambers (The
+  Quarry Ported, The Two Panic Doors, The Volatile Door,
+  The Storm Bell, The Two Roads Driver) and §4's work
+  fields govern over the brief's Vec<String> sketches.
+- **Door spot (Step 1 design task):** Floor 5's hub y=150
+  door row is full (F10 x40, F9 x240, F7 x440, F6 x640,
+  all 124×124; the panel starts x=792). The Cell's door
+  stands at **(440, 292)**, 124×124 (`geom::door_floor12`):
+  clear of the chamber row (ends y=136), the door row
+  (ends y=274), the camp stone (x 334–396, y 332–394 —
+  44 px west clearance), Floor 5's FOE door (x 600–768,
+  y 292–416 — 36 px east clearance), and the panel
+  (x from 792). The Step 1 scaffold GUI test asserts the
+  rect overlaps NO other element rect in Floor 5's hub
+  layout and hit-tests to itself.
+
+## Step 1 — Scaffolding (save v12)
+
+Implementation: `SAVE_FORMAT_VERSION` 11 → 12 (core.rs's
+only edit, §5.2). `CellWork` (Step 1: the watched flag;
+per-step fields land serde-defaulted with their steps),
+`Floor12ChamberProgress`, `Floor12FoeProgress` (exhibits,
+state, gate, strike, fallen date; filings land Step 4),
+`Floor12Progress`; the four save touch-points.
+`floor12_reachable/chambers_repaired/complete`;
+`floor12_diagnosed` (no judge landed — always false at
+Step 1), `floor12_file_proof/repair_chamber/reset_chamber`;
+the FOE arc methods (`floor12_foe_proof/gate/exhibit/
+prove/arm_strike/confirm_strike`, hints) with the gate
+judge stubbed false until Step 4. `validate_invariants`
+gains its Floor 12 clause only (five chambers, hint/facet
+domains, ordered proofs, exhibit sequence, gate/strike/
+fall recomputation, Cellstone + "The Anchorite's Cell"
+required on a fall). Version fixtures ride the bump: the
+eight `\"version\":11` current-version assertions, the
+floor 9/10/11 resaved-version assertions, and Floor 11's
+future-version forge (12 → 13) updated; Floor 12's own
+scaffolding tests pin v11-loads-fresh and v13-refused.
+
+Surfaces: `Screen::Floor12Hub/Chamber/Foe`;
+`El::DoorFloor12/Floor12Door(u8)/DoorFoe12/F12Return/
+F12Watch`; `geom::door_floor12()` + `floor12_return()`;
+Floor 5 hub layout + drawn block ("FLOOR 12 · The Cell
+Without Windows", OPEN/BARRED); `build_floor12_hub/
+chamber/foe` in shell.rs; the map's Floor 12 square
+(index 11, status from the floor's own progress);
+content header: `FLOOR12_NAME/KEEPER/INTRO`,
+`CELL_CHAMBERS` (all five ChamberMeta), `F12_EXAMINE_
+TEXTS`, the hint ladders at the frontier (every chamber
+awaits its commission), `CELLSTONE_TEXT`, the FOE
+examine/exhibit consts. Chamber doors at Step 1 refuse
+with "This press awaits its commissioned trial."
+(`floor12_frontier()` = 0; grows per step). Six new
+permanent tests: four state (3 validation / 1 adversarial
+bundle) + two GUI scaffold (1 validation / 1 adversarial).
+
+| Gate | Step 1 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 (two findings cured in place: derived CellWork Default; frontier as fn after clippy's absurd-comparison lint) |
+| FULL cargo test | PASS: 463 unit + 2 F9 playthrough + 2 F11 playthrough + 1 doctest = 468 total, 0 failed, 0 ignored (+6 over the 462 base) |
+| Theodolite | PASS: producer first in niflheim-f12-bacon; same-session planted theodolite_route_control count=3, all E0308; core.rs count=0 during control; SHA-verified restore; core/state/content/game/shell each count=0 (step1-theodolite.json) |
+| Determinism | PASS: two normal-load/real-door probes (fixture → F4 hub → F5 hub → Cell hub), saves 27,072 B byte-identical, sha256 a00d4b1548c7f6ff51eb8ddaaef54769db87e99b5601fed95986356f3cc9f751; load-back equal; transient probe removed |
+| Android debug | PASS: cargo build --target aarch64-linux-android, exit 0; libniflheim.so 1,356,685,600 B |
+| Linux / Xvfb | PASS: exit 124 as expected under timeout; cold_start_ms=821; zero panic lines |
+| Frozen surface / whitespace | PASS: src/gate.rs, Cargo.toml, Cargo.lock byte-identical to 4ead2d5; git diff --check clean; diff touches only core/state/content/game/shell + FLOOR12-BRIEF.md |
+
+Gates dir: /home/phaedrus/.local/share/pax/niflheim-f12-gates-20261115/
+(step1-* artifacts). Step 1 commit: recorded in the
+Step 2 section.
