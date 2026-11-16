@@ -1553,6 +1553,25 @@ pub fn band_defs(kind: FigureKind) -> &'static [BandDef] {
     }
 }
 
+/// One band's texture rect within a cell, WITH the seam
+/// overlap: a band that has another band directly below it
+/// extends one sheet pixel into that band's first row, and
+/// its node is taller by exactly that pixel — so stacked
+/// bands share one identical row of content and a raster
+/// hairline between their rects can never open onto the
+/// background. (The delver's leg halves sit side by side at
+/// the cell's foot; nothing is below them, so they do not
+/// extend.) The shell's atlas layout and the scene's node
+/// spawn both take their rects from here, so they cannot
+/// drift.
+pub fn band_rect(kind: FigureKind, band_ix: usize) -> (u32, u32, u32, u32) {
+    let defs = band_defs(kind);
+    let def = defs[band_ix];
+    let has_below = defs.iter().any(|other| other.y0 == def.y1);
+    let y1 = if has_below { def.y1 + 1 } else { def.y1 };
+    (def.x0, def.x1, def.y0, y1)
+}
+
 /// The atlas index of one band of one cell: the grid cells
 /// keep their R3-S2 indices (0..cells) and band rects follow,
 /// cell-major, in table order. The shell builds its layout
@@ -2859,6 +2878,29 @@ mod tests {
                 assert_eq!(legs[1].x0, 24);
                 assert_eq!(legs[1].x1, 48);
                 assert!(legs.iter().all(|d| d.y1 == 64));
+            }
+        }
+    }
+
+    #[test]
+    fn band_rects_overlap_one_row_where_a_band_sits_below() {
+        // The seam cure: a band with another band directly
+        // below reaches exactly one row into it; a band with
+        // nothing below (the keeper's hem, the delver's leg
+        // halves) keeps its own rect; no rect escapes the
+        // cell.
+        for kind in [FigureKind::Delver, FigureKind::Keeper] {
+            let defs = band_defs(kind);
+            for (ix, def) in defs.iter().enumerate() {
+                let (x0, x1, y0, y1) = band_rect(kind, ix);
+                assert_eq!((x0, x1, y0), (def.x0, def.x1, def.y0));
+                let has_below = defs.iter().any(|o| o.y0 == def.y1);
+                if has_below {
+                    assert_eq!(y1, def.y1 + 1, "{kind:?}: band {ix} has no overlap row");
+                } else {
+                    assert_eq!(y1, def.y1, "{kind:?}: band {ix} grew with nothing below");
+                }
+                assert!(y1 <= 64, "{kind:?}: rect escapes the cell");
             }
         }
     }

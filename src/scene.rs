@@ -1033,12 +1033,16 @@ fn build_sheet_figure(
     };
     let upx = w / crate::sprites::CELL_W as f32;
     let upy = h / crate::sprites::CELL_H as f32;
-    for (ix, def) in stage::band_defs(kind).iter().enumerate() {
+    for ix in 0..stage::band_defs(kind).len() {
+        // The node's rect follows stage::band_rect — with
+        // the one-row seam overlap where a band sits below —
+        // so node and atlas slice always agree.
+        let (rx0, rx1, ry0, ry1) = stage::band_rect(kind, ix);
         let rect = Rect::new(
-            -w / 2.0 + def.x0 as f32 * upx,
-            -h + def.y0 as f32 * upy,
-            (def.x1 - def.x0) as f32 * upx,
-            (def.y1 - def.y0) as f32 * upy,
+            -w / 2.0 + rx0 as f32 * upx,
+            -h + ry0 as f32 * upy,
+            (rx1 - rx0) as f32 * upx,
+            (ry1 - ry0) as f32 * upy,
         );
         let band_node = spawn_sheet_image(
             commands,

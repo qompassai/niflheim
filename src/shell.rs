@@ -264,13 +264,9 @@ fn setup(
                 (cell as u32 % cols) * sprites::CELL_W,
                 (cell as u32 / cols) * sprites::CELL_H,
             );
-            for def in defs {
-                layout.add_texture(URect::new(
-                    cx + def.x0,
-                    cy + def.y0,
-                    cx + def.x1,
-                    cy + def.y1,
-                ));
+            for (ix, _) in defs.iter().enumerate() {
+                let (x0, x1, y0, y1) = crate::stage::band_rect(kind, ix);
+                layout.add_texture(URect::new(cx + x0, cy + y0, cx + x1, cy + y1));
             }
         }
         layout
