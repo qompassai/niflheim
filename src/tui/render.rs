@@ -160,6 +160,7 @@ pub fn floor_of(screen: Screen) -> usize {
         Screen::Floor9Hub | Screen::Floor9Chamber(_) | Screen::Floor9Foe => 9,
         Screen::Floor10Hub | Screen::Floor10Chamber(_) | Screen::Floor10Foe => 10,
         Screen::Floor11Hub | Screen::Floor11Chamber(_) | Screen::Floor11Foe => 11,
+        Screen::Floor12Hub | Screen::Floor12Chamber(_) | Screen::Floor12Foe => 12,
     }
 }
 
@@ -178,6 +179,7 @@ pub fn is_foe(screen: Screen) -> bool {
             | Screen::Floor9Foe
             | Screen::Floor10Foe
             | Screen::Floor11Foe
+            | Screen::Floor12Foe
     )
 }
 
@@ -194,7 +196,8 @@ pub fn chamber_index(screen: Screen) -> Option<usize> {
         | Screen::Floor8Chamber(i)
         | Screen::Floor9Chamber(i)
         | Screen::Floor10Chamber(i)
-        | Screen::Floor11Chamber(i) => Some(i),
+        | Screen::Floor11Chamber(i)
+        | Screen::Floor12Chamber(i) => Some(i),
         _ => None,
     }
 }
@@ -213,6 +216,7 @@ pub fn floor_name(floor: usize) -> &'static str {
         9 => content::FLOOR9_NAME,
         10 => content::FLOOR10_NAME,
         11 => content::FLOOR11_NAME,
+        12 => content::FLOOR12_NAME,
         _ => "The Depths",
     }
 }
@@ -230,6 +234,7 @@ pub fn chamber_table(floor: usize) -> [content::ChamberMeta; 5] {
         9 => content::HOARD_CHAMBERS,
         10 => content::TREATY_CHAMBERS,
         11 => content::RUNE_CHAMBERS,
+        12 => content::CELL_CHAMBERS,
         _ => content::CHAMBERS,
     }
 }
@@ -437,7 +442,8 @@ fn el_glyph(el: El) -> &'static str {
         | El::Floor8Door(_)
         | El::Floor9Door(_)
         | El::Floor10Door(_)
-        | El::Floor11Door(_) => "[]",
+        | El::Floor11Door(_)
+        | El::Floor12Door(_) => "[]",
         El::DoorFoe
         | El::DoorFoe2
         | El::DoorFoe6
@@ -445,7 +451,8 @@ fn el_glyph(el: El) -> &'static str {
         | El::DoorFoe8
         | El::DoorFoe9
         | El::DoorFoe10
-        | El::DoorFoe11 => "!!",
+        | El::DoorFoe11
+        | El::DoorFoe12 => "!!",
         El::DoorFloor2
         | El::DoorFloor3
         | El::DoorFloor4
@@ -455,7 +462,8 @@ fn el_glyph(el: El) -> &'static str {
         | El::DoorFloor8
         | El::DoorFloor9
         | El::DoorFloor10
-        | El::DoorFloor11 => ">>",
+        | El::DoorFloor11
+        | El::DoorFloor12 => ">>",
         El::DoorStairs => "==",
         El::Chip(_) => "<>",
         El::Seal | El::SealConfirm | El::SealCancel => "@@",
