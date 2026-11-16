@@ -20,11 +20,13 @@
 //! engine: `core` (bounded text machinery), `content` (authored
 //! Floor 1 data), `puzzles` (pure proof validators), `state` (the
 //! campaign state machine and the save format), `gate` (the bounded
-//! cargo gate runner), and `game` (screens, input, layout) are all
+//! cargo gate runner), `combat` (the dynamic combat layer over the
+//! judges' verdicts), and `game` (screens, input, layout) are all
 //! engine-independent. Only `shell` (Bevy UI) and `platform` (save
 //! paths, clock, logging) touch the outside world.
 #![forbid(unsafe_code)]
 
+pub mod combat;
 pub mod content;
 pub mod core;
 pub mod game;
