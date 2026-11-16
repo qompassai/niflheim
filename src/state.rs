@@ -9599,6 +9599,12 @@ pub struct CellWork {
     /// C4: the storm judged (the ledger read against the sim).
     #[serde(default)]
     pub judged: bool,
+    /// C5: the driver run on each road.
+    #[serde(default)]
+    pub roads: [bool; 2],
+    /// C5: the two readings compared equal.
+    #[serde(default)]
+    pub readings_match: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -9620,6 +9626,15 @@ fn floor12_unworked() -> ChamberState {
 pub struct Floor12FoeProgress {
     #[serde(default)]
     pub exhibits: [bool; 3],
+    /// The boot trial log, walked line by line in order.
+    #[serde(default)]
+    pub log: [bool; 5],
+    /// The four parts assembled under one contract.
+    #[serde(default)]
+    pub parts: [bool; 4],
+    /// A half-built dwelling offered and refused, exhibited.
+    #[serde(default)]
+    pub half_refused: bool,
     #[serde(default = "floor12_standing")]
     pub state: FoeState,
     #[serde(default)]
@@ -9639,6 +9654,9 @@ impl Default for Floor12FoeProgress {
     fn default() -> Self {
         Self {
             exhibits: [false; 3],
+            log: [false; 5],
+            parts: [false; 4],
+            half_refused: false,
             state: FoeState::Standing,
             gate_passed: false,
             strike: StrikePhase::Idle,
@@ -9830,10 +9848,11 @@ impl Expedition {
 }
 
 impl Expedition {
-    /// Whether the Cell's whole proof stands: five repairs, all
-    /// diagnosed, three exhibits in sequence, and the gate
-    /// walked. Step 1: the gate judge lands with Step 4, so no
-    /// proof can stand yet.
+    /// Whether the Cell's whole proof stands: five repairs,
+    /// all diagnosed (Chamber 1's diagnosis recomputed here
+    /// is the poverty proof re-exhibited — its manifest
+    /// reaches nothing past core), three exhibits in
+    /// sequence, and the gate exact.
     pub fn floor12_foe_proof(&self) -> bool {
         let f = &self.floor12.foe;
         self.floor12_chambers_repaired() == 5
@@ -9842,11 +9861,13 @@ impl Expedition {
             && self.floor12_foe_gate()
     }
 
-    /// Whether the boot trial log stands walked line by line.
-    /// The log judge lands with Step 4; until then the gate
-    /// cannot pass.
+    /// Whether the gate accepts the dwelling: the boot
+    /// trial log walked line by line, the four parts
+    /// assembled under one contract, and a half offered and
+    /// refused. Wholes only.
     pub fn floor12_foe_gate(&self) -> bool {
-        false
+        let f = &self.floor12.foe;
+        crate::puzzles::cell_gate_exact(&f.log, &f.parts, f.half_refused)
     }
 
     /// Exhibit one of the Cell's three diagnosis exhibits, in
@@ -9873,7 +9894,8 @@ impl Expedition {
     pub fn floor12_foe_prove(&mut self) -> Result<String, Refusal> {
         if !self.floor12_foe_proof() {
             return Err(Refusal(
-                "File all three ordered exhibits and walk the boot trial log \
+                "File all three ordered exhibits, walk the boot trial log, \
+                 exhibit the half's refusal, and assemble the four parts \
                  after five repairs."
                     .into(),
             ));
@@ -10111,6 +10133,7 @@ impl Expedition {
                 crate::puzzles::cell_door_exact(&p.work.ops, p.work.twin_failed, p.work.class_named)
             }
             3 => crate::puzzles::cell_storm_exact(&p.work.storm, p.work.judged),
+            4 => crate::puzzles::cell_roads_exact(&p.work.roads, p.work.readings_match),
             _ => false,
         }
     }
@@ -10133,6 +10156,8 @@ impl Expedition {
                 "REGISTER OPS + TWIN FAILURE + CLASS NAMED mismatch: walk the four touches in order until the real count reconciles, exhibit the caching twin's failure, and name the frozen class on the door's card."
             } else if index == 3 {
                 "STORM LEDGER + ONE PRODUCER mismatch: walk the six beats in order and judge the ledger — complete, nothing lost, one producer at every beat."
+            } else if index == 4 {
+                "TWO ROADS + EQUAL READINGS mismatch: run the one driver on both roads and compare the readings."
             } else {
                 "This trial awaits its commission: the Cell's proof cannot be filed yet."
             }.into()));
@@ -10937,5 +10962,134 @@ mod floor12_step3_state_tests {
         assert!(!e.floor12_diagnosed(3));
         assert!(e.floor12_file_proof(3).is_err(), "the storm must be judged");
         assert!(e.floor12_repair_chamber(3).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step4_state_tests {
+    use super::*;
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn earn(e: &mut Expedition, index: usize) {
+        let w = &mut e.floor12.chambers[index].work;
+        match index {
+            0 => {
+                w.audit = crate::content::CELL_AUDIT_KEY;
+                w.ported = true;
+            }
+            1 => {
+                w.boot = [true; 3];
+                w.panic_walked = true;
+            }
+            2 => {
+                w.ops = [true; 4];
+                w.twin_failed = true;
+                w.class_named = true;
+            }
+            3 => {
+                w.storm = [true; 6];
+                w.judged = true;
+            }
+            _ => {
+                w.roads = [true; 2];
+                w.readings_match = true;
+            }
+        }
+        e.floor12_file_proof(index).unwrap();
+        e.floor12_repair_chamber(index).unwrap();
+    }
+    fn earn_all(e: &mut Expedition) {
+        for i in 0..5 {
+            earn(e, i);
+        }
+    }
+    fn fall_foe(e: &mut Expedition) {
+        for i in 0..3 {
+            e.floor12_foe_exhibit(i).unwrap();
+        }
+        e.floor12.foe.log = [true; 5];
+        e.floor12.foe.parts = [true; 4];
+        e.floor12.foe.half_refused = true;
+        e.floor12_foe_prove().unwrap();
+        e.floor12_foe_arm_strike().unwrap();
+        e.floor12_foe_confirm_strike("2026-11-15").unwrap();
+    }
+    // validation: partial v12 records load with the Step 4
+    // fields defaulted — C5 work and the foe filings.
+    #[test]
+    fn partial_v12_records_default_step4_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][4]["work"] = serde_json::json!({"roads": [true, false]});
+        v["floor12"]["foe"] = serde_json::json!({"exhibits": [false, false, false]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[4].work;
+        assert_eq!(w.roads, [true, false]);
+        assert!(!w.readings_match);
+        assert!(!loaded.floor12_diagnosed(4));
+        let f = &loaded.floor12.foe;
+        assert_eq!(f.exhibits, [false; 3]);
+        assert_eq!(f.log, [false; 5]);
+        assert_eq!(f.parts, [false; 4]);
+        assert!(!f.half_refused);
+        assert!(!loaded.floor12_foe_gate());
+    }
+    // validation: the whole floor completes at state level
+    // and roundtrips byte-stably.
+    #[test]
+    fn full_floor_completes_and_roundtrips() {
+        let mut e = ready();
+        earn_all(&mut e);
+        fall_foe(&mut e);
+        assert!(e.floor12_complete());
+        assert!(e.codex.iter().any(|s| s == crate::content::CELLSTONE_TEXT));
+        assert!(e.pack.iter().any(|s| s == "The Anchorite's Cell"));
+        assert_eq!(e.floor12.foe.fallen_date.as_deref(), Some("2026-11-15"));
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    // adversarial: forged foe filings refuse the load —
+    // every filed truth is recomputed.
+    #[test]
+    fn forged_foe_filings_refuse_load() {
+        let mut e = ready();
+        earn_all(&mut e);
+        fall_foe(&mut e);
+        for forge in 0..7 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.foe.log[4] = false,
+                1 => bad.floor12.foe.parts[0] = false,
+                2 => bad.floor12.foe.half_refused = false,
+                3 => bad.floor12.foe.exhibits[2] = false,
+                4 => bad.floor12.foe.gate_passed = false,
+                5 => bad.floor12.chambers[4].work.readings_match = false,
+                _ => bad.floor12.chambers[4].work.roads[1] = false,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: the foe cannot be proven or struck early —
+    // exhibits, gate pieces, and chambers each refuse.
+    #[test]
+    fn premature_foe_steps_refuse() {
+        let mut e = ready();
+        assert!(e.floor12_foe_exhibit(0).is_err(), "chambers first");
+        earn_all(&mut e);
+        assert!(e.floor12_foe_exhibit(1).is_err(), "exhibits in sequence");
+        e.floor12_foe_exhibit(0).unwrap();
+        e.floor12_foe_exhibit(1).unwrap();
+        e.floor12_foe_exhibit(2).unwrap();
+        assert!(e.floor12_foe_prove().is_err(), "no gate yet");
+        e.floor12.foe.log = [true; 5];
+        e.floor12.foe.parts = [true; 4];
+        assert!(e.floor12_foe_prove().is_err(), "the half must be refused");
+        assert!(e.floor12_foe_arm_strike().is_err());
+        e.floor12.foe.half_refused = true;
+        e.floor12_foe_prove().unwrap();
+        assert_eq!(e.floor12.foe.state, FoeState::Exposed);
     }
 }

@@ -384,6 +384,9 @@ pub enum El {
     F12Twin,
     F12NameClass(u8),
     F12Beat(u8),
+    F12Road(u8),
+    F12Compare,
+    F12Foe(CellAction),
     F11ReadPage(u8),
     F11Prediction(u8),
     F11Verdict(u8),
@@ -3649,6 +3652,105 @@ impl Game {
                     }
                     self.changed();
                 }
+            }
+            El::F12Road(road) => {
+                if self.screen == Screen::Floor12Chamber(4)
+                    && self.expedition.floor12.chambers[4].state != ChamberState::Repaired
+                {
+                    let i = usize::from(road);
+                    if i < 2 {
+                        self.expedition.floor12.chambers[4].work.roads[i] = true;
+                        self.expedition.floor12.chambers[4].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "{} The driver reads {}.",
+                                content::ROAD_RUN_TEXTS[i],
+                                puzzles::road_readings()[i]
+                            ),
+                        );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Compare => {
+                if self.screen == Screen::Floor12Chamber(4)
+                    && self.expedition.floor12.chambers[4].state != ChamberState::Repaired
+                {
+                    if self.expedition.floor12.chambers[4]
+                        .work
+                        .roads
+                        .iter()
+                        .all(|v| *v)
+                    {
+                        let readings = puzzles::road_readings();
+                        self.expedition.floor12.chambers[4].work.readings_match =
+                            readings[0] == readings[1];
+                        self.expedition.floor12.chambers[4].state = ChamberState::Unworked;
+                        self.armed = None;
+                        let w = &self.expedition.floor12.chambers[4].work;
+                        self.say(
+                            StatusKind::Info,
+                            puzzles::cell_roads_comparison(&w.roads, w.readings_match),
+                        );
+                        self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    } else {
+                        self.say(
+                            StatusKind::Refusal,
+                            "Run the driver on both roads first: a comparison needs two readings.",
+                        );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Foe(action) => {
+                if self.screen != Screen::Floor12Foe {
+                    return;
+                }
+                use CellAction::*;
+                if self.expedition.floor12.foe.state == FoeState::Fallen {
+                    return;
+                }
+                self.armed = None;
+                self.expedition.floor12.foe.strike = StrikePhase::Idle;
+                let seen = self.expedition.floor12.foe.exhibits;
+                let result = match action {
+                    Exhibit(i) => self.expedition.floor12_foe_exhibit(usize::from(i)),
+                    LogLine(i) if i < 5 && seen[2] => {
+                        let idx = usize::from(i);
+                        if idx > 0 && !self.expedition.floor12.foe.log[idx - 1] {
+                            Err(crate::state::Refusal(format!(
+                                "Walk log line {} first: the log is read in order.",
+                                idx
+                            )))
+                        } else {
+                            self.expedition.floor12.foe.log[idx] = true;
+                            Ok(content::BOOT_LOG[idx].into())
+                        }
+                    }
+                    OfferHalf if seen[2] => {
+                        self.expedition.floor12.foe.half_refused = true;
+                        Err(crate::state::Refusal(content::HALF_REFUSAL_TEXT.into()))
+                    }
+                    Part(i) if i < 4 && self.expedition.floor12.foe.log.iter().all(|v| *v) => {
+                        let idx = usize::from(i);
+                        self.expedition.floor12.foe.parts[idx] = true;
+                        Ok(format!(
+                            "{} is assembled under the one contract — the same contract the other parts answer to.",
+                            content::FOE_PARTS[idx]
+                        ))
+                    }
+                    _ => Err(crate::state::Refusal(
+                        "Missing prior proof or invalid control.".into(),
+                    )),
+                };
+                self.expedition.floor12.foe.gate_passed = self.expedition.floor12_foe_gate();
+                match result {
+                    Ok(s) => self.say(StatusKind::Info, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
             }
             El::F11Prediction(row) => {
                 if self.screen == Screen::Floor11Chamber(0)
@@ -9023,6 +9125,20 @@ impl Game {
                                 "\nFiled: beats {}/6 walked; the storm is unjudged.",
                                 w.storm.iter().filter(|v| **v).count()
                             ));
+                        }
+                    } else if index == 4 {
+                        body.push_str(&format!(
+                            "The stream both roads carry: {:?} — one driver, two deliveries.\n",
+                            content::ROAD_STREAM
+                        ));
+                        let w = &self.expedition.floor12.chambers[4].work;
+                        if w.roads.iter().any(|v| *v) {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::cell_roads_comparison(&w.roads, w.readings_match)
+                            ));
+                        } else {
+                            body.push_str("\nFiled: neither road run.");
                         }
                     }
                     body
@@ -14569,16 +14685,76 @@ pub fn floor11_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
     out
 }
 
+/// Pointer actions for Floor 12's FOE screen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CellAction {
+    Exhibit(u8),
+    LogLine(u8),
+    Part(u8),
+    OfferHalf,
+}
+
 /// Pointer controls for Floor 12's FOE, with authored labels.
-/// Step 1 lands the return row; the exhibits and filings land
-/// with Step 4.
 pub fn floor12_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
-    let _ = game;
-    vec![(
+    use CellAction::*;
+    let f = &game.expedition.floor12.foe;
+    let mut out = vec![(
         El::F12Return,
         geom::floor12_return(),
         "Return to the Cell".to_string(),
-    )]
+    )];
+    for (i, name) in content::F12_FOE_EXHIBITS.iter().enumerate() {
+        out.push((
+            El::F12Foe(Exhibit(i as u8)),
+            Rect::new(380.0, 150.0 + i as f32 * 44.0, 376.0, 36.0),
+            format!(
+                "{}: {} {}",
+                i + 1,
+                name,
+                if f.exhibits[i] { "SEEN" } else { "" }
+            ),
+        ));
+    }
+    for i in 0..5usize {
+        out.push((
+            El::F12Foe(LogLine(i as u8)),
+            Rect::new(380.0, 294.0 + i as f32 * 38.0, 376.0, 34.0),
+            format!(
+                "Log line {} — bells {}: {}",
+                i + 1,
+                content::BOOT_LOG_BELLS[i],
+                if f.log[i] { "WALKED" } else { "not walked" }
+            ),
+        ));
+    }
+    out.push((
+        El::F12Foe(OfferHalf),
+        Rect::new(808.0, 148.0, 436.0, 34.0),
+        format!(
+            "Offer the gate a half-built dwelling: {}",
+            if f.half_refused {
+                "REFUSED"
+            } else {
+                "not offered"
+            }
+        ),
+    ));
+    for (i, part) in content::FOE_PARTS.iter().enumerate() {
+        out.push((
+            El::F12Foe(Part(i as u8)),
+            Rect::new(808.0, 190.0 + i as f32 * 34.0, 436.0, 30.0),
+            format!(
+                "Assemble {} under the one contract: {}",
+                part,
+                if f.parts[i] {
+                    "ASSEMBLED"
+                } else {
+                    "not assembled"
+                }
+            ),
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -15832,8 +16008,8 @@ mod floor12_scaffold_gui_tests {
         g.pointer_up(door4.cx(), door4.cy());
         assert_eq!(g.screen, Screen::Floor12Hub);
         assert!(
-            g.status.contains("awaits its commissioned trial"),
-            "frontier refusal: {}",
+            g.status.contains("Repair the prior chamber first"),
+            "ordered-door refusal: {}",
             g.status
         );
     }
@@ -16158,7 +16334,7 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
 /// the frontier grows per step (Step 1: none — every chamber
 /// door reports its trial pending).
 fn floor12_frontier() -> usize {
-    4
+    5
 }
 
 /// Floor 12's shared draw/hit-test surface; the shell draws
@@ -16282,6 +16458,30 @@ pub fn floor12_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
             El::F12Judge,
             Rect::new(808.0, 410.0, 440.0, 34.0),
             "Judge the storm".into(),
+        ));
+    } else if chamber == 4 {
+        for (i, road) in content::ROAD_NAMES.iter().enumerate() {
+            out.push((
+                El::F12Road(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 38.0, 440.0, 34.0),
+                format!(
+                    "Run the driver on {}: {}",
+                    road,
+                    if w.roads[i] { "RUN" } else { "not run" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Compare,
+            Rect::new(808.0, 266.0, 440.0, 34.0),
+            format!(
+                "Compare the readings: {}",
+                if w.readings_match {
+                    "EQUAL"
+                } else {
+                    "not compared"
+                }
+            ),
         ));
     }
     out
@@ -17337,5 +17537,213 @@ mod floor12_step3_gui_tests {
             "kind-naming refusal: {}",
             g.status
         );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step4_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("element not laid out: {el:?}"))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+    }
+    fn earn_quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        for i in 0..6u8 {
+            if crate::content::CELL_AUDIT_KEY[usize::from(i)] == 1 {
+                click(g, El::F12Audit(i));
+            }
+        }
+        click(g, El::F12Port);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_panic(g: &mut Game) {
+        click(g, El::Floor12Door(1));
+        for step in 0..3u8 {
+            click(g, El::F12Boot(step));
+        }
+        click(g, El::F12Panic);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_door(g: &mut Game) {
+        click(g, El::Floor12Door(2));
+        for touch in 0..4u8 {
+            click(g, El::F12Op(touch));
+        }
+        click(g, El::F12Twin);
+        click(g, El::F12NameClass(crate::content::DOOR_CLASS_INDEX));
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_storm(g: &mut Game) {
+        click(g, El::Floor12Door(3));
+        for beat in 0..6u8 {
+            click(g, El::F12Beat(beat));
+        }
+        click(g, El::F12Judge);
+        click(g, El::OverlayClose);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_roads(g: &mut Game) {
+        click(g, El::Floor12Door(4));
+        click(g, El::F12Watch);
+        click(g, El::OverlayClose);
+        click(g, El::F12Road(0));
+        click(g, El::F12Road(1));
+        click(g, El::F12Compare);
+        click(g, El::OverlayClose);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_all(g: &mut Game) {
+        earn_quarry(g);
+        earn_panic(g);
+        earn_door(g);
+        earn_storm(g);
+        earn_roads(g);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 5);
+    }
+    // validation: the Two Roads Driver is earned by pointer
+    // alone and roundtrips.
+    #[test]
+    fn two_roads_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        earn_storm(&mut g);
+        earn_roads(&mut g);
+        let w = &g.expedition.floor12.chambers[4].work;
+        assert_eq!(w.roads, [true; 2]);
+        assert!(w.readings_match);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: comparing with fewer than two readings
+    // refuses, and filing before comparing names the kinds.
+    #[test]
+    fn two_roads_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        earn_storm(&mut g);
+        click(&mut g, El::Floor12Door(4));
+        click(&mut g, El::F12Compare);
+        assert!(!g.expedition.floor12.chambers[4].work.readings_match);
+        assert!(
+            g.status.contains("both roads"),
+            "compare refusal: {}",
+            g.status
+        );
+        click(&mut g, El::F12Road(0));
+        click(&mut g, El::F12Road(1));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[4].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("EQUAL READINGS"),
+            "kind-naming refusal: {}",
+            g.status
+        );
+    }
+    // validation: the FOE falls by pointer alone — exhibits,
+    // log, refusal, parts, prove, seal — and the floor
+    // completes with stone and loot recorded.
+    #[test]
+    fn foe_pointer_fall_completes_the_floor() {
+        let mut g = ready();
+        earn_all(&mut g);
+        click(&mut g, El::DoorFoe12);
+        assert_eq!(g.screen, Screen::Floor12Foe);
+        for i in 0..3u8 {
+            click(&mut g, El::F12Foe(CellAction::Exhibit(i)));
+        }
+        for i in 0..5u8 {
+            click(&mut g, El::F12Foe(CellAction::LogLine(i)));
+        }
+        click(&mut g, El::F12Foe(CellAction::OfferHalf));
+        assert!(g.expedition.floor12.foe.half_refused);
+        assert!(
+            g.status.contains("wholes only"),
+            "half refusal exhibited: {}",
+            g.status
+        );
+        for i in 0..4u8 {
+            click(&mut g, El::F12Foe(CellAction::Part(i)));
+        }
+        assert!(g.expedition.floor12.foe.gate_passed);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Exposed);
+        click(&mut g, El::Seal);
+        click(&mut g, El::SealConfirm);
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Fallen);
+        assert!(g.expedition.floor12_complete());
+        assert!(
+            g.expedition
+                .codex
+                .iter()
+                .any(|s| s == crate::content::CELLSTONE_TEXT)
+        );
+        assert!(
+            g.expedition
+                .pack
+                .iter()
+                .any(|s| s == "The Anchorite's Cell")
+        );
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: the foe's filings refuse out of order —
+    // log before exhibits, parts before the log, prove
+    // before the gate.
+    #[test]
+    fn foe_filings_refuse_out_of_order() {
+        let mut g = ready();
+        earn_all(&mut g);
+        click(&mut g, El::DoorFoe12);
+        click(&mut g, El::F12Foe(CellAction::Exhibit(1)));
+        assert!(!g.expedition.floor12.foe.exhibits[1]);
+        assert!(g.status.contains("First exhibit"), "sequence: {}", g.status);
+        click(&mut g, El::F12Foe(CellAction::LogLine(0)));
+        assert!(!g.expedition.floor12.foe.log[0]);
+        click(&mut g, El::F12Foe(CellAction::Exhibit(0)));
+        click(&mut g, El::F12Foe(CellAction::Exhibit(1)));
+        click(&mut g, El::F12Foe(CellAction::Exhibit(2)));
+        click(&mut g, El::F12Foe(CellAction::Part(0)));
+        assert!(!g.expedition.floor12.foe.parts[0]);
+        click(&mut g, El::F12Foe(CellAction::LogLine(2)));
+        assert!(!g.expedition.floor12.foe.log[2]);
+        assert!(g.status.contains("in order"), "log order: {}", g.status);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Standing);
     }
 }
