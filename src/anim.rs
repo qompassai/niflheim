@@ -288,6 +288,19 @@ pub struct StageState {
     /// A look target's facing for this frame, when a look
     /// beat overrides the kept facing (the FOE lamp glance).
     pub look: Option<Facing>,
+    /// The foe-room entry look (scene R3-S3): the glance
+    /// generalises — on first resting in the foe room each
+    /// visit the delver pauses and looks at the Hoard
+    /// before the periodic glance takes over. Cleared on
+    /// every screen change by the track system.
+    pub foe_looked: bool,
+    /// The keeper's acknowledge (scene R3-S3): (start tick,
+    /// signed direction toward the delver) when she notices
+    /// him enter or cross her room.
+    pub ack: Option<(u64, f32)>,
+    /// The delver's side of the keeper's ground point at the
+    /// last acknowledge check, for the crossing trigger.
+    pub ack_side: f32,
 }
 
 impl Default for StageState {
@@ -311,6 +324,9 @@ impl Default for StageState {
             face: Facing::Down,
             turn: None,
             look: None,
+            foe_looked: false,
+            ack: None,
+            ack_side: 0.0,
         }
     }
 }
