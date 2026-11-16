@@ -1,31 +1,36 @@
-//! The simulation kernel: owns the placeholder walker and the RNG and
-//! advances strictly by explicit tick calls. A `Sim` is a pure function
-//! of (seed, inputs): it reads no clock, no environment, and no global
-//! state, so a transcript replay is exact on any machine (SPEC
-//! sections 4-5).
+//! The simulation kernel: owns the traversal system and the RNG and
+//! advances strictly by explicit tick calls. A `Sim` is a pure
+//! function of (seed, inputs): it reads no clock, no environment,
+//! and no global state, so a transcript replay is exact on any
+//! machine (SPEC sections 4-5).
 
 use serde::{Deserialize, Serialize};
 
 use crate::rng::Rng64;
-use crate::walker::{Direction, GridWalker};
+use crate::traversal::{Direction, Grid, InputOutcome, Phase, Traversal, Turn};
 
 /// Placeholder spawn cell (the real traversal system owns spawning
-/// from S3; S0 needs one fixed, central cell).
+/// from data at later stages; S3 rung 1 needs one fixed, central
+/// cell of the placeholder world).
 const SPAWN_CELL: (i32, i32) = (3, 3);
 
-/// One tick of player intent. A transcript is a sequence of these, one
-/// per tick (SPEC section 5 replay substrate).
+/// One tick of player intent. A transcript is a sequence of these,
+/// one per tick (SPEC section 5 replay substrate).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub enum Input {
     /// No action this tick.
     Wait,
-    /// Attempt to step one tile in the given direction.
+    /// Attempt to step one tile in the given (absolute) direction.
+    /// Stepping never changes facing.
     Step(Direction),
+    /// Attempt a quarter turn in the given direction.
+    Turn(Turn),
 }
 
-/// A 64-bit FNV-1a fingerprint of the full simulation state, over the
-/// canonical byte layout documented on [`Sim::state_hash`]. Two states
-/// with the same hash are treated as identical by the replay gates.
+/// A 64-bit FNV-1a fingerprint of the full simulation state, over
+/// the canonical byte layout documented on [`Sim::state_hash`].
+/// Two states with the same hash are treated as identical by the
+/// replay gates.
 pub type StateHash = u64;
 
 /// FNV-1a 64 offset basis.
@@ -36,31 +41,40 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01B3;
 /// The deterministic simulation.
 ///
 /// Tick contract, in order, per [`Sim::step`] call:
-/// 1. the input is applied (an accepted step starts a glide);
-/// 2. the walker advances one tick (a glide started this tick advances
-///    too, so a crossing consumes exactly `GLIDE_TICKS_PER_TILE` ticks
-///    including the issuing tick);
+/// 1. the input is evaluated against the traversal machine (an
+///    accepted action starts its phase; a blocked or rejected
+///    action changes nothing) and its typed outcome is returned;
+/// 2. the traversal machine advances one tick (a phase started this
+///    tick advances too, so a crossing consumes exactly
+///    `STEP_TICKS_PER_TILE` ticks including the issuing tick);
 /// 3. one RNG draw folds into the kernel entropy trace — S0's proof
-///    that the RNG stream is part of the deterministic state (future
-///    systems draw from the same stream);
+///    that the RNG stream is part of the deterministic state
+///    (future systems draw from the same stream);
 /// 4. the tick counter increments.
 pub struct Sim {
     seed: u64,
     tick: u64,
     rng: Rng64,
     rng_trace: u64,
-    walker: GridWalker,
+    traversal: Traversal,
 }
 
 impl Sim {
-    /// Creates a simulation at tick 0 from `seed`.
+    /// Creates a simulation at tick 0 from `seed`, the party
+    /// standing at the placeholder world's spawn cell, facing
+    /// north.
     pub fn new(seed: u64) -> Self {
         Self {
             seed,
             tick: 0,
             rng: Rng64::new(seed),
             rng_trace: 0,
-            walker: GridWalker::new(SPAWN_CELL.0, SPAWN_CELL.1),
+            traversal: Traversal::new(
+                Grid::placeholder(),
+                SPAWN_CELL.0,
+                SPAWN_CELL.1,
+                Direction::North,
+            ),
         }
     }
 
@@ -71,14 +85,14 @@ impl Sim {
         tick: u64,
         rng: Rng64,
         rng_trace: u64,
-        walker: GridWalker,
+        traversal: Traversal,
     ) -> Self {
         Self {
             seed,
             tick,
             rng,
             rng_trace,
-            walker,
+            traversal,
         }
     }
 
@@ -92,9 +106,9 @@ impl Sim {
         self.tick
     }
 
-    /// The placeholder walker (read-only; systems mutate via `step`).
-    pub fn walker(&self) -> &GridWalker {
-        &self.walker
+    /// The traversal system (read-only; systems mutate via `step`).
+    pub fn traversal(&self) -> &Traversal {
+        &self.traversal
     }
 
     /// Raw RNG state, for save snapshots.
@@ -108,18 +122,22 @@ impl Sim {
     }
 
     /// Advances the simulation by exactly one tick under `input`
-    /// (see the type-level contract for the per-tick order).
-    pub fn step(&mut self, input: Input) {
-        if let Input::Step(dir) = input {
-            self.walker.try_step(dir);
-        }
-        self.walker.advance_tick();
+    /// (see the type-level contract for the per-tick order) and
+    /// returns the input's typed outcome.
+    pub fn step(&mut self, input: Input) -> InputOutcome {
+        let outcome = match input {
+            Input::Wait => InputOutcome::Accepted,
+            Input::Step(dir) => self.traversal.try_step(dir),
+            Input::Turn(turn) => self.traversal.try_turn(turn),
+        };
+        self.traversal.advance_tick();
         self.rng_trace = self.rng_trace.wrapping_add(self.rng.next_u64());
         self.tick += 1;
+        outcome
     }
 
-    /// Runs a whole input slice, one input per tick, and returns the
-    /// final state hash.
+    /// Runs a whole input slice, one input per tick, and returns
+    /// the final state hash.
     pub fn run(&mut self, inputs: &[Input]) -> StateHash {
         for &input in inputs {
             self.step(input);
@@ -127,36 +145,108 @@ impl Sim {
         self.state_hash()
     }
 
-    /// The state hash: FNV-1a 64 over this canonical byte layout, in
-    /// order, all integers little-endian — seed (8), tick (8), RNG
-    /// state (8), RNG trace (8), walker cell x (4), cell y (4),
-    /// facing code (1), glide direction code (1, 0xFF when standing),
-    /// glide progress ticks (4). The layout is a contract: changing it
-    /// changes every recorded transcript hash.
+    /// The state hash: FNV-1a 64 over this canonical byte layout,
+    /// in order, all integers little-endian — seed (8), tick (8),
+    /// RNG state (8), RNG trace (8), grid width (4), grid height
+    /// (4), wall bitset (512), party cell x (4), cell y (4), facing
+    /// code (1), phase tag (1: 0 idle, 1 stepping, 2 move-wait,
+    /// 3 turning, 4 settling) plus the phase payload (stepping:
+    /// direction code (1) + progress ticks (4); move-wait:
+    /// remaining ticks (4); turning: target code (1) + progress
+    /// ticks (4); settling: remaining ticks (4); idle: none), then
+    /// the chart bytes (one code per cell, row-major). The layout
+    /// is a contract: changing it changes every recorded transcript
+    /// hash. (The S0 placeholder layout was superseded when S3
+    /// rung 1 replaced the placeholder walker with the traversal
+    /// system; S0 transcripts were programme-internal test fixtures,
+    /// not shipped data.)
     pub fn state_hash(&self) -> StateHash {
-        let mut bytes = [0u8; 46];
-        bytes[0..8].copy_from_slice(&self.seed.to_le_bytes());
-        bytes[8..16].copy_from_slice(&self.tick.to_le_bytes());
-        bytes[16..24].copy_from_slice(&self.rng.state().to_le_bytes());
-        bytes[24..32].copy_from_slice(&self.rng_trace.to_le_bytes());
-        let (cell_x, cell_y) = self.walker.cell();
-        bytes[32..36].copy_from_slice(&cell_x.to_le_bytes());
-        bytes[36..40].copy_from_slice(&cell_y.to_le_bytes());
-        bytes[40] = self.walker.facing().code();
-        bytes[41] = self.walker.glide_direction().map_or(0xFF, Direction::code);
-        bytes[42..46].copy_from_slice(&self.walker.glide_progress_ticks().to_le_bytes());
-        fnv1a(&bytes)
+        let mut hash = Fnv1a::new();
+        hash.write_u64(self.seed);
+        hash.write_u64(self.tick);
+        hash.write_u64(self.rng.state());
+        hash.write_u64(self.rng_trace);
+        let grid = self.traversal.grid();
+        hash.write_u32(grid.width_tiles());
+        hash.write_u32(grid.height_tiles());
+        for word in grid.wall_bits() {
+            hash.write_u64(*word);
+        }
+        let (cell_x, cell_y) = self.traversal.cell();
+        hash.write_i32(cell_x);
+        hash.write_i32(cell_y);
+        hash.write_u8(self.traversal.facing().code());
+        match self.traversal.phase() {
+            Phase::Idle => hash.write_u8(0),
+            Phase::Stepping {
+                dir,
+                progress_ticks,
+            } => {
+                hash.write_u8(1);
+                hash.write_u8(dir.code());
+                hash.write_u32(progress_ticks);
+            }
+            Phase::MoveWait { remaining_ticks } => {
+                hash.write_u8(2);
+                hash.write_u32(remaining_ticks);
+            }
+            Phase::Turning {
+                target,
+                progress_ticks,
+            } => {
+                hash.write_u8(3);
+                hash.write_u8(target.code());
+                hash.write_u32(progress_ticks);
+            }
+            Phase::Settling { remaining_ticks } => {
+                hash.write_u8(4);
+                hash.write_u32(remaining_ticks);
+            }
+        }
+        hash.write(self.traversal.chart().bytes());
+        hash.finish()
     }
 }
 
-/// FNV-1a 64 over `bytes`. Chosen for stability, not collision
-/// resistance: replay gates compare states inside one programme, and
-/// the algorithm must never change under a recorded transcript.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for &byte in bytes {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
+/// FNV-1a 64, fed incrementally. Chosen for stability, not
+/// collision resistance: replay gates compare states inside one
+/// programme, and the algorithm must never change under a recorded
+/// transcript.
+struct Fnv1a {
+    hash: u64,
+}
+
+impl Fnv1a {
+    fn new() -> Self {
+        Self {
+            hash: FNV_OFFSET_BASIS,
+        }
     }
-    hash
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.hash ^= u64::from(byte);
+            self.hash = self.hash.wrapping_mul(FNV_PRIME);
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.write(&value.to_le_bytes());
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.write(&value.to_le_bytes());
+    }
+
+    fn write_i32(&mut self, value: i32) {
+        self.write(&value.to_le_bytes());
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.write(&value.to_le_bytes());
+    }
+
+    fn finish(self) -> u64 {
+        self.hash
+    }
 }

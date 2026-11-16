@@ -1,40 +1,59 @@
-//! The S0 determinism harness (SPEC sections 4-5): the programme's
-//! exit gate for this stage. A scripted input sequence must replay
-//! byte-identical — same final state hash — on every run, and the hash
-//! must not move when the same inputs are delivered at a different
-//! wall-clock pace (the simulation reads no clock).
+//! The determinism harness (SPEC sections 4-5): the programme's
+//! exit gate for every stage. A scripted input sequence must
+//! replay byte-identical — same final state hash — on every run,
+//! and the hash must not move when the same inputs are delivered
+//! at a different wall-clock pace (the simulation reads no clock).
 //!
-//! Split per the estate's standing rule: half validation (the contract
-//! holds), half adversarial (boundaries, edge seeds, corruption).
+//! Split per the estate's standing rule: half validation (the
+//! contract holds), half adversarial (boundaries, edge seeds,
+//! corruption).
 
 use std::thread::sleep;
 use std::time::Duration;
 
-use etrian_core::{Direction, Input, MAX_TRANSCRIPT_TICKS, Sim, Transcript, TranscriptError};
+use etrian_core::{Direction, Input, MAX_TRANSCRIPT_TICKS, Sim, Transcript, TranscriptError, Turn};
 
-/// The scripted sequence the harness replays: a square patrol with
-/// waits, wall bumps at the spawn row, and dropped mid-glide inputs —
-/// every walker behaviour in one fixed script.
+/// One step leg: the step plus the 32 waits its glide (32 ticks)
+/// and post-step wait (1 tick) consume, so the next leg starts at
+/// rest. S3 rung 1 budgets (traversal spec).
+fn leg_step(inputs: &mut Vec<Input>, dir: Direction) {
+    inputs.push(Input::Step(dir));
+    for _ in 0..32 {
+        inputs.push(Input::Wait);
+    }
+}
+
+/// One turn leg: the turn plus the 29 waits its rotate (18 ticks)
+/// and settle (12 ticks) consume.
+fn leg_turn(inputs: &mut Vec<Input>, turn: Turn) {
+    inputs.push(Input::Turn(turn));
+    for _ in 0..29 {
+        inputs.push(Input::Wait);
+    }
+}
+
+/// The scripted sequence the harness replays: steps in every
+/// direction, quarter turns (including a 180 in two turns), a
+/// blocked step against the placeholder world's perimeter wall,
+/// and an idle tail — every traversal behaviour in one fixed
+/// script, starting and ending at rest.
 fn script() -> Vec<Input> {
     let mut inputs = Vec::new();
-    let mut leg = |dir: Direction| {
-        inputs.push(Input::Step(dir));
-        // A step issued mid-glide must be dropped; include one per leg.
-        inputs.push(Input::Step(Direction::North));
-        for _ in 0..14 {
-            inputs.push(Input::Wait);
-        }
-    };
-    leg(Direction::East);
-    leg(Direction::South);
-    leg(Direction::West);
-    leg(Direction::North);
-    // The patrol ends back at the spawn cell. Walk to the north wall,
-    // bump it (the step is refused, state unchanged), then idle.
-    leg(Direction::North);
-    leg(Direction::North);
-    leg(Direction::North);
-    inputs.push(Input::Step(Direction::North));
+    leg_step(&mut inputs, Direction::East);
+    leg_step(&mut inputs, Direction::East);
+    leg_turn(&mut inputs, Turn::Right);
+    leg_step(&mut inputs, Direction::South);
+    leg_turn(&mut inputs, Turn::Right);
+    leg_step(&mut inputs, Direction::West);
+    leg_step(&mut inputs, Direction::West);
+    leg_step(&mut inputs, Direction::West);
+    leg_step(&mut inputs, Direction::West);
+    // At (1, 4) facing south: one more west step is blocked by the
+    // perimeter wall and resolves in its own tick.
+    inputs.push(Input::Step(Direction::West));
+    leg_turn(&mut inputs, Turn::Left);
+    leg_turn(&mut inputs, Turn::Left);
+    leg_step(&mut inputs, Direction::North);
     for _ in 0..40 {
         inputs.push(Input::Wait);
     }
@@ -70,19 +89,20 @@ fn hash_is_independent_of_wall_clock_pace() {
     assert_eq!(paced.tick(), burst.tick());
 }
 
-/// A tile crossing lands after exactly 16 ticks of input, per the
-/// dossier's measured glide (DOSSIER section 3.1).
+/// A tile crossing lands after exactly 32 ticks of input, per the
+/// recovered step duration (traversal spec; DECODER-REPORT
+/// section 4.3).
 #[test]
-fn crossing_lands_on_the_sixteenth_tick() {
+fn crossing_lands_on_the_thirtysecond_tick() {
     let mut sim = Sim::new(1);
-    let (start_x, start_y) = sim.walker().cell();
+    let (start_x, start_y) = sim.traversal().cell();
     sim.step(Input::Step(Direction::East));
-    for _ in 0..14 {
+    for _ in 0..30 {
         sim.step(Input::Wait);
-        assert_eq!(sim.walker().cell(), (start_x, start_y));
+        assert_eq!(sim.traversal().cell(), (start_x, start_y));
     }
     sim.step(Input::Wait);
-    assert_eq!(sim.walker().cell(), (start_x + 1, start_y));
+    assert_eq!(sim.traversal().cell(), (start_x + 1, start_y));
 }
 
 /// Transcripts survive a serde round trip and still verify.
@@ -105,7 +125,8 @@ fn empty_transcript_hashes_initial_state() {
     assert_eq!(recorded.verify(), Ok(recorded.final_hash));
 }
 
-/// Edge seeds (0, u64::MAX) replay deterministically and distinctly.
+/// Edge seeds (0, u64::MAX) replay deterministically and
+/// distinctly.
 #[test]
 fn edge_seeds_replay_deterministically() {
     let inputs = script();
@@ -121,11 +142,11 @@ fn edge_seeds_replay_deterministically() {
 }
 
 /// A transcript with one input flipped is rejected, not repaired.
-/// The flipped input is the final one: the patrol script is a closed
-/// loop, so an early flip can reroute the walker yet converge to the
-/// same final state — the tamper must be one that provably moves the
-/// end state (a south step on the last tick starts a glide the
-/// recorded run never made).
+/// The flipped input is the final one: the script's patrol legs
+/// can reroute the party yet converge to the same final state, so
+/// the tamper must be one that provably moves the end state — a
+/// south step on the last tick starts a glide the recorded run
+/// never made (the script ends at rest, so it is accepted).
 #[test]
 fn corrupted_input_is_rejected() {
     let mut tampered = Transcript::record(3, &script()).expect("within bound");
