@@ -46,7 +46,7 @@ struct Metrics {
 
 /// The bundled faces.
 #[derive(Resource)]
-struct Fonts {
+pub(crate) struct Fonts {
     regular: Handle<Font>,
     bold: Handle<Font>,
     mono: Handle<Font>,
@@ -56,17 +56,17 @@ struct Fonts {
 /// plates, the delver sprite, and the seven cues. The table Tier 2
 /// grows; loaded once in `setup()` beside the fonts.
 #[derive(Resource)]
-struct ArtAssets {
-    vista: Handle<Image>,
-    portrait: Handle<Image>,
-    token: Handle<Image>,
-    cue_click: Handle<AudioSource>,
-    cue_step: Handle<AudioSource>,
-    cue_proof: Handle<AudioSource>,
-    cue_refusal: Handle<AudioSource>,
-    cue_boss_fall: Handle<AudioSource>,
-    cue_delve: Handle<AudioSource>,
-    cue_extract: Handle<AudioSource>,
+pub(crate) struct ArtAssets {
+    pub(crate) vista: Handle<Image>,
+    pub(crate) portrait: Handle<Image>,
+    pub(crate) token: Handle<Image>,
+    pub(crate) cue_click: Handle<AudioSource>,
+    pub(crate) cue_step: Handle<AudioSource>,
+    pub(crate) cue_proof: Handle<AudioSource>,
+    pub(crate) cue_refusal: Handle<AudioSource>,
+    pub(crate) cue_boss_fall: Handle<AudioSource>,
+    pub(crate) cue_delve: Handle<AudioSource>,
+    pub(crate) cue_extract: Handle<AudioSource>,
 }
 
 /// The fixed 1280x800 stage node.
@@ -870,20 +870,20 @@ fn cue_system(
 // ---------------------------------------------------------------------------
 
 /// The shell palette as Bevy colours.
-struct Pal {
-    bg: Color,
-    panel: Color,
-    edge: Color,
-    floor_a: Color,
-    floor_b: Color,
-    ink: Color,
-    ink_dim: Color,
-    accent: Color,
-    card: Color,
-    good: Color,
-    bad: Color,
-    wax: Color,
-    dim: Color,
+pub(crate) struct Pal {
+    pub(crate) bg: Color,
+    pub(crate) panel: Color,
+    pub(crate) edge: Color,
+    pub(crate) floor_a: Color,
+    pub(crate) floor_b: Color,
+    pub(crate) ink: Color,
+    pub(crate) ink_dim: Color,
+    pub(crate) accent: Color,
+    pub(crate) card: Color,
+    pub(crate) good: Color,
+    pub(crate) bad: Color,
+    pub(crate) wax: Color,
+    pub(crate) dim: Color,
 }
 
 /// The palette for the current settings.
@@ -942,7 +942,7 @@ fn box_node(rect: Rect) -> Node {
 }
 
 /// Spawn a filled (optionally bordered, optionally rounded) box.
-fn spawn_box(
+pub(crate) fn spawn_box(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -989,7 +989,7 @@ fn spawn_image(
 /// Spawn a framed image plate: an edge-bordered backing box with
 /// the image inset on it — the shell's plate idiom (bible S5.2:
 /// art carries a declared frame).
-fn spawn_plate(
+pub(crate) fn spawn_plate(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1052,7 +1052,7 @@ fn spawn_text_face(
 
 /// Spawn a text run (regular or bold).
 #[allow(clippy::too_many_arguments)]
-fn spawn_text(
+pub(crate) fn spawn_text(
     commands: &mut Commands,
     parent: Entity,
     x: f32,
@@ -1105,7 +1105,7 @@ fn spawn_text_mono(
 
 /// Centred text over a rect's horizontal centre at a top offset.
 #[allow(clippy::too_many_arguments)]
-fn spawn_text_centered(
+pub(crate) fn spawn_text_centered(
     commands: &mut Commands,
     parent: Entity,
     cx: f32,
@@ -1134,7 +1134,7 @@ fn spawn_text_centered(
 
 /// Right-aligned text ending at `right`.
 #[allow(clippy::too_many_arguments)]
-fn spawn_text_right(
+pub(crate) fn spawn_text_right(
     commands: &mut Commands,
     parent: Entity,
     right: f32,
@@ -1162,7 +1162,7 @@ fn spawn_text_right(
 }
 
 /// A button: face, edge, centred bold label.
-fn spawn_button(
+pub(crate) fn spawn_button(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1305,7 +1305,7 @@ fn rebuild_now(
     );
     match game.screen {
         Screen::Title => build_title(commands, game, &pal, fonts, art, stage),
-        Screen::Hub => build_hub(commands, game, &pal, fonts, art, stage),
+        Screen::Hub => crate::scene::build_scene_hub(commands, game, &pal, fonts, art, stage),
         Screen::Floor2Hub => build_floor2_hub(commands, game, &pal, fonts, stage),
         Screen::Floor3Hub => build_floor3_hub(commands, game, &pal, fonts, stage),
         Screen::Floor4Hub => build_floor4_hub(commands, game, &pal, fonts, stage),
@@ -1366,7 +1366,13 @@ fn rebuild_now(
     }
     match game.overlay {
         Overlay::None => {}
-        Overlay::Reading(kind) => build_reading(commands, game, &pal, fonts, stage, kind),
+        Overlay::Reading(kind) => {
+            if game.screen == Screen::Hub && crate::scene::is_dialogue(kind) {
+                crate::scene::build_dialogue(commands, game, &pal, fonts, art, stage, kind)
+            } else {
+                build_reading(commands, game, &pal, fonts, stage, kind)
+            }
+        }
         Overlay::Map => build_map(commands, game, &pal, fonts, stage),
         Overlay::Log => build_log(commands, game, &pal, fonts, stage),
         Overlay::Pause => build_pause(commands, game, &pal, fonts, stage),
@@ -1518,7 +1524,13 @@ fn build_title(
 }
 
 /// The header band for room screens.
-fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+pub(crate) fn build_header(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
     use rects::*;
     spawn_box(commands, stage, HEADER, Some(pal.panel), None, 0.0);
     let title = match game.screen {
@@ -1754,7 +1766,13 @@ fn build_block(
 
 /// The bottom bar: verb chips and the status line. The status
 /// carries a glyph as well as a colour — never colour alone.
-fn build_bottom(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+pub(crate) fn build_bottom(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
     use rects::*;
     spawn_box(
         commands,
@@ -1865,7 +1883,7 @@ fn build_seal(
 }
 
 /// The panel's title block and the reset-proof control.
-fn build_panel_header(
+pub(crate) fn build_panel_header(
     commands: &mut Commands,
     pal: &Pal,
     fonts: &Fonts,
@@ -1989,413 +2007,8 @@ fn build_slot(
 }
 
 // ---------------------------------------------------------------------------
-// The floor hub.
+// The floor hub is composed as a scene now: crate::scene (D-1538 R1).
 // ---------------------------------------------------------------------------
-
-/// The hub: camp stone, five chamber doors, the FOE's door, the
-/// stairs, and the floor's progress in the panel.
-fn build_hub(
-    commands: &mut Commands,
-    game: &Game,
-    pal: &Pal,
-    fonts: &Fonts,
-    art: &ArtAssets,
-    stage: Entity,
-) {
-    build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Vaults — five chambers, the Hoard, and the stairs",
-    );
-    // Chamber doors along the top wall.
-    for (index, meta) in CHAMBERS.iter().enumerate() {
-        let rect = geom::door_chamber(index);
-        let state = game.expedition.chambers[index].state;
-        let locked =
-            index > 0 && game.expedition.chambers[index - 1].state != ChamberState::Repaired;
-        spawn_box(
-            commands,
-            stage,
-            rect,
-            Some(pal.card),
-            Some((2.0, pal.edge)),
-            0.0,
-        );
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 6.0,
-            rect.w,
-            &format!("CHAMBER {}", index + 1),
-            10.5,
-            true,
-            pal.ink,
-            fonts,
-        );
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 24.0,
-            rect.w - 8.0,
-            meta.name,
-            10.5,
-            false,
-            pal.ink,
-            fonts,
-        );
-        let (tag, color) = match state {
-            ChamberState::Repaired => ("REPAIRED", pal.good),
-            ChamberState::Diagnosed => ("PROOF FILED", pal.accent),
-            ChamberState::Unworked => {
-                if locked {
-                    ("BARRED", pal.ink_dim)
-                } else {
-                    ("", pal.ink_dim)
-                }
-            }
-        };
-        if !tag.is_empty() {
-            spawn_text_centered(
-                commands,
-                stage,
-                rect.cx(),
-                rect.y + 64.0,
-                rect.w,
-                tag,
-                10.5,
-                true,
-                color,
-                fonts,
-            );
-        }
-    }
-    // The camp stone.
-    let stone = geom::camp_stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "FLOOR",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    // The stairs door.
-    let stairs = geom::door_stairs();
-    spawn_box(
-        commands,
-        stage,
-        stairs,
-        Some(pal.card),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 34.0,
-        stairs.w,
-        "STAIRS",
-        13.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 56.0,
-        stairs.w,
-        "to Stratum II",
-        11.0,
-        false,
-        pal.ink_dim,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 76.0,
-        stairs.w,
-        "SHUT",
-        11.0,
-        true,
-        pal.bad,
-        fonts,
-    );
-    // The FOE's door.
-    let foe = geom::door_foe();
-    spawn_box(
-        commands,
-        stage,
-        foe,
-        Some(pal.card),
-        Some((2.5, pal.wax)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 26.0,
-        foe.w,
-        "THE BORROWED",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 46.0,
-        foe.w,
-        "HOARD",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    let (foe_tag, foe_color) = match game.expedition.foe.state {
-        FoeState::Standing => ("FOE · standing", pal.wax),
-        FoeState::Exposed => ("FOE · EXPOSED", pal.accent),
-        FoeState::Fallen => ("FOE · FALLEN", pal.good),
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 82.0,
-        foe.w,
-        foe_tag,
-        12.0,
-        true,
-        foe_color,
-        fonts,
-    );
-    // The Floor 2 door.
-    let floor2 = geom::door_floor2();
-    spawn_box(
-        commands,
-        stage,
-        floor2,
-        Some(pal.card),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 26.0,
-        floor2.w,
-        "FLOOR 2",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 48.0,
-        floor2.w - 16.0,
-        "The Menagerie Grounds",
-        11.0,
-        false,
-        pal.ink,
-        fonts,
-    );
-    let (floor2_tag, floor2_color) = if game.expedition.floor2_reachable() {
-        ("OPEN", pal.good)
-    } else {
-        ("BARRED", pal.bad)
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 82.0,
-        floor2.w,
-        floor2_tag,
-        12.0,
-        true,
-        floor2_color,
-        fonts,
-    );
-    // The panel: the floor's progress.
-    build_panel_header(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Lending Vaults",
-        "Keeper: the Oathwarden · Domain 1 — Ownership",
-    );
-    // The keeper's portrait plate (canon N1a, D-840) in the
-    // panel's lower band, at the image's native 4:5 (Tier 1).
-    // Floors 2-11 hubs get none: their keepers have no art yet,
-    // and one face on eleven hubs would be a lie the player sees.
-    spawn_plate(
-        commands,
-        stage,
-        Rect::new(1104.0, 478.0, 144.0, 180.0),
-        art.portrait.clone(),
-        pal,
-    );
-    let mut y = 150.0;
-    for (index, meta) in CHAMBERS.iter().enumerate() {
-        let chamber = &game.expedition.chambers[index];
-        let (mark, color) = match chamber.state {
-            ChamberState::Repaired => ("■", pal.good),
-            ChamberState::Diagnosed => ("●", pal.accent),
-            ChamberState::Unworked => ("○", pal.ink_dim),
-        };
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            y,
-            None,
-            mark,
-            14.0,
-            true,
-            color,
-            Justify::Left,
-            fonts,
-        );
-        spawn_text(
-            commands,
-            stage,
-            834.0,
-            y,
-            None,
-            &format!("Chamber {} — {}", index + 1, meta.name),
-            13.5,
-            false,
-            pal.ink,
-            Justify::Left,
-            fonts,
-        );
-        if chamber.facet {
-            spawn_text_right(
-                commands, stage, 1240.0, y, 120.0, "facet", 12.0, true, pal.accent, fonts,
-            );
-        }
-        y += 30.0;
-    }
-    let (foe_mark, foe_color) = match game.expedition.foe.state {
-        FoeState::Fallen => ("■", pal.good),
-        FoeState::Exposed => ("●", pal.accent),
-        FoeState::Standing => ("○", pal.ink_dim),
-    };
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        None,
-        foe_mark,
-        14.0,
-        true,
-        foe_color,
-        Justify::Left,
-        fonts,
-    );
-    spawn_text(
-        commands,
-        stage,
-        834.0,
-        y,
-        None,
-        "The Borrowed Hoard — FOE",
-        13.5,
-        true,
-        pal.ink,
-        Justify::Left,
-        fonts,
-    );
-    y += 44.0;
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        None,
-        "THE STAIRS GATE",
-        12.0,
-        true,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
-    );
-    y += 24.0;
-    for (lit, text) in game.expedition.stairs_clauses() {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            y,
-            Some(432.0),
-            &format!("{} {}", if lit { "[lit]" } else { "[unlit]" }, text),
-            11.5,
-            false,
-            if lit { pal.good } else { pal.ink_dim },
-            Justify::Left,
-            fonts,
-        );
-        y += 34.0;
-    }
-    if game.expedition.floor_complete() {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            560.0,
-            Some(280.0),
-            "FLOOR 1 CHARTED — every chamber repaired, the Hoard fallen, the chart drawn.",
-            13.0,
-            true,
-            pal.good,
-            Justify::Left,
-            fonts,
-        );
-    }
-    build_bottom(commands, game, pal, fonts, stage);
-}
 
 // ---------------------------------------------------------------------------
 // Chambers.
