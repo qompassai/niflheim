@@ -31,12 +31,17 @@ pub mod game;
 pub mod gate;
 pub mod platform;
 pub mod puzzles;
+#[cfg(feature = "gui")]
 pub mod shell;
 pub mod state;
+#[cfg(feature = "tui")]
+pub mod tui;
 
+#[cfg(feature = "gui")]
 use bevy::prelude::*;
 
 /// Mobile entry point (Android `android_main` via `#[bevy_main]`).
+#[cfg(feature = "gui")]
 #[bevy_main]
 pub fn main() {
     shell::run_app();
