@@ -206,6 +206,12 @@ pub fn run_app() {
                 anim_hoard_system,
                 anim_veil_system,
                 token_system,
+                (
+                    stage_track_system,
+                    stage_camera_system,
+                    stage_figures_system,
+                )
+                    .chain(),
                 metrics_system,
             )
                 .chain(),
@@ -477,11 +483,13 @@ fn editor_input(
 }
 
 /// Mouse: press/release through the shared pointer handlers.
+#[allow(clippy::too_many_arguments)]
 fn pointer_input(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     touch_active: Res<TouchActive>,
+    anim: Res<AnimState>,
     mut game: ResMut<GameRes>,
     mut cues: ResMut<CueState>,
     mut last: Local<Option<Vec2>>,
@@ -497,6 +505,7 @@ fn pointer_input(
         return;
     };
     let (x, y) = to_design(window, ui_scale.0, cursor.x, cursor.y);
+    let (x, y) = stage_translate(game, &anim, x, y);
     if buttons.just_pressed(MouseButton::Left) {
         game.pointer_down(x, y);
     } else if buttons.just_released(MouseButton::Left) {
@@ -515,6 +524,7 @@ fn touch_input(
     mut events: MessageReader<TouchInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
+    anim: Res<AnimState>,
     mut touch_active: ResMut<TouchActive>,
     mut game: ResMut<GameRes>,
     mut cues: ResMut<CueState>,
@@ -525,6 +535,7 @@ fn touch_input(
     let game = &mut game.0;
     for event in events.read() {
         let (x, y) = to_design(window, ui_scale.0, event.position.x, event.position.y);
+        let (x, y) = stage_translate(game, &anim, x, y);
         match event.phase {
             TouchPhase::Started => {
                 touch_active.0 = true;
@@ -752,13 +763,214 @@ fn token_system(
         if let Some(atlas) = &mut image.texture_atlas {
             atlas.index = index;
         }
-        let want = if game.0.token_visible() {
+        let want = if game.0.token_visible() && !crate::stage::is_stage_screen(game.0.screen) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
         if *visibility != want {
             *visibility = want;
+        }
+    }
+}
+
+/// Translate a rendered pointer position back through the
+/// stage projection (Scene R3-S): on a stage screen with no
+/// overlay standing, a click inside the room means the core
+/// point its stage position represents — a doorway's core
+/// point, or the floor cell under the lane mapping. Anything
+/// else passes through untouched.
+fn stage_translate(game: &Game, anim: &AnimState, x: f32, y: f32) -> (f32, f32) {
+    if !crate::stage::is_stage_screen(game.screen) || game.overlay != Overlay::None {
+        return (x, y);
+    }
+    let cam = anim.stage.camera.at(anim.tick, anim.reduced_motion);
+    crate::stage::stage_to_core(&anim.stage.hits, cam, (x, y)).unwrap_or((x, y))
+}
+
+/// Scene R3-S tracking: the stage's discrete edges, stamped
+/// with the folded tick — screen and overlay changes (a room
+/// change and a dialogue opening are beats for the keeper),
+/// movement start/stop for the gait's anticipation and settle,
+/// and the hit map for the current screen.
+fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
+    let game = &game.0;
+    let tick = anim.tick;
+    let st = &mut anim.stage;
+    if st.last_screen != Some(game.screen) {
+        st.last_screen = Some(game.screen);
+        st.screen_since = tick;
+        st.beat = Some(tick);
+        st.hits = if crate::stage::is_stage_screen(game.screen) {
+            crate::stage::hit_map(game)
+        } else {
+            Vec::new()
+        };
+    }
+    if st.last_overlay != Some(game.overlay) {
+        st.last_overlay = Some(game.overlay);
+        st.overlay_since = tick;
+        if game.overlay == Overlay::Reading(ReadingKind::FloorIntro) {
+            st.beat = Some(tick);
+        }
+    }
+    let px = game.player_px();
+    let moving = (px.0 - st.last_px.0).abs() > 0.01 || (px.1 - st.last_px.1).abs() > 0.01;
+    if moving && !st.moving {
+        st.move_start = Some(tick);
+    }
+    if !moving && st.moving {
+        st.move_stop = Some(tick);
+    }
+    st.moving = moving;
+    st.last_px = px;
+}
+
+/// Scene R3-S camera: ease the world node's transform toward
+/// the framing the game state asks for. A target that drifts
+/// past a threshold restarts the ease from wherever the camera
+/// currently stands, so a walking delver is followed with a
+/// lag and an idle room settles still.
+fn stage_camera_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut worlds: Query<&mut UiTransform, With<crate::stage::WorldNode>>,
+) {
+    let room = crate::game::rects::ROOM;
+    let target = crate::stage::desired_camera(&game.0, room);
+    let (tick, reduced) = (anim.tick, anim.reduced_motion);
+    let st = &mut anim.stage;
+    let drifted = (target.focus.0 - st.camera.to.focus.0).abs() > 16.0
+        || (target.focus.1 - st.camera.to.focus.1).abs() > 16.0
+        || (target.scale - st.camera.to.scale).abs() > 0.02;
+    if drifted {
+        st.camera.from = st.camera.at(tick, reduced);
+        st.camera.to = target;
+        st.camera.since = tick;
+    }
+    let cam = st.camera.at(tick, reduced);
+    let (tx, ty) = crate::stage::camera_translation(cam, room);
+    for mut transform in &mut worlds {
+        transform.translation = Val2::px(tx, ty);
+        transform.scale = Vec2::splat(cam.scale);
+    }
+}
+
+/// One figure's evaluated pose for this frame, from the game
+/// and the stage's tracked edges.
+fn evaluate_root(
+    game: &Game,
+    anim: &AnimState,
+    root: &crate::stage::FigureRoot,
+) -> crate::stage::FigurePose {
+    use crate::stage::{FigureSlot, HoardState, Perform};
+    let etick = anim.etick();
+    match root.slot {
+        FigureSlot::Keeper => crate::stage::evaluate_keeper_hub(&Perform {
+            beat: anim.stage.beat,
+            ..Perform::idle(etick)
+        }),
+        FigureSlot::ChamberKeeper => {
+            let index = match game.screen {
+                Screen::Chamber(i) => i,
+                _ => 0,
+            };
+            crate::stage::evaluate_keeper_chamber(&Perform {
+                diagnosed: game.expedition.chambers[index].state
+                    == crate::state::ChamberState::Diagnosed,
+                beat: anim.stage.beat,
+                ..Perform::idle(etick)
+            })
+        }
+        FigureSlot::Delver => {
+            let st = &anim.stage;
+            crate::stage::evaluate_delver(&Perform {
+                tick: etick,
+                gait_permille: ((anim.stride_units % crate::stage::GAIT_UNITS)
+                    / crate::stage::GAIT_UNITS
+                    * 1000.0) as u32,
+                moving: st.moving && !anim.reduced_motion,
+                since_move_start: st.move_start.map(|s| anim.tick.saturating_sub(s)),
+                since_move_stop: st.move_stop.map(|s| anim.tick.saturating_sub(s)),
+                facing: anim.facing,
+                beat: st.beat,
+                diagnosed: false,
+            })
+        }
+        FigureSlot::Hoard => {
+            let state = match game.expedition.foe.state {
+                crate::state::FoeState::Standing => HoardState::Standing,
+                crate::state::FoeState::Exposed => HoardState::Exposed,
+                crate::state::FoeState::Fallen => HoardState::Fallen,
+            };
+            crate::stage::evaluate_hoard(state, etick)
+        }
+    }
+}
+
+/// Scene R3-S performance: every figure root is performed
+/// from the folded tick — its root placed at its ground point
+/// (the delver's follows the core's player position through
+/// the lane mapping), its parts posed by the evaluator. A
+/// part's node is placed so its rendered centre lands where
+/// the pivot affine puts it: anchor plus the rotated, scaled
+/// offset of the rect centre from the pivot.
+fn stage_figures_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut roots: Query<
+        (
+            &crate::stage::FigureRoot,
+            &Children,
+            &mut Node,
+            &mut UiTransform,
+        ),
+        Without<crate::stage::PartNode>,
+    >,
+    mut parts: Query<
+        (
+            &crate::stage::PartNode,
+            &mut Node,
+            &mut UiTransform,
+            &mut BackgroundColor,
+        ),
+        Without<crate::stage::FigureRoot>,
+    >,
+) {
+    let game = &game.0;
+    for (root, children, mut node, mut transform) in &mut roots {
+        let pose = evaluate_root(game, &anim, root);
+        let (ground, depth) = if root.slot == crate::stage::FigureSlot::Delver {
+            crate::stage::delver_ground(game.player_px(), crate::game::rects::ROOM)
+        } else {
+            (root.ground, 1.0)
+        };
+        node.left = Val::Px(ground.0 + pose.root_dx);
+        node.top = Val::Px(ground.1 + pose.root_dy);
+        transform.scale = Vec2::new(depth * pose.root_sx, depth * pose.root_sy);
+        let defs = crate::stage::part_defs(root.kind);
+        for child in children.iter() {
+            let Ok((part, mut pnode, mut ptransform, mut bg)) = parts.get_mut(child) else {
+                continue;
+            };
+            let (Some(p), Some(def)) = (pose.parts.get(part.index), defs.get(part.index)) else {
+                continue;
+            };
+            let (ox, oy) = (
+                def.rect.0 + def.rect.2 / 2.0 - def.pivot.0,
+                def.rect.1 + def.rect.3 / 2.0 - def.pivot.1,
+            );
+            let rad = p.rot_deg.to_radians();
+            let (s, c) = (rad.sin(), rad.cos());
+            let centre = (
+                p.anchor.0 + c * (p.sx * ox) - s * (p.sy * oy),
+                p.anchor.1 + s * (p.sx * ox) + c * (p.sy * oy),
+            );
+            pnode.left = Val::Px(centre.0 - def.rect.2 / 2.0);
+            pnode.top = Val::Px(centre.1 - def.rect.3 / 2.0);
+            ptransform.rotation = Rot2::from_sin_cos(s, c);
+            ptransform.scale = Vec2::new(p.sx, p.sy);
+            bg.0 = part.base.with_alpha(p.opacity);
         }
     }
 }
@@ -1165,7 +1377,7 @@ pub(crate) fn spawn_box(
 /// Spawn an image plate in design coordinates. In high-contrast
 /// mode the plate is dimmed toward the background, so bright art
 /// cannot undercut the contrast the setting promises.
-fn spawn_image(
+pub(crate) fn spawn_image(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1590,8 +1802,8 @@ fn rebuild_now(
         Screen::Floor6Foe => build_floor6_foe(commands, game, &pal, fonts, stage),
         Screen::Floor8Foe => build_floor8_foe(commands, game, &pal, fonts, stage),
         Screen::Floor7Foe => build_floor7_foe(commands, game, &pal, fonts, stage),
-        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, stage, index),
-        Screen::Foe => build_foe(commands, game, &pal, fonts, stage),
+        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, art, stage, index),
+        Screen::Foe => build_foe(commands, game, &pal, fonts, art, stage),
         Screen::Floor2Foe => build_foe2(commands, game, &pal, fonts, stage),
     }
     match game.overlay {
@@ -1610,7 +1822,14 @@ fn rebuild_now(
         Overlay::Editor => build_editor(commands, game, &pal, fonts, stage),
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
     }
-    build_focus(commands, game, &pal, stage);
+    let stage_ring_drawn = crate::stage::is_stage_screen(game.screen)
+        && game.overlay == Overlay::None
+        && game
+            .focused_element()
+            .is_some_and(|el| crate::stage::hit_map(game).iter().any(|h| h.el == el));
+    if !stage_ring_drawn {
+        build_focus(commands, game, &pal, stage);
+    }
 }
 
 /// The keyboard focus outline around the focused element.
@@ -2758,6 +2977,7 @@ fn build_chamber(
     game: &Game,
     pal: &Pal,
     fonts: &Fonts,
+    art: &ArtAssets,
     stage: Entity,
     index: usize,
 ) {
@@ -2766,7 +2986,7 @@ fn build_chamber(
     // The room as a scene (scene R2): mechanism, keeper,
     // inscription stone — the panels below stand as they were.
     let chamber_spec = crate::scene::compose_chamber(game, index);
-    crate::scene::build_chamber_room(commands, pal, fonts, &chamber_spec, stage);
+    crate::scene::build_stage_chamber_room(commands, game, pal, fonts, art, &chamber_spec, stage);
     build_panel_header(commands, pal, fonts, stage, meta.name, meta.room);
     let progress = &game.expedition.chambers[index];
     if index == 3 {
@@ -6164,13 +6384,20 @@ fn build_c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stag
 // ---------------------------------------------------------------------------
 
 /// The Borrowed Hoard's chamber: the audit, the census, the gate.
-fn build_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+fn build_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    stage: Entity,
+) {
     build_header(commands, game, pal, fonts, stage);
     // The room as a scene (scene R2): the Hoard standing on
     // its ground, breathing while it stands — the encounter's
     // panels below stand as they were; the battle view is R3.
     let foe_spec = crate::scene::compose_foe_room(game);
-    crate::scene::build_foe_room(commands, pal, fonts, &foe_spec, stage);
+    crate::scene::build_stage_foe_room(commands, game, pal, fonts, art, &foe_spec, stage);
     build_panel_header(
         commands,
         pal,

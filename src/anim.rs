@@ -17,8 +17,9 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::game::{Rect, Screen};
+use crate::game::{Overlay, Rect, Screen};
 use crate::sprites::Facing;
+use crate::stage::{CameraRig, StageHit};
 
 /// The animation tick rate: 25 ticks per second, the TUI's.
 pub const TICKS_PER_SEC: u64 = 25;
@@ -223,6 +224,43 @@ pub struct TransitionVeil;
 /// the folded tick, the veil's run, each door's last known
 /// openness, and the delver's facing/stride (presentation
 /// only — none of this is saved or read by the core).
+/// Scene R3-S stage state: the camera rig, the current hit
+/// map, and the tick-stamped edges the stage systems read.
+/// Accumulated exactly like the door table — stamps are tick
+/// values, so every stage motion stays a pure function of the
+/// folded tick and the game's discrete history.
+pub struct StageState {
+    pub camera: CameraRig,
+    pub hits: Vec<StageHit>,
+    pub screen_since: u64,
+    pub overlay_since: u64,
+    pub last_screen: Option<Screen>,
+    pub last_overlay: Option<Overlay>,
+    pub moving: bool,
+    pub move_start: Option<u64>,
+    pub move_stop: Option<u64>,
+    pub last_px: (f32, f32),
+    pub beat: Option<u64>,
+}
+
+impl Default for StageState {
+    fn default() -> Self {
+        Self {
+            camera: CameraRig::REST,
+            hits: Vec::new(),
+            screen_since: 0,
+            overlay_since: 0,
+            last_screen: None,
+            last_overlay: None,
+            moving: false,
+            move_start: None,
+            move_stop: None,
+            last_px: (0.0, 0.0),
+            beat: None,
+        }
+    }
+}
+
 #[derive(Resource)]
 pub struct AnimState {
     /// The folded tick: advances at exactly 25 per second of
@@ -248,6 +286,8 @@ pub struct AnimState {
     pub last_px: Option<(f32, f32)>,
     /// The settings' reduced-motion flag, refreshed per frame.
     pub reduced_motion: bool,
+    /// The Stage idiom's state (Scene R3-S).
+    pub stage: StageState,
 }
 
 impl Default for AnimState {
@@ -263,6 +303,7 @@ impl Default for AnimState {
             stride_units: 0.0,
             last_px: None,
             reduced_motion: false,
+            stage: StageState::default(),
         }
     }
 }
