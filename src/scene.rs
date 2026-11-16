@@ -24,6 +24,16 @@
 //! at her post. The battle view is R3; other floors keep the
 //! panel shell.
 //!
+//! R3-S scope (the STAGE idiom, D-1548): R2's rooms were
+//! convicted at the Owner's eye — right data, dead idiom. The
+//! builders below recompose the same rooms as performed
+//! scenes: figures at stage scale driven by the `stage`
+//! evaluator (authored part sets, jobs, a performed gait), a
+//! living camera inside a clipped world node, doorways on the
+//! back wall, the vista as the room's far wall instead of a
+//! framed picture. The composer, the margin and the dialogue
+//! stand unchanged; the R2 room builders are superseded.
+//!
 //! One derivation worth naming: `Game::cell_blocked` is private,
 //! so the floor plan is derived the way the TUI derives its
 //! room — an element stands where its layout rect puts it — and
@@ -34,13 +44,14 @@
 
 use bevy::prelude::*;
 
-use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, HoardNode, MOTE_COUNT, MoteNode, SwayNode};
+use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MoteNode};
 use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
     ArtAssets, Fonts, Pal, build_bottom, build_header, build_panel_header, spawn_box, spawn_button,
-    spawn_plate, spawn_text, spawn_text_centered, spawn_text_right,
+    spawn_image, spawn_plate, spawn_text, spawn_text_centered, spawn_text_right,
 };
+use crate::stage::{self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, WorldNode};
 use crate::state::{ChamberState, FoeState};
 
 // ---------------------------------------------------------------------------
@@ -345,56 +356,6 @@ pub(crate) fn door_open(game: &Game, key: DoorKey) -> bool {
 // Drawing.
 // ---------------------------------------------------------------------------
 
-/// The room's shell, shared by every scene room: the panel,
-/// the floor plan in the stratum's two tones (the north row
-/// is the wall's face), the wall's base line, and the fore
-/// lip along the south edge.
-fn build_room_base(commands: &mut Commands, pal: &Pal, stage: Entity) {
-    use game::rects;
-    spawn_box(
-        commands,
-        stage,
-        rects::ROOM,
-        Some(pal.panel),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    for cy in 0..game::ROOM_ROWS {
-        for cx in 0..game::ROOM_COLS {
-            let cell = game::cell_rect(cx, cy);
-            if cy == 0 {
-                spawn_box(commands, stage, cell, Some(pal.card), None, 0.0);
-            } else {
-                let fill = if (cx + cy) % 2 == 0 {
-                    pal.floor_a
-                } else {
-                    pal.floor_b
-                };
-                spawn_box(commands, stage, cell, Some(fill), None, 0.0);
-            }
-        }
-    }
-    // The wall's base line, where wall meets floor.
-    spawn_box(
-        commands,
-        stage,
-        Rect::new(24.0, 144.0, 744.0, 3.0),
-        Some(pal.edge),
-        None,
-        0.0,
-    );
-    // Fore framing: a shadow strip along the south edge, the
-    // room's near lip.
-    spawn_box(
-        commands,
-        stage,
-        Rect::new(24.0, 626.0, 744.0, 16.0),
-        Some(pal.dim),
-        None,
-        0.0,
-    );
-}
-
 /// The room's dust: mote nodes the animation system drifts
 /// through the light. Spawned at rest; the field function
 /// places them on the first animated frame.
@@ -412,34 +373,6 @@ fn spawn_motes(commands: &mut Commands, stage: Entity) {
     }
 }
 
-/// The keeper's figure, standing with her hem at `hem_y`,
-/// centred on `cx`: robe, head, and the wax seal at the
-/// breast — a code-drawn PLACEHOLDER figure (canon art is the
-/// dialogue bust, N1a; the field sprite is the media lane's),
-/// given an idle sway by the animation layer.
-fn build_keeper_figure(commands: &mut Commands, stage: Entity, pal: &Pal, cx: f32, hem_y: f32) {
-    let robe = Rect::new(cx - 17.0, hem_y - 48.0, 34.0, 48.0);
-    let head = Rect::new(cx - 9.0, hem_y - 68.0, 18.0, 18.0);
-    let seal = Rect::new(cx - 4.0, hem_y - 32.0, 8.0, 8.0);
-    for (rect, fill, border, radius) in [
-        (robe, Some(pal.panel), Some((1.5, pal.edge)), 6.0),
-        (
-            head,
-            Some(Color::srgb_u8(232, 201, 175)),
-            Some((1.0, pal.ink_dim)),
-            7.0,
-        ),
-        (seal, Some(pal.wax), None, 3.0),
-    ] {
-        let part = spawn_box(commands, stage, rect, fill, border, radius);
-        commands.entity(part).insert(SwayNode {
-            base_left: rect.x,
-            base_top: rect.y,
-            phase: 0,
-        });
-    }
-}
-
 /// The Floor 1 hub as a scene: header, the room, the margin
 /// (floor progress and the chart dock), the bottom bar.
 pub(crate) fn build_scene_hub(
@@ -452,203 +385,9 @@ pub(crate) fn build_scene_hub(
 ) {
     let spec = compose(game);
     build_header(commands, game, pal, fonts, stage);
-    build_room(commands, pal, fonts, art, &spec, stage);
+    build_stage_hub_room(commands, game, pal, fonts, art, &spec, stage);
     build_margin(commands, game, pal, fonts, &spec, stage);
     build_bottom(commands, game, pal, fonts, stage);
-}
-
-/// The room itself: floor plan, the north wall and its mural,
-/// the doors standing at their core rects, the camp stone with
-/// its keeper, and the caption along the south edge.
-fn build_room(
-    commands: &mut Commands,
-    pal: &Pal,
-    fonts: &Fonts,
-    art: &ArtAssets,
-    spec: &SceneSpec,
-    stage: Entity,
-) {
-    build_room_base(commands, pal, stage);
-    // The mural: canon N2b (D-841), the stratum's back plate,
-    // hung on the north wall below the door row at its native
-    // 5:4, above the camp stone.
-    spawn_plate(
-        commands,
-        stage,
-        Rect::new(286.0, 160.0, 220.0, 176.0),
-        art.vista.clone(),
-        pal,
-    );
-    spawn_motes(commands, stage);
-    for door in &spec.doors {
-        build_door(commands, stage, door, pal, fonts);
-    }
-    build_camp(commands, stage, spec, pal, fonts);
-    spawn_text(
-        commands,
-        stage,
-        32.0,
-        646.0,
-        None,
-        spec.dressing.caption,
-        12.5,
-        false,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
-    );
-}
-
-/// One door standing in the room: a recessed slab with its
-/// title and name inscribed, and its state tag — inside the
-/// slab for the tall standing stones, beneath it for the
-/// chamber doors along the wall.
-fn build_door(commands: &mut Commands, stage: Entity, door: &DoorSpec, pal: &Pal, fonts: &Fonts) {
-    let rect = door.rect;
-    let edge = if door.wax_edge {
-        (2.5, pal.wax)
-    } else {
-        (2.0, pal.edge)
-    };
-    spawn_box(commands, stage, rect, Some(pal.card), Some(edge), 0.0);
-    let recess = Rect::new(rect.x + 6.0, rect.y + 6.0, rect.w - 12.0, rect.h - 12.0);
-    spawn_box(commands, stage, recess, Some(pal.floor_b), None, 0.0);
-    // The leaf: the slab standing in the doorway while the
-    // door is shut. The animation layer raises and lowers it
-    // as the door's state turns; the inscriptions are drawn
-    // after it, so they ride on its face.
-    let leaf = spawn_box(commands, stage, recess, Some(pal.panel), None, 0.0);
-    commands.entity(leaf).insert(DoorLeafNode {
-        key: door.key,
-        base: recess,
-    });
-    if rect.h > 100.0 {
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 26.0,
-            rect.w - 8.0,
-            &door.title,
-            14.0,
-            true,
-            pal.ink,
-            fonts,
-        );
-        if !door.sub.is_empty() {
-            spawn_text_centered(
-                commands,
-                stage,
-                rect.cx(),
-                rect.y + 48.0,
-                rect.w - 16.0,
-                &door.sub,
-                11.0,
-                false,
-                pal.ink,
-                fonts,
-            );
-        }
-        if let Some((tag, tone)) = &door.tag {
-            spawn_text_centered(
-                commands,
-                stage,
-                rect.cx(),
-                rect.y + 82.0,
-                rect.w,
-                tag,
-                12.0,
-                true,
-                tone.color(pal),
-                fonts,
-            );
-        }
-    } else {
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 6.0,
-            rect.w,
-            &door.title,
-            10.5,
-            true,
-            pal.ink,
-            fonts,
-        );
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 24.0,
-            rect.w - 8.0,
-            &door.sub,
-            10.5,
-            false,
-            pal.ink,
-            fonts,
-        );
-        if let Some((tag, tone)) = &door.tag {
-            spawn_text_centered(
-                commands,
-                stage,
-                rect.cx(),
-                rect.y + 64.0,
-                rect.w,
-                tag,
-                10.5,
-                true,
-                tone.color(pal),
-                fonts,
-            );
-        }
-    }
-}
-
-/// The camp stone and its keeper: a round dais on the floor,
-/// the keeper standing at its north edge — a hooded figure
-/// drawn from boxes, a code-drawn placeholder whose canon art
-/// is the dialogue bust (N1a serves faces, not field figures).
-fn build_camp(commands: &mut Commands, stage: Entity, spec: &SceneSpec, pal: &Pal, fonts: &Fonts) {
-    let stone = spec.camp;
-    let cx = stone.cx();
-    // The stone's glow: a halo the animation layer pulses.
-    let halo = spawn_box(
-        commands,
-        stage,
-        Rect::new(stone.x - 7.0, stone.y - 7.0, stone.w + 14.0, stone.h + 14.0),
-        Some(pal.wax),
-        None,
-        8.0,
-    );
-    commands.entity(halo).insert(GlowPulse {
-        phase: 0,
-        color: pal.wax,
-    });
-    // The keeper's figure, hem on the stone's south edge.
-    build_keeper_figure(commands, stage, pal, cx, stone.y + 18.0);
-    // The dais over the robe's hem: the keeper stands behind
-    // the stone.
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        31.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        cx,
-        stone.y + 68.0,
-        160.0,
-        spec.dressing.keeper_name,
-        10.0,
-        true,
-        pal.ink_dim,
-        fonts,
-    );
 }
 
 /// The margin: the floor's header, its chamber and FOE lines,
@@ -946,369 +685,6 @@ fn state_tone(state: ChamberState) -> Tone {
     }
 }
 
-/// The inscription stone, shared by the chamber and FOE
-/// rooms: the rule stone with its title inscribed beneath.
-fn build_inscription_stone(
-    commands: &mut Commands,
-    stage: Entity,
-    pal: &Pal,
-    fonts: &Fonts,
-    stone: Rect,
-    title: &str,
-) {
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "RULE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + stone.h + 6.0,
-        220.0,
-        title,
-        10.0,
-        false,
-        pal.ink_dim,
-        fonts,
-    );
-}
-
-/// The mechanism standing on its ground: housing, the state
-/// plate (which pulses while the seal wakes — a Diagnosed
-/// chamber), and the subject inscribed on its face.
-fn build_mechanism(
-    commands: &mut Commands,
-    stage: Entity,
-    pal: &Pal,
-    fonts: &Fonts,
-    spec: &ChamberSpec,
-) {
-    let ground = spec.ground;
-    spawn_box(
-        commands,
-        stage,
-        ground,
-        Some(pal.card),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    let housing = Rect::new(
-        ground.x + 10.0,
-        ground.y + 10.0,
-        ground.w - 20.0,
-        ground.h - 20.0,
-    );
-    spawn_box(
-        commands,
-        stage,
-        housing,
-        Some(pal.panel),
-        Some((1.5, pal.edge)),
-        0.0,
-    );
-    let plate = Rect::new(housing.cx() - 27.0, housing.y + 12.0, 54.0, 10.0);
-    let plate_entity = spawn_box(
-        commands,
-        stage,
-        plate,
-        Some(state_tone(spec.state).color(pal)),
-        None,
-        3.0,
-    );
-    if spec.state == ChamberState::Diagnosed {
-        commands.entity(plate_entity).insert(GlowPulse {
-            phase: 25,
-            color: pal.accent,
-        });
-    }
-    spawn_text_centered(
-        commands,
-        stage,
-        housing.cx(),
-        housing.y + 44.0,
-        housing.w - 8.0,
-        spec.subject,
-        12.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        housing.cx(),
-        housing.y + 64.0,
-        housing.w - 8.0,
-        "the demonstration",
-        10.5,
-        false,
-        pal.ink_dim,
-        fonts,
-    );
-}
-
-/// One Floor 1 chamber as a scene: the room, the mechanism,
-/// the keeper at the mechanism, the inscription stone.
-pub(crate) fn build_chamber_room(
-    commands: &mut Commands,
-    pal: &Pal,
-    fonts: &Fonts,
-    spec: &ChamberSpec,
-    stage: Entity,
-) {
-    build_room_base(commands, pal, stage);
-    spawn_motes(commands, stage);
-    build_mechanism(commands, stage, pal, fonts, spec);
-    // The keeper at her post, west of the mechanism's ground.
-    build_keeper_figure(
-        commands,
-        stage,
-        pal,
-        spec.ground.x - 26.0,
-        spec.ground.y + spec.ground.h + 2.0,
-    );
-    build_inscription_stone(
-        commands,
-        stage,
-        pal,
-        fonts,
-        spec.stone,
-        spec.inscription_title,
-    );
-    spawn_text(
-        commands,
-        stage,
-        32.0,
-        646.0,
-        None,
-        &spec.caption,
-        12.5,
-        false,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
-    );
-}
-
-/// The FOE room as a scene: the room, and the Borrowed Hoard
-/// standing on its ground — breathing on its Standing state
-/// (the animation layer's HoardNode), the seam open when
-/// Exposed, slumped and stilled when Fallen. The encounter's
-/// panels stand as they were; the battle view is R3.
-pub(crate) fn build_foe_room(
-    commands: &mut Commands,
-    pal: &Pal,
-    fonts: &Fonts,
-    spec: &FoeRoomSpec,
-    stage: Entity,
-) {
-    build_room_base(commands, pal, stage);
-    spawn_motes(commands, stage);
-    let ground = spec.ground;
-    spawn_box(
-        commands,
-        stage,
-        ground,
-        Some(pal.card),
-        Some((2.5, pal.wax)),
-        0.0,
-    );
-    match spec.state {
-        FoeState::Standing => {
-            let housing = Rect::new(
-                ground.x + 12.0,
-                ground.y + 12.0,
-                ground.w - 24.0,
-                ground.h - 24.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                housing,
-                Some(pal.panel),
-                Some((1.5, pal.edge)),
-                0.0,
-            );
-            spawn_text_centered(
-                commands,
-                stage,
-                housing.cx(),
-                housing.y + 8.0,
-                housing.w - 8.0,
-                "HOARD-ENGINE",
-                11.0,
-                true,
-                pal.ink,
-                fonts,
-            );
-            // The core: the Hoard's heart, breathing.
-            let core = Rect::new(housing.cx() - 22.0, housing.y + 34.0, 44.0, 56.0);
-            let core_entity = spawn_box(
-                commands,
-                stage,
-                core,
-                Some(Color::srgb_u8(120, 84, 96)),
-                Some((2.0, pal.wax)),
-                4.0,
-            );
-            commands
-                .entity(core_entity)
-                .insert(HoardNode { base: core });
-            spawn_box(
-                commands,
-                stage,
-                Rect::new(housing.cx() - 4.0, core.y + 24.0, 8.0, 8.0),
-                Some(pal.wax),
-                None,
-                3.0,
-            );
-        }
-        FoeState::Exposed => {
-            let housing = Rect::new(
-                ground.x + 12.0,
-                ground.y + 12.0,
-                ground.w - 24.0,
-                ground.h - 24.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                housing,
-                Some(pal.panel),
-                Some((1.5, pal.edge)),
-                0.0,
-            );
-            // The seam, open: a bright line across the housing,
-            // the two halves of the core parted around it.
-            spawn_box(
-                commands,
-                stage,
-                Rect::new(housing.x + 8.0, housing.cy() - 20.0, housing.w - 16.0, 30.0),
-                Some(Color::srgb_u8(120, 84, 96)),
-                Some((1.5, pal.wax)),
-                4.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                Rect::new(housing.x + 8.0, housing.cy() + 13.0, housing.w - 16.0, 30.0),
-                Some(Color::srgb_u8(120, 84, 96)),
-                Some((1.5, pal.wax)),
-                4.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                Rect::new(housing.x + 4.0, housing.cy() - 1.5, housing.w - 8.0, 3.0),
-                Some(pal.accent),
-                None,
-                0.0,
-            );
-            spawn_text_centered(
-                commands,
-                stage,
-                housing.cx(),
-                housing.y + 8.0,
-                housing.w - 8.0,
-                "EXPOSED",
-                11.0,
-                true,
-                pal.accent,
-                fonts,
-            );
-        }
-        FoeState::Fallen => {
-            // Slumped open and stilled: a low, wide housing on
-            // the ground, its core flat. No animation markers —
-            // a fallen mechanism does not breathe.
-            let housing = Rect::new(
-                ground.x + 10.0,
-                ground.y + ground.h - 54.0,
-                ground.w - 20.0,
-                42.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                housing,
-                Some(pal.floor_b),
-                Some((1.5, pal.ink_dim)),
-                0.0,
-            );
-            spawn_box(
-                commands,
-                stage,
-                Rect::new(housing.x + 14.0, housing.y + 14.0, housing.w - 28.0, 14.0),
-                Some(Color::srgb_u8(120, 84, 96)),
-                None,
-                3.0,
-            );
-            spawn_text_centered(
-                commands,
-                stage,
-                ground.cx(),
-                ground.y + 16.0,
-                ground.w - 8.0,
-                "FALLEN",
-                11.0,
-                true,
-                pal.good,
-                fonts,
-            );
-        }
-    }
-    build_inscription_stone(
-        commands,
-        stage,
-        pal,
-        fonts,
-        spec.stone,
-        "The Hoard's Inscription",
-    );
-    spawn_text(
-        commands,
-        stage,
-        32.0,
-        646.0,
-        None,
-        "The Borrowed Hoard — the audit chamber",
-        12.5,
-        false,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
-    );
-}
-
 // ---------------------------------------------------------------------------
 // The dialogue overlay: a reading spoken in the room.
 // ---------------------------------------------------------------------------
@@ -1450,6 +826,637 @@ pub(crate) fn build_dialogue(
     }
 }
 
+// ---------------------------------------------------------------------------
+// The STAGE idiom (Scene R3-S): the Floor 1 rooms recomposed as
+// performed scenes. One projection serves drawing, framing and
+// clicking: `stage` owns the layout constants, the camera and
+// the hit map; these builders only draw what it says.
+// ---------------------------------------------------------------------------
+
+/// A part role's placeholder colour, from the room's palette.
+fn role_color(role: PartRole, pal: &Pal) -> Color {
+    match role {
+        PartRole::Robe => pal.panel,
+        PartRole::RobeDark => pal.floor_b,
+        PartRole::Skin => Color::srgb_u8(232, 201, 175),
+        PartRole::Hair => pal.ink,
+        PartRole::Accent => pal.accent,
+        PartRole::Wax => pal.wax,
+        PartRole::Ink => pal.ink,
+        PartRole::Cloth => pal.card,
+        PartRole::ClothDark => pal.ink_dim,
+        PartRole::Metal => Color::srgb_u8(120, 124, 134),
+        PartRole::Housing => Color::srgb_u8(88, 82, 76),
+        PartRole::Glow => Color::srgb_u8(120, 84, 96),
+        PartRole::Lamp => pal.accent,
+    }
+}
+
+/// The stage world: the room as a clipped container holding
+/// the camera node the shell's camera system rides on.
+/// Everything scenic lives inside the camera node, in
+/// room-local coordinates; header, margin and bottom bar stay
+/// outside, in UI space, unscaled. The clip belongs to the
+/// wrapper, whose transform is identity, so the camera can
+/// scale and drift the world without ever painting over the
+/// margin: the room's frame is the proscenium.
+fn build_stage_world(commands: &mut Commands, stage_box: Entity, pal: &Pal) -> Entity {
+    let room = game::rects::ROOM;
+    let clip = spawn_box(
+        commands,
+        stage_box,
+        room,
+        Some(pal.panel),
+        Some((2.0, pal.edge)),
+        0.0,
+    );
+    commands.entity(clip).insert(Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(room.x),
+        top: Val::Px(room.y),
+        width: Val::Px(room.w),
+        height: Val::Px(room.h),
+        border: UiRect::all(Val::Px(2.0)),
+        overflow: Overflow::clip(),
+        ..default()
+    });
+    let world = spawn_box(
+        commands,
+        clip,
+        Rect::new(0.0, 0.0, room.w, room.h),
+        None,
+        None,
+        0.0,
+    );
+    commands
+        .entity(world)
+        .insert((WorldNode, UiTransform::IDENTITY));
+    world
+}
+
+/// The world's set: canon N2b as the far wall — the vista IS
+/// the place now, unframed, behind the action — and a boarded
+/// floor in horizontal bands from the back lane to the fore
+/// lip. Boards, not a checkerboard: the floor plan is a stage,
+/// not a game board.
+fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &ArtAssets) {
+    spawn_image(
+        commands,
+        world,
+        Rect::new(0.0, 0.0, 760.0, stage::BACK_Y),
+        art.vista.clone(),
+        pal,
+    );
+    // The wall's base line, where wall meets floor.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(8.0, stage::BACK_Y - 2.0, 744.0, 3.0),
+        Some(pal.edge),
+        None,
+        0.0,
+    );
+    let mut y = stage::BACK_Y + 1.0;
+    let mut band = 0;
+    while y < 547.0 {
+        let fill = if band % 2 == 0 {
+            pal.floor_a
+        } else {
+            pal.floor_b
+        };
+        spawn_box(
+            commands,
+            world,
+            Rect::new(8.0, y, 744.0, 47.0),
+            Some(fill),
+            None,
+            0.0,
+        );
+        y += 47.0;
+        band += 1;
+    }
+    // The fore lip: the stage's near edge.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(0.0, 547.0, 760.0, 41.0),
+        Some(pal.dim),
+        None,
+        0.0,
+    );
+}
+
+/// One figure on the stage: a root at its ground point and its
+/// authored part set as boxes in figure space. The shell's
+/// stage system performs it from the folded tick; the builders
+/// only place the rest pose.
+fn build_figure(
+    commands: &mut Commands,
+    world: Entity,
+    kind: FigureKind,
+    slot: FigureSlot,
+    ground: (f32, f32),
+    pal: &Pal,
+) -> Entity {
+    let root = spawn_box(
+        commands,
+        world,
+        Rect::new(ground.0, ground.1, 0.0, 0.0),
+        None,
+        None,
+        0.0,
+    );
+    commands
+        .entity(root)
+        .insert((FigureRoot { kind, slot, ground }, UiTransform::IDENTITY));
+    for (index, def) in stage::part_defs(kind).iter().enumerate() {
+        let color = role_color(def.role, pal);
+        let part = spawn_box(
+            commands,
+            root,
+            Rect::new(def.rect.0, def.rect.1, def.rect.2, def.rect.3),
+            Some(color),
+            None,
+            def.radius,
+        );
+        commands.entity(part).insert((
+            PartNode {
+                slot,
+                index,
+                base: color,
+            },
+            UiTransform::IDENTITY,
+        ));
+    }
+    root
+}
+
+/// One doorway on the back wall: a framed opening with its
+/// leaf (the animation layer still runs the leaves from core
+/// door truth), its title and its state tag on the leaf's
+/// face. The doorway's rect is `stage::doorway_rect` — the
+/// same rect the hit map inverts.
+fn build_doorway(
+    commands: &mut Commands,
+    world: Entity,
+    door: &DoorSpec,
+    pal: &Pal,
+    fonts: &Fonts,
+) {
+    let frame = stage::doorway_rect(door.rect, game::rects::ROOM);
+    let edge = if door.wax_edge {
+        (2.5, pal.wax)
+    } else {
+        (2.0, pal.edge)
+    };
+    spawn_box(commands, world, frame, Some(pal.card), Some(edge), 0.0);
+    let recess = Rect::new(frame.x + 7.0, frame.y + 7.0, frame.w - 14.0, frame.h - 14.0);
+    spawn_box(commands, world, recess, Some(pal.floor_b), None, 0.0);
+    let leaf = spawn_box(commands, world, recess, Some(pal.panel), None, 0.0);
+    commands.entity(leaf).insert(DoorLeafNode {
+        key: door.key,
+        base: recess,
+    });
+    spawn_text_centered(
+        commands,
+        world,
+        frame.cx(),
+        frame.y + 28.0,
+        frame.w - 8.0,
+        &door.title,
+        12.5,
+        true,
+        pal.ink,
+        fonts,
+    );
+    if !door.sub.is_empty() {
+        spawn_text_centered(
+            commands,
+            world,
+            frame.cx(),
+            frame.y + 50.0,
+            frame.w - 10.0,
+            &door.sub,
+            10.0,
+            false,
+            pal.ink,
+            fonts,
+        );
+    }
+    if let Some((tag, tone)) = &door.tag {
+        spawn_text_centered(
+            commands,
+            world,
+            frame.cx(),
+            frame.y + 84.0,
+            frame.w,
+            tag,
+            11.0,
+            true,
+            tone.color(pal),
+            fonts,
+        );
+    }
+}
+
+/// The camp stone on the stage: its pulsing halo, the keeper
+/// performing her job west of it, and the dais she stands
+/// behind.
+fn build_stage_camp(
+    commands: &mut Commands,
+    world: Entity,
+    spec: &SceneSpec,
+    pal: &Pal,
+    fonts: &Fonts,
+) {
+    let room = game::rects::ROOM;
+    let (sx, sy) = stage::stone_ground(room);
+    let halo = spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 62.0, sy - 26.0, 124.0, 40.0),
+        Some(pal.wax),
+        None,
+        10.0,
+    );
+    commands.entity(halo).insert(GlowPulse {
+        phase: 0,
+        color: pal.wax,
+    });
+    build_figure(
+        commands,
+        world,
+        FigureKind::Keeper,
+        FigureSlot::Keeper,
+        stage::keeper_ground(room),
+        pal,
+    );
+    spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 55.0, sy - 14.0, 110.0, 28.0),
+        Some(Color::srgb_u8(140, 140, 148)),
+        Some((2.0, pal.ink_dim)),
+        13.0,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        sx,
+        sy + 24.0,
+        160.0,
+        spec.dressing.keeper_name,
+        10.0,
+        true,
+        pal.ink_dim,
+        fonts,
+    );
+}
+
+/// The inscription stone as stage architecture: a standing
+/// stone at figure scale with the rule's title beneath.
+fn build_inscription_stage(
+    commands: &mut Commands,
+    world: Entity,
+    pal: &Pal,
+    fonts: &Fonts,
+    title: &str,
+) {
+    let (sx, sy) = stage::inscription_ground(game::rects::ROOM);
+    let rect = Rect::new(
+        sx - stage::INSCRIPTION_W / 2.0,
+        sy - stage::INSCRIPTION_H,
+        stage::INSCRIPTION_W,
+        stage::INSCRIPTION_H,
+    );
+    spawn_box(
+        commands,
+        world,
+        rect,
+        Some(Color::srgb_u8(140, 140, 148)),
+        Some((2.0, pal.ink_dim)),
+        4.0,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        rect.cx(),
+        rect.y + 14.0,
+        rect.w,
+        "THE",
+        12.0,
+        true,
+        pal.ink,
+        fonts,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        rect.cx(),
+        rect.y + 32.0,
+        rect.w,
+        "RULE",
+        12.0,
+        true,
+        pal.ink,
+        fonts,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        rect.cx(),
+        sy + 8.0,
+        220.0,
+        title,
+        10.5,
+        false,
+        pal.ink_dim,
+        fonts,
+    );
+}
+
+/// The keyboard focus ring, drawn in world space around the
+/// focused element's stage rect (the shell's UI-space ring
+/// steps aside on stage screens; see `rebuild_now`).
+fn build_stage_focus(commands: &mut Commands, world: Entity, game: &Game, pal: &Pal) {
+    let Some(focused) = game.focused_element() else {
+        return;
+    };
+    let room = game::rects::ROOM;
+    for hit in stage::hit_map(game) {
+        if hit.el == focused {
+            let r = hit.stage_rect;
+            spawn_box(
+                commands,
+                world,
+                Rect::new(r.x - room.x - 3.0, r.y - room.y - 3.0, r.w + 6.0, r.h + 6.0),
+                None,
+                Some((3.0, pal.accent)),
+                0.0,
+            );
+            return;
+        }
+    }
+}
+
+/// The hub as a stage: world, doorways, the camp, the keeper
+/// at her job, the delver, motes in the stage-box air, the
+/// caption on the boards.
+fn build_stage_hub_room(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    spec: &SceneSpec,
+    stage_box: Entity,
+) {
+    let world = build_stage_world(commands, stage_box, pal);
+    build_stage_base(commands, world, pal, art);
+    for door in &spec.doors {
+        build_doorway(commands, world, door, pal, fonts);
+    }
+    build_stage_camp(commands, world, spec, pal, fonts);
+    build_figure(
+        commands,
+        world,
+        FigureKind::Delver,
+        FigureSlot::Delver,
+        stage::delver_ground(game.player_px(), game::rects::ROOM).0,
+        pal,
+    );
+    spawn_motes(commands, stage_box);
+    spawn_text(
+        commands,
+        world,
+        16.0,
+        520.0,
+        None,
+        spec.dressing.caption,
+        12.5,
+        false,
+        pal.ink_dim,
+        Justify::Left,
+        fonts,
+    );
+    build_stage_focus(commands, world, game, pal);
+}
+
+/// A chamber's mechanism at stage scale: a housing the keeper
+/// can stand beside, its state plate wide across the top (the
+/// pulse while Diagnosed rides the R2 glow marker), the
+/// subject inscribed on its face.
+fn build_stage_mechanism(
+    commands: &mut Commands,
+    world: Entity,
+    pal: &Pal,
+    fonts: &Fonts,
+    spec: &ChamberSpec,
+) {
+    let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
+    let housing = Rect::new(mx - 190.0, my - 300.0, 380.0, 300.0);
+    spawn_box(
+        commands,
+        world,
+        housing,
+        Some(pal.card),
+        Some((2.5, pal.edge)),
+        6.0,
+    );
+    let inner = Rect::new(
+        housing.x + 12.0,
+        housing.y + 12.0,
+        housing.w - 24.0,
+        housing.h - 24.0,
+    );
+    spawn_box(
+        commands,
+        world,
+        inner,
+        Some(pal.panel),
+        Some((1.5, pal.edge)),
+        4.0,
+    );
+    let plate = Rect::new(housing.cx() - 60.0, housing.y + 16.0, 120.0, 16.0);
+    let plate_entity = spawn_box(
+        commands,
+        world,
+        plate,
+        Some(state_tone(spec.state).color(pal)),
+        None,
+        6.0,
+    );
+    if spec.state == ChamberState::Diagnosed {
+        commands.entity(plate_entity).insert(GlowPulse {
+            phase: 25,
+            color: pal.accent,
+        });
+    }
+    spawn_text_centered(
+        commands,
+        world,
+        housing.cx(),
+        housing.y + 52.0,
+        housing.w - 16.0,
+        spec.subject,
+        15.0,
+        true,
+        pal.ink,
+        fonts,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        housing.cx(),
+        housing.y + 78.0,
+        housing.w - 16.0,
+        "the demonstration",
+        11.0,
+        false,
+        pal.ink_dim,
+        fonts,
+    );
+}
+
+/// One Floor 1 chamber as a stage: the mechanism, the keeper
+/// at her chamber job west of it, the inscription stone, the
+/// delver. The chamber's working panels stand as they were.
+pub(crate) fn build_stage_chamber_room(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    spec: &ChamberSpec,
+    stage_box: Entity,
+) {
+    let world = build_stage_world(commands, stage_box, pal);
+    build_stage_base(commands, world, pal, art);
+    build_stage_mechanism(commands, world, pal, fonts, spec);
+    let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
+    build_figure(
+        commands,
+        world,
+        FigureKind::Keeper,
+        FigureSlot::ChamberKeeper,
+        (mx - 218.0, my + 2.0),
+        pal,
+    );
+    build_inscription_stage(commands, world, pal, fonts, spec.inscription_title);
+    build_figure(
+        commands,
+        world,
+        FigureKind::Delver,
+        FigureSlot::Delver,
+        stage::delver_ground(game.player_px(), game::rects::ROOM).0,
+        pal,
+    );
+    spawn_motes(commands, stage_box);
+    spawn_text(
+        commands,
+        world,
+        16.0,
+        520.0,
+        None,
+        &spec.caption,
+        12.5,
+        false,
+        pal.ink_dim,
+        Justify::Left,
+        fonts,
+    );
+    build_stage_focus(commands, world, game, pal);
+}
+
+/// The FOE room as a stage: the Borrowed Hoard as a mechanism
+/// figure at stage scale — breathing, lamp blinking, seam and
+/// slump all in the evaluator now — the inscription stone,
+/// the delver small against it. The encounter's panels stand
+/// as they were; the battle view is a later rung.
+pub(crate) fn build_stage_foe_room(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    spec: &FoeRoomSpec,
+    stage_box: Entity,
+) {
+    let world = build_stage_world(commands, stage_box, pal);
+    build_stage_base(commands, world, pal, art);
+    let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
+    // The ground plate the Hoard stands on.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(mx - 200.0, my - 10.0, 400.0, 22.0),
+        Some(pal.floor_b),
+        Some((2.0, pal.wax)),
+        8.0,
+    );
+    build_figure(
+        commands,
+        world,
+        FigureKind::Hoard,
+        FigureSlot::Hoard,
+        (mx, my),
+        pal,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        mx,
+        my + 22.0,
+        300.0,
+        "HOARD-ENGINE",
+        13.0,
+        true,
+        pal.ink,
+        fonts,
+    );
+    let (word, tone) = match spec.state {
+        FoeState::Standing => ("STANDING", Tone::Wax),
+        FoeState::Exposed => ("EXPOSED", Tone::Accent),
+        FoeState::Fallen => ("FALLEN", Tone::Good),
+    };
+    spawn_text_centered(
+        commands,
+        world,
+        mx,
+        my + 42.0,
+        300.0,
+        word,
+        12.0,
+        true,
+        tone.color(pal),
+        fonts,
+    );
+    build_inscription_stage(commands, world, pal, fonts, "The Hoard's Inscription");
+    build_figure(
+        commands,
+        world,
+        FigureKind::Delver,
+        FigureSlot::Delver,
+        stage::delver_ground(game.player_px(), game::rects::ROOM).0,
+        pal,
+    );
+    spawn_motes(commands, stage_box);
+    spawn_text(
+        commands,
+        world,
+        16.0,
+        520.0,
+        None,
+        "The Borrowed Hoard — the audit chamber",
+        12.5,
+        false,
+        pal.ink_dim,
+        Justify::Left,
+        fonts,
+    );
+    build_stage_focus(commands, world, game, pal);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1587,5 +1594,34 @@ mod tests {
         assert!(door_open(&game, DoorKey::Foe));
         game.expedition.chambers[0].state = ChamberState::Repaired;
         assert!(door_open(&game, DoorKey::Chamber(1)), "the chain opens");
+    }
+
+    /// Validation (R3-S): every hub doorway stands inside the
+    /// room on the back wall, and the stage hit map covers the
+    /// same doors the composer offers.
+    #[test]
+    fn stage_doorways_stand_inside_the_room() {
+        let game = hub_game();
+        let spec = compose(&game);
+        let room = game::rects::ROOM;
+        for door in &spec.doors {
+            let r = stage::doorway_rect(door.rect, room);
+            assert!(
+                r.x >= 0.0 && r.x + r.w <= room.w,
+                "{:?} escapes the room",
+                door.el
+            );
+            assert!(r.y >= 0.0 && r.y + r.h <= room.h + 8.0);
+        }
+        let hits = stage::hit_map(&game);
+        for door in &spec.doors {
+            if matches!(door.el, El::DoorChamber(_) | El::DoorFoe | El::DoorStairs) {
+                assert!(
+                    hits.iter().any(|h| h.el == door.el),
+                    "hit map misses {:?}",
+                    door.el
+                );
+            }
+        }
     }
 }
