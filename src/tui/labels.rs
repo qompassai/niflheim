@@ -1,7 +1,7 @@
 //! Element labels: what the TUI calls each interactive element
 //! the core's layout produces. Labels derive from core data —
 //! the content tables (chamber and floor names), the expedition
-//! (door states, settings values), and, on Floors 8–11, the
+//! (door states, settings values), and, on Floors 8–12, the
 //! label-carrying control lists `game` itself publishes. A
 //! humanised fallback covers the long tail, so every element the
 //! core can focus also has a name on screen.
@@ -11,7 +11,7 @@ use crate::game::{El, Game, Verb};
 use crate::state::ChamberState;
 
 /// The label-carrying control lists for the current screen, where
-/// `game` publishes them (Floors 8–11 chambers and FOEs). Empty
+/// `game` publishes them (Floors 8–12 chambers and FOEs). Empty
 /// elsewhere: those floors' labels derive from the tables below.
 /// A plain list, not a map: `El` is `Eq` but not `Hash`, and the
 /// lists are short enough that a linear lookup is nothing.
@@ -26,6 +26,8 @@ pub fn authored_labels(game: &Game) -> Vec<(El, String)> {
         Screen::Floor10Foe => crate::game::floor10_foe_controls(game),
         Screen::Floor11Chamber(i) => crate::game::floor11_controls(game, i),
         Screen::Floor11Foe => crate::game::floor11_foe_controls(game),
+        Screen::Floor12Chamber(i) => crate::game::floor12_controls(game, i),
+        Screen::Floor12Foe => crate::game::floor12_foe_controls(game),
         _ => Vec::new(),
     }
     .into_iter()
@@ -151,6 +153,11 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
             i,
             exp.floor11.chambers.get(usize::from(i)),
         ),
+        El::Floor12Door(i) => door_label(
+            content::CELL_CHAMBERS,
+            i,
+            exp.floor12.chambers.get(usize::from(i)),
+        ),
         // FOE doors, named where the content tables name them.
         El::DoorFoe => format!("{}{}", content::FOE_NAME, foe_suffix(exp.foe.state)),
         El::DoorFoe2 => format!("{}{}", content::FOE2_NAME, foe_suffix(exp.floor2.foe.state)),
@@ -173,6 +180,12 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
                 foe_suffix(exp.floor11.foe.state)
             )
         }
+        El::DoorFoe12 => {
+            format!(
+                "The FOE of the Cell Without Windows{}",
+                foe_suffix(exp.floor12.foe.state)
+            )
+        }
         // Inter-floor doors.
         El::DoorFloor2 => floor_door(2, content::FLOOR2_NAME, exp.floor2_reachable()),
         El::DoorFloor3 => floor_door(3, content::FLOOR3_NAME, exp.floor3_reachable()),
@@ -184,6 +197,7 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
         El::DoorFloor9 => floor_door(9, content::FLOOR9_NAME, exp.floor9_reachable()),
         El::DoorFloor10 => floor_door(10, content::FLOOR10_NAME, exp.floor10_reachable()),
         El::DoorFloor11 => floor_door(11, content::FLOOR11_NAME, exp.floor11_reachable()),
+        El::DoorFloor12 => floor_door(12, content::FLOOR12_NAME, exp.floor12_reachable()),
         // Watches and returns recur on every floor.
         El::F2Watch
         | El::F3Watch
@@ -193,8 +207,9 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
         | El::F7Watch
         | El::F8Watch
         | El::F10Watch
-        | El::F11Watch => "Watch the demonstration".to_string(),
-        El::F8Return | El::F9Return | El::F10Return | El::F11Return => {
+        | El::F11Watch
+        | El::F12Watch => "Watch the demonstration".to_string(),
+        El::F8Return | El::F9Return | El::F10Return | El::F11Return | El::F12Return => {
             "Return to the hub".to_string()
         }
         El::RosterToggle(i) => format!("Roster group {}", i + 1),
@@ -248,6 +263,7 @@ chamber_progress_impl!(crate::state::Floor8ChamberProgress);
 chamber_progress_impl!(crate::state::Floor9ChamberProgress);
 chamber_progress_impl!(crate::state::Floor10ChamberProgress);
 chamber_progress_impl!(crate::state::Floor11ChamberProgress);
+chamber_progress_impl!(crate::state::Floor12ChamberProgress);
 
 /// The verb chips keep the core's own labels.
 fn verb_chip(verb: Verb) -> String {
