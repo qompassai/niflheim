@@ -6,6 +6,8 @@
 //! Floor 1 — The Lending Vaults. Domain 1: Ownership, borrowing &
 //! lifetimes. Keeper: the Oathwarden. FOE: The Borrowed Hoard.
 
+use crate::combat::{FoeBehaviour, Posture};
+
 /// The floor's name.
 pub const FLOOR_NAME: &str = "The Lending Vaults";
 /// The domain this floor teaches.
@@ -3914,6 +3916,174 @@ pub const FOE6_CASES: [(&str, bool, &str); 4] = [
          second word first; the second reader reads across \
          the turn — old first word, new second. Torn.",
     ),
+];
+
+/// The twelve built FOEs' combat rows, indexed by floor − 1
+/// (the dynamic combat layer, D-1535): posture, ward, pressure,
+/// and surge per FOE, authored as content so tuning never
+/// touches a code path. Floors 13+ append their row when their
+/// Step 4 authors it. Only Floor 1's row is wired in Rung 1;
+/// the rest stand ready for their rungs.
+pub const FOE_BEHAVIOURS: [FoeBehaviour; 12] = [
+    // Floor 1 — The Borrowed Hoard: the first fight teaches
+    // reading, then striking; thinking is free, failing is not.
+    FoeBehaviour {
+        posture: Posture::Sitter,
+        ward_max: 60,
+        advance_per_beat: 0,
+        advance_per_beat_phase2: 0,
+        surge: 25,
+        surge_phase2: 25,
+        foe_damage: 12,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 2 — The Menagerie.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 70,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 20,
+        surge_phase2: 20,
+        foe_damage: 10,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 3 — The Gatehouse Release: the lantern bonuses
+    // live here, in the strike translation, not in this row.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 80,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 20,
+        surge_phase2: 20,
+        foe_damage: 12,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 4 — The Crooked Foundation.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 70,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 10,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 5 — The Thing Behind the Veil: five cases at 12.
+    FoeBehaviour {
+        posture: Posture::Lurker,
+        ward_max: 90,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 2,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 6 — The Heart Locked Twice: loom-walk cases at 10.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 80,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 7 — The Standing Seamstress.
+    FoeBehaviour {
+        posture: Posture::Weaver,
+        ward_max: 90,
+        advance_per_beat: 2,
+        advance_per_beat_phase2: 2,
+        surge: 8,
+        surge_phase2: 8,
+        foe_damage: 10,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 8 — The Suspended Hour.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 85,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 9 — The Hoard Beneath.
+    FoeBehaviour {
+        posture: Posture::Weaver,
+        ward_max: 100,
+        advance_per_beat: 2,
+        advance_per_beat_phase2: 2,
+        surge: 8,
+        surge_phase2: 8,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 10 — The Treaty of Two Tongues.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 95,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 11 — The Second Tongue: die trials.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 100,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 15,
+        surge_phase2: 15,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 12 — The Cell Without Windows: boot-log lines at 8,
+    // and the hardest second phase on the descent.
+    FoeBehaviour {
+        posture: Posture::Lurker,
+        ward_max: 110,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 3,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 16,
+        case_strike: 8,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
 ];
 
 /// The staff's issue-rule card, as the repair rewrites it:
