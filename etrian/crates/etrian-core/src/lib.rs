@@ -19,8 +19,10 @@
 //! the traversal system ([`traversal`]) — the S0 placeholder walker
 //! replaced by the real step/turn state machine and the DgMap
 //! chart, implemented from `etrian/specs/traversal-charting.md`.
-//! FOE simulation and battle resolution land at their own stages
-//! against their written specs.
+//! S3 rung 2 adds doors to the traversal system (the two serialized
+//! timing classes, a door-wait phase, door state in the hash and
+//! the save envelope). FOE simulation and battle resolution land
+//! at their own stages against their written specs.
 
 pub mod rng;
 pub mod save;
@@ -36,7 +38,8 @@ pub use save::{
 pub use sim::{Input, Sim, StateHash};
 pub use transcript::{MAX_TRANSCRIPT_TICKS, Transcript, TranscriptError};
 pub use traversal::{
-    Chart, ChartCell, Direction, Grid, GridError, InputOutcome, MOVE_WAIT_TICKS,
-    PLACEHOLDER_GRID_HEIGHT_TILES, PLACEHOLDER_GRID_WIDTH_TILES, RejectReason, STEP_TICKS_PER_TILE,
-    TICKS_PER_SECOND, TURN_ROTATE_TICKS, TURN_SETTLE_TICKS, Traversal, Turn,
+    Chart, ChartCell, DOOR_WAIT_TICKS_CLASS_A, DOOR_WAIT_TICKS_CLASS_B, Direction, DoorClass, Grid,
+    GridError, InputOutcome, MOVE_WAIT_TICKS, PLACEHOLDER_GRID_HEIGHT_TILES,
+    PLACEHOLDER_GRID_WIDTH_TILES, RejectReason, STEP_TICKS_PER_TILE, TICKS_PER_SECOND,
+    TURN_ROTATE_TICKS, TURN_SETTLE_TICKS, Traversal, Turn,
 };

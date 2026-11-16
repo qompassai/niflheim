@@ -13,6 +13,10 @@
 //!   [`MOVE_WAIT_TICKS`] before the machine rests — a 33-tick cycle;
 //! - a quarter turn rotates for [`TURN_ROTATE_TICKS`] ticks, then
 //!   settles for [`TURN_SETTLE_TICKS`] — a 30-tick cycle;
+//! - a step into a closed door waits out the door's timing class
+//!   ([`DOOR_WAIT_TICKS_CLASS_A`] / [`DOOR_WAIT_TICKS_CLASS_B`])
+//!   with input locked, then the door opens and the pending step
+//!   runs as a normal step (S3 rung 2);
 //! - while any phase is in flight, further actions are rejected with
 //!   a typed reason (the dossier's ForbidInput skeleton, section
 //!   2.4); a step into a wall or off the grid is blocked in its own
@@ -46,6 +50,42 @@ pub const TURN_ROTATE_TICKS: u32 = 18;
 /// RotateWaitTime 0.2 s (SERIALIZED, DOSSIER section 2.1).
 pub const TURN_SETTLE_TICKS: u32 = 12;
 
+/// Ticks a class-A door wait lasts: `waitTime` 0.35 s (SERIALIZED,
+/// DOSSIER section 2.3) at the 60 Hz tick — 21 ticks exactly.
+pub const DOOR_WAIT_TICKS_CLASS_A: u32 = 21;
+
+/// Ticks a class-B door wait lasts: `waitTime` 0.61 s (SERIALIZED,
+/// DOSSIER section 2.3) is not a whole number of ticks. Under the
+/// original's deltaTime-wait mechanism (WaitForSeconds stores the
+/// value verbatim, DECODER-REPORT), the wait ends on the first
+/// frame whose accumulated time reaches 0.61 s: 36 frames accumulate
+/// 0.600 s, 37 frames 0.6167 s — so 37 ticks (INFERENCE from the
+/// mechanism; traversal spec, "Doors").
+pub const DOOR_WAIT_TICKS_CLASS_B: u32 = 37;
+
+/// A door's timing class: which of the two serialized `waitTime`
+/// values (DOSSIER section 2.3) the door carries. Which door models
+/// take which class is not distinguished in the serialized data
+/// alone — the class is a property of each placed door, recorded
+/// with it, and no model-to-class mapping is asserted anywhere.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DoorClass {
+    /// `waitTime` 0.35 s — 11 of the 17 serialized instances.
+    A,
+    /// `waitTime` 0.61 s — 6 of the 17 serialized instances.
+    B,
+}
+
+impl DoorClass {
+    /// The class's wait, in ticks at the programme's 60 Hz tick.
+    pub fn wait_ticks(self) -> u32 {
+        match self {
+            DoorClass::A => DOOR_WAIT_TICKS_CLASS_A,
+            DoorClass::B => DOOR_WAIT_TICKS_CLASS_B,
+        }
+    }
+}
+
 /// Largest grid width, in tiles (bounded world, Tiger Style).
 pub const MAX_GRID_WIDTH_TILES: u32 = 64;
 /// Largest grid height, in tiles.
@@ -61,6 +101,15 @@ const WALL_WORDS: usize = MAX_GRID_TILES / 64;
 pub const PLACEHOLDER_GRID_WIDTH_TILES: u32 = 8;
 /// Placeholder world height, in tiles.
 pub const PLACEHOLDER_GRID_HEIGHT_TILES: u32 = 8;
+
+/// The placeholder world's class-A door cell: a doorway in its
+/// north perimeter. A test-fixture assignment (one door of each
+/// class, per the S3 rung-2 brief), not evidence about any
+/// original floor.
+const PLACEHOLDER_DOOR_CLASS_A_CELL: (i32, i32) = (5, 0);
+/// The placeholder world's class-B door cell: a doorway in its
+/// south perimeter. Same fixture status as the class-A cell.
+const PLACEHOLDER_DOOR_CLASS_B_CELL: (i32, i32) = (5, 7);
 
 /// A cardinal direction on the grid. North is -y (chart convention).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
@@ -148,26 +197,78 @@ pub enum GridError {
         /// The wall's y.
         y: i32,
     },
+    /// A door cell outside the grid.
+    DoorOutOfBounds {
+        /// The door's x.
+        x: i32,
+        /// The door's y.
+        y: i32,
+    },
+    /// A door placed on a wall cell: a cell is floor, wall, or
+    /// door, never two of those.
+    DoorOnWall {
+        /// The door's x.
+        x: i32,
+        /// The door's y.
+        y: i32,
+    },
+    /// Two doors placed on the same cell.
+    DuplicateDoor {
+        /// The door's x.
+        x: i32,
+        /// The door's y.
+        y: i32,
+    },
 }
 
-/// The tile world: dimensions plus a wall bitset of fixed capacity
-/// ([`MAX_GRID_TILES`] bits). Cells outside the rectangle are not
-/// cells at all — movement treats them as walls (see [`Grid::is_free`]).
+/// The tile world: dimensions plus fixed-capacity bitsets
+/// ([`MAX_GRID_TILES`] bits each) for walls and for doors — a door
+/// bitset (a door occupies the cell) and a door-class bitset (set
+/// = class B, clear = class A; meaningful only where a door bit is
+/// set). A cell is floor, wall, or door, never two of those. Cells
+/// outside the rectangle are not cells at all — movement treats
+/// them as walls (see [`Grid::is_free`]).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Grid {
     width_tiles: u32,
     height_tiles: u32,
     wall_bits: [u64; WALL_WORDS],
+    door_bits: [u64; WALL_WORDS],
+    door_class_b_bits: [u64; WALL_WORDS],
 }
 
 impl Grid {
     /// Builds a grid from dimensions and a wall list. Validates
-    /// before allocating anything beyond the fixed bitset: bad
+    /// before allocating anything beyond the fixed bitsets: bad
     /// dimensions or an out-of-grid wall are typed errors.
     pub fn new(
         width_tiles: u32,
         height_tiles: u32,
         walls: &[(i32, i32)],
+    ) -> Result<Self, GridError> {
+        Self::build(width_tiles, height_tiles, walls, &[])
+    }
+
+    /// Builds a grid from dimensions, a wall list, and a door
+    /// list (cell + timing class). Same validation as
+    /// [`Grid::new`], plus: a door outside the grid, on a wall
+    /// cell, or duplicating another door is a typed error.
+    pub fn with_doors(
+        width_tiles: u32,
+        height_tiles: u32,
+        walls: &[(i32, i32)],
+        doors: &[(i32, i32, DoorClass)],
+    ) -> Result<Self, GridError> {
+        Self::build(width_tiles, height_tiles, walls, doors)
+    }
+
+    /// Shared construction: dimensions first, then every wall,
+    /// then every door against the finished wall set.
+    fn build(
+        width_tiles: u32,
+        height_tiles: u32,
+        walls: &[(i32, i32)],
+        doors: &[(i32, i32, DoorClass)],
     ) -> Result<Self, GridError> {
         if !(1..=MAX_GRID_WIDTH_TILES).contains(&width_tiles)
             || !(1..=MAX_GRID_HEIGHT_TILES).contains(&height_tiles)
@@ -181,6 +282,8 @@ impl Grid {
             width_tiles,
             height_tiles,
             wall_bits: [0; WALL_WORDS],
+            door_bits: [0; WALL_WORDS],
+            door_class_b_bits: [0; WALL_WORDS],
         };
         for &(x, y) in walls {
             if !grid.in_bounds(x, y) {
@@ -188,16 +291,32 @@ impl Grid {
             }
             grid.set_wall(x, y);
         }
+        for &(x, y, class) in doors {
+            if !grid.in_bounds(x, y) {
+                return Err(GridError::DoorOutOfBounds { x, y });
+            }
+            if grid.is_wall(x, y) {
+                return Err(GridError::DoorOnWall { x, y });
+            }
+            if grid.door_class(x, y).is_some() {
+                return Err(GridError::DuplicateDoor { x, y });
+            }
+            grid.set_door(x, y, class);
+        }
         Ok(grid)
     }
 
-    /// The rung-1 placeholder world: an 8 x 8 room whose perimeter
-    /// is wall and whose interior is open floor.
+    /// The placeholder world: an 8 x 8 room whose perimeter is
+    /// wall and whose interior is open floor, with one door of
+    /// each timing class set into the perimeter (the class-A cell
+    /// in the north wall, the class-B cell in the south wall).
     pub fn placeholder() -> Self {
         let mut grid = Self {
             width_tiles: PLACEHOLDER_GRID_WIDTH_TILES,
             height_tiles: PLACEHOLDER_GRID_HEIGHT_TILES,
             wall_bits: [0; WALL_WORDS],
+            door_bits: [0; WALL_WORDS],
+            door_class_b_bits: [0; WALL_WORDS],
         };
         let right = PLACEHOLDER_GRID_WIDTH_TILES as i32 - 1;
         let bottom = PLACEHOLDER_GRID_HEIGHT_TILES as i32 - 1;
@@ -209,16 +328,23 @@ impl Grid {
             grid.set_wall(0, y);
             grid.set_wall(right, y);
         }
+        let (ax, ay) = PLACEHOLDER_DOOR_CLASS_A_CELL;
+        grid.set_door(ax, ay, DoorClass::A);
+        let (bx, by) = PLACEHOLDER_DOOR_CLASS_B_CELL;
+        grid.set_door(bx, by, DoorClass::B);
         grid
     }
 
-    /// Restores a grid from a wall bitset (the save layer's route).
-    /// Returns `None` on bad dimensions or on bits set beyond the
-    /// grid's area (a canonical bitset has none).
+    /// Restores a grid from its bitsets (the save layer's route).
+    /// Returns `None` on bad dimensions or on any non-canonical
+    /// bit: bits set beyond the grid's area, a door bit on a wall
+    /// cell, or a class bit with no door under it.
     pub(crate) fn from_bits(
         width_tiles: u32,
         height_tiles: u32,
         wall_bits: [u64; WALL_WORDS],
+        door_bits: [u64; WALL_WORDS],
+        door_class_b_bits: [u64; WALL_WORDS],
     ) -> Option<Self> {
         if !(1..=MAX_GRID_WIDTH_TILES).contains(&width_tiles)
             || !(1..=MAX_GRID_HEIGHT_TILES).contains(&height_tiles)
@@ -229,10 +355,20 @@ impl Grid {
             width_tiles,
             height_tiles,
             wall_bits,
+            door_bits,
+            door_class_b_bits,
         };
         let area = grid.area();
         for index in area..MAX_GRID_TILES {
-            if grid.bit(index) {
+            if grid.bit(index) || grid.door_bit(index) || grid.door_class_b_bit(index) {
+                return None;
+            }
+        }
+        for index in 0..area {
+            if grid.door_bit(index) && grid.bit(index) {
+                return None;
+            }
+            if grid.door_class_b_bit(index) && !grid.door_bit(index) {
                 return None;
             }
         }
@@ -278,6 +414,34 @@ impl Grid {
         &self.wall_bits
     }
 
+    /// The timing class of the door on (`x`, `y`), or `None` when
+    /// the cell carries no door (out-of-grid carries none).
+    pub fn door_class(&self, x: i32, y: i32) -> Option<DoorClass> {
+        if !self.in_bounds(x, y) {
+            return None;
+        }
+        let index = self.index(x, y);
+        if !self.door_bit(index) {
+            return None;
+        }
+        if self.door_class_b_bit(index) {
+            Some(DoorClass::B)
+        } else {
+            Some(DoorClass::A)
+        }
+    }
+
+    /// The door bitset, for the state hash and save snapshots.
+    pub fn door_bits(&self) -> &[u64; WALL_WORDS] {
+        &self.door_bits
+    }
+
+    /// The door-class bitset, for the state hash and save
+    /// snapshots.
+    pub fn door_class_b_bits(&self) -> &[u64; WALL_WORDS] {
+        &self.door_class_b_bits
+    }
+
     /// Flat cell index (`y * width + x`); callers guarantee bounds.
     fn index(&self, x: i32, y: i32) -> usize {
         (y as usize) * (self.width_tiles as usize) + (x as usize)
@@ -292,6 +456,29 @@ impl Grid {
     fn set_wall(&mut self, x: i32, y: i32) {
         let index = self.index(x, y);
         self.wall_bits[index / 64] |= 1u64 << (index % 64);
+    }
+
+    /// Reads bit `index` of the door bitset.
+    fn door_bit(&self, index: usize) -> bool {
+        self.door_bits[index / 64] & (1u64 << (index % 64)) != 0
+    }
+
+    /// Reads bit `index` of the door-class bitset.
+    fn door_class_b_bit(&self, index: usize) -> bool {
+        self.door_class_b_bits[index / 64] & (1u64 << (index % 64)) != 0
+    }
+
+    /// Places a door of `class` at (`x`, `y`); callers guarantee
+    /// bounds. A door cell is not a wall cell, so the wall bit is
+    /// cleared (the placeholder's perimeter loops wall the doorway
+    /// cells before the doors are set into them).
+    fn set_door(&mut self, x: i32, y: i32, class: DoorClass) {
+        let index = self.index(x, y);
+        self.wall_bits[index / 64] &= !(1u64 << (index % 64));
+        self.door_bits[index / 64] |= 1u64 << (index % 64);
+        if class == DoorClass::B {
+            self.door_class_b_bits[index / 64] |= 1u64 << (index % 64);
+        }
     }
 }
 
@@ -429,6 +616,18 @@ pub(crate) enum Phase {
         /// Ticks left in the wait.
         remaining_ticks: u32,
     },
+    /// Waiting out a closed door's timing class before the
+    /// pending step; `remaining_ticks` in `1..=` the class's wait
+    /// ticks. The door is on the target cell (`cell + dir`'s
+    /// delta) and is still closed; when the wait expires the door
+    /// opens and the pending step starts as a glide.
+    DoorWait {
+        /// Pending step direction (the door is on the target
+        /// cell).
+        dir: Direction,
+        /// Ticks left in the wait.
+        remaining_ticks: u32,
+    },
     /// Rotating towards `target`; `progress_ticks` in
     /// `0..TURN_ROTATE_TICKS`. The party's facing still reads as
     /// the pre-turn direction until the rotate completes.
@@ -455,6 +654,8 @@ pub enum RejectReason {
     SteppingInFlight,
     /// The post-step wait is in flight.
     MoveWaitInFlight,
+    /// A door wait is in flight.
+    DoorWaitInFlight,
     /// A turn's rotate is in flight.
     TurningInFlight,
     /// A turn's settle is in flight.
@@ -497,18 +698,26 @@ pub(crate) struct TraversalParts {
     pub facing: Direction,
     /// The phase in flight.
     pub phase: Phase,
+    /// Door open-state bitset (bit set = that cell's door is
+    /// open; canonical form has bits only where the grid has
+    /// doors, and none beyond the grid's area).
+    pub door_open_bits: [u64; WALL_WORDS],
 }
 
-/// Party state: a cell, a facing, a phase, and the chart, over a
-/// grid world.
+/// Party state: a cell, a facing, a phase, the chart, and the
+/// doors' open state, over a grid world.
 ///
 /// Invariants (asserted at construction, validated at restore):
 /// the cell is a free cell of the grid; a stepping phase's target
 /// is a free cell and its progress is below
-/// [`STEP_TICKS_PER_TILE`]; a turning phase's target is a quarter
-/// turn from the facing; wait/settle remainders are in range; the
-/// chart's dimensions match the grid's and the occupied cell is
-/// Charted.
+/// [`STEP_TICKS_PER_TILE`] (and a door on the target is open — the
+/// glide starts only once the door has opened); a door-wait
+/// phase's target carries a still-closed door and its remainder
+/// is within the door class's wait; a turning phase's target is a
+/// quarter turn from the facing; wait/settle remainders are in
+/// range; the chart's dimensions match the grid's and the
+/// occupied cell is Charted; door open bits sit only on door
+/// cells, and none beyond the grid's area.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Traversal {
     grid: Grid,
@@ -517,6 +726,7 @@ pub struct Traversal {
     cell_y: i32,
     facing: Direction,
     phase: Phase,
+    door_open_bits: [u64; WALL_WORDS],
 }
 
 impl Traversal {
@@ -540,6 +750,7 @@ impl Traversal {
             cell_y,
             facing,
             phase: Phase::Idle,
+            door_open_bits: [0; WALL_WORDS],
         };
         traversal.reveal_at_rest();
         traversal
@@ -556,6 +767,7 @@ impl Traversal {
             cell_y,
             facing,
             phase,
+            door_open_bits,
         } = parts;
         if chart.width_tiles() != grid.width_tiles() || chart.height_tiles() != grid.height_tiles()
         {
@@ -567,6 +779,26 @@ impl Traversal {
         if chart.cell(cell_x, cell_y) != ChartCell::Charted {
             return None;
         }
+        // The open bitset is canonical: bits only on door cells,
+        // none beyond the grid's area.
+        let restored = Self {
+            grid,
+            chart,
+            cell_x,
+            cell_y,
+            facing,
+            phase,
+            door_open_bits,
+        };
+        let area = (restored.grid.width_tiles() * restored.grid.height_tiles()) as usize;
+        for index in 0..MAX_GRID_TILES {
+            if !restored.door_open_bit(index) {
+                continue;
+            }
+            if index >= area || !restored.grid.door_bit(index) {
+                return None;
+            }
+        }
         match phase {
             Phase::Idle => {}
             Phase::Stepping {
@@ -577,12 +809,32 @@ impl Traversal {
                     return None;
                 }
                 let (dx, dy) = dir.delta();
-                if !grid.is_free(cell_x + dx, cell_y + dy) {
+                let (tx, ty) = (cell_x + dx, cell_y + dy);
+                if !restored.grid.is_free(tx, ty) {
+                    return None;
+                }
+                // A glide into a door cell starts only once the
+                // door has opened (the door wait precedes it).
+                if restored.grid.door_class(tx, ty).is_some() && !restored.is_door_open(tx, ty) {
                     return None;
                 }
             }
             Phase::MoveWait { remaining_ticks } => {
                 if remaining_ticks == 0 || remaining_ticks > MOVE_WAIT_TICKS {
+                    return None;
+                }
+            }
+            Phase::DoorWait {
+                dir,
+                remaining_ticks,
+            } => {
+                let (dx, dy) = dir.delta();
+                let (tx, ty) = (cell_x + dx, cell_y + dy);
+                let class = restored.grid.door_class(tx, ty)?;
+                if restored.is_door_open(tx, ty) {
+                    return None;
+                }
+                if remaining_ticks == 0 || remaining_ticks > class.wait_ticks() {
                     return None;
                 }
             }
@@ -603,14 +855,7 @@ impl Traversal {
                 }
             }
         }
-        Some(Self {
-            grid,
-            chart,
-            cell_x,
-            cell_y,
-            facing,
-            phase,
-        })
+        Some(restored)
     }
 
     /// The world.
@@ -656,6 +901,51 @@ impl Traversal {
         }
     }
 
+    /// Ticks left in the in-flight door wait (0 when not waiting
+    /// on a door).
+    pub fn door_wait_remaining_ticks(&self) -> u32 {
+        match self.phase {
+            Phase::DoorWait {
+                remaining_ticks, ..
+            } => remaining_ticks,
+            _ => 0,
+        }
+    }
+
+    /// The timing class of the door on (`x`, `y`), or `None` when
+    /// the cell carries no door.
+    pub fn door_class(&self, x: i32, y: i32) -> Option<DoorClass> {
+        self.grid.door_class(x, y)
+    }
+
+    /// Whether the door on (`x`, `y`) is open (false when the
+    /// cell carries no door).
+    pub fn is_door_open(&self, x: i32, y: i32) -> bool {
+        if self.grid.door_class(x, y).is_none() {
+            return false;
+        }
+        self.door_open_bit(self.grid.index(x, y))
+    }
+
+    /// The door open-state bitset, for the state hash and save
+    /// snapshots.
+    pub(crate) fn door_open_bits(&self) -> &[u64; WALL_WORDS] {
+        &self.door_open_bits
+    }
+
+    /// Reads bit `index` of the door open-state bitset.
+    fn door_open_bit(&self, index: usize) -> bool {
+        self.door_open_bits[index / 64] & (1u64 << (index % 64)) != 0
+    }
+
+    /// Opens the door on (`x`, `y`); callers guarantee a door is
+    /// there (the door wait's target, validated when the wait
+    /// started and again at restore).
+    fn open_door(&mut self, x: i32, y: i32) {
+        let index = self.grid.index(x, y);
+        self.door_open_bits[index / 64] |= 1u64 << (index % 64);
+    }
+
     /// The phase snapshot, for the state hash and save snapshots.
     pub(crate) fn phase(&self) -> Phase {
         self.phase
@@ -689,17 +979,31 @@ impl Traversal {
     }
 
     /// Attempts to start a step in `dir` (an absolute direction;
-    /// stepping never changes facing). At rest: [`InputOutcome::Accepted`]
-    /// if the target is a free cell (the glide starts), or
-    /// [`InputOutcome::Blocked`] if it is a wall or outside the grid
-    /// (nothing changes). While busy: [`InputOutcome::Rejected`].
+    /// stepping never changes facing). At rest:
+    /// [`InputOutcome::Accepted`] if the target is a free cell (the
+    /// glide starts) or carries a door — a closed door starts its
+    /// wait phase instead of the glide, an open door is stepped
+    /// through like floor; [`InputOutcome::Blocked`] if the target
+    /// is a wall or outside the grid (nothing changes). A door
+    /// cell is never Blocked: walls block, doors wait. While busy:
+    /// [`InputOutcome::Rejected`].
     pub fn try_step(&mut self, dir: Direction) -> InputOutcome {
         if let Some(reason) = self.reject_reason() {
             return InputOutcome::Rejected { reason };
         }
         let (dx, dy) = dir.delta();
-        if !self.grid.is_free(self.cell_x + dx, self.cell_y + dy) {
+        let (tx, ty) = (self.cell_x + dx, self.cell_y + dy);
+        if !self.grid.is_free(tx, ty) {
             return InputOutcome::Blocked;
+        }
+        if let Some(class) = self.grid.door_class(tx, ty)
+            && !self.is_door_open(tx, ty)
+        {
+            self.phase = Phase::DoorWait {
+                dir,
+                remaining_ticks: class.wait_ticks(),
+            };
+            return InputOutcome::Accepted;
         }
         self.phase = Phase::Stepping {
             dir,
@@ -763,6 +1067,24 @@ impl Traversal {
                     };
                 }
             }
+            Phase::DoorWait {
+                dir,
+                remaining_ticks,
+            } => {
+                if remaining_ticks <= 1 {
+                    let (dx, dy) = dir.delta();
+                    self.open_door(self.cell_x + dx, self.cell_y + dy);
+                    self.phase = Phase::Stepping {
+                        dir,
+                        progress_ticks: 0,
+                    };
+                } else {
+                    self.phase = Phase::DoorWait {
+                        dir,
+                        remaining_ticks: remaining_ticks - 1,
+                    };
+                }
+            }
             Phase::Turning {
                 target,
                 progress_ticks,
@@ -799,6 +1121,7 @@ impl Traversal {
             Phase::Idle => None,
             Phase::Stepping { .. } => Some(RejectReason::SteppingInFlight),
             Phase::MoveWait { .. } => Some(RejectReason::MoveWaitInFlight),
+            Phase::DoorWait { .. } => Some(RejectReason::DoorWaitInFlight),
             Phase::Turning { .. } => Some(RejectReason::TurningInFlight),
             Phase::Settling { .. } => Some(RejectReason::SettlingInFlight),
         }
@@ -821,7 +1144,8 @@ impl Traversal {
 #[cfg(test)]
 mod tests {
     use super::{
-        Chart, ChartCell, Direction, Grid, GridError, Phase, Traversal, TraversalParts, Turn,
+        Chart, ChartCell, Direction, DoorClass, Grid, GridError, Phase, Traversal, TraversalParts,
+        Turn,
     };
 
     /// Validation: the turn table is a consistent quarter-turn
@@ -918,6 +1242,33 @@ mod tests {
             cell_y: 3,
             facing: Direction::North,
             phase: Phase::Idle,
+            door_open_bits: [0; 64],
+        }
+    }
+
+    /// The open-bitset word holding cell (`x`, `y`) of the 8 x 8
+    /// placeholder world, with that cell's bit set.
+    fn open_word(x: i32, y: i32) -> [u64; 64] {
+        let mut words = [0u64; 64];
+        words[0] = 1u64 << (y * 8 + x);
+        words
+    }
+
+    /// A valid door-wait parts set: standing at (5, 1) of the
+    /// placeholder world, waiting on its closed class-A door.
+    fn door_wait_parts() -> TraversalParts {
+        let built = Traversal::new(Grid::placeholder(), 5, 1, Direction::North);
+        TraversalParts {
+            grid: built.grid().clone(),
+            chart: built.chart().clone(),
+            cell_x: 5,
+            cell_y: 1,
+            facing: Direction::North,
+            phase: Phase::DoorWait {
+                dir: Direction::North,
+                remaining_ticks: 21,
+            },
+            door_open_bits: [0; 64],
         }
     }
 
@@ -970,6 +1321,96 @@ mod tests {
 
         let mut parts = standing_parts();
         parts.chart = Chart::new(8, 8);
+        assert!(Traversal::from_parts(parts).is_none());
+    }
+
+    /// Validation: the placeholder world carries one door of each
+    /// class in its perimeter, and a door cell is not a wall cell.
+    #[test]
+    fn placeholder_grid_has_one_door_of_each_class() {
+        let grid = Grid::placeholder();
+        assert_eq!(grid.door_class(5, 0), Some(DoorClass::A));
+        assert_eq!(grid.door_class(5, 7), Some(DoorClass::B));
+        assert!(!grid.is_wall(5, 0));
+        assert!(!grid.is_wall(5, 7));
+        assert!(grid.is_free(5, 0));
+        assert_eq!(grid.door_class(3, 3), None);
+        assert_eq!(grid.door_class(3, 0), None);
+        assert!(grid.is_wall(3, 0));
+        assert_eq!(grid.door_class(99, 99), None);
+        assert_eq!(DoorClass::A.wait_ticks(), 21);
+        assert_eq!(DoorClass::B.wait_ticks(), 37);
+    }
+
+    /// Adversarial: door construction rejects an off-grid door, a
+    /// door on a wall cell, and a duplicated door, with typed
+    /// errors; a door on a free cell is accepted.
+    #[test]
+    fn door_construction_rejects_bad_doors() {
+        assert_eq!(
+            Grid::with_doors(8, 8, &[], &[(8, 0, DoorClass::A)]),
+            Err(GridError::DoorOutOfBounds { x: 8, y: 0 })
+        );
+        assert_eq!(
+            Grid::with_doors(8, 8, &[(2, 2)], &[(2, 2, DoorClass::A)]),
+            Err(GridError::DoorOnWall { x: 2, y: 2 })
+        );
+        assert_eq!(
+            Grid::with_doors(8, 8, &[], &[(2, 2, DoorClass::A), (2, 2, DoorClass::B)]),
+            Err(GridError::DuplicateDoor { x: 2, y: 2 })
+        );
+        let grid = Grid::with_doors(8, 8, &[], &[(2, 2, DoorClass::B)])
+            .expect("a door on a free cell is valid");
+        assert_eq!(grid.door_class(2, 2), Some(DoorClass::B));
+        assert!(grid.is_free(2, 2));
+    }
+
+    /// Validation: a well-formed door-wait snapshot restores.
+    #[test]
+    fn from_parts_accepts_a_door_wait_snapshot() {
+        assert!(Traversal::from_parts(door_wait_parts()).is_some());
+    }
+
+    /// Adversarial: corrupt door snapshots are rejected — a zero
+    /// or over-long door wait, a wait whose target carries no
+    /// door, a wait on an already-open door, an open bit with no
+    /// door under it, and a glide into a still-closed door.
+    #[test]
+    fn from_parts_rejects_corrupt_door_state() {
+        let mut parts = door_wait_parts();
+        parts.phase = Phase::DoorWait {
+            dir: Direction::North,
+            remaining_ticks: 0,
+        };
+        assert!(Traversal::from_parts(parts).is_none());
+
+        let mut parts = door_wait_parts();
+        parts.phase = Phase::DoorWait {
+            dir: Direction::North,
+            remaining_ticks: 22,
+        };
+        assert!(Traversal::from_parts(parts).is_none());
+
+        let mut parts = door_wait_parts();
+        parts.phase = Phase::DoorWait {
+            dir: Direction::South,
+            remaining_ticks: 5,
+        };
+        assert!(Traversal::from_parts(parts).is_none());
+
+        let mut parts = door_wait_parts();
+        parts.door_open_bits = open_word(5, 0);
+        assert!(Traversal::from_parts(parts).is_none());
+
+        let mut parts = standing_parts();
+        parts.door_open_bits = open_word(3, 3);
+        assert!(Traversal::from_parts(parts).is_none());
+
+        let mut parts = door_wait_parts();
+        parts.phase = Phase::Stepping {
+            dir: Direction::North,
+            progress_ticks: 0,
+        };
         assert!(Traversal::from_parts(parts).is_none());
     }
 }

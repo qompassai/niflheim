@@ -10,6 +10,11 @@
 //! walker snapshot remains as a legacy section: it is no longer
 //! written, and a save that carries only it (an S0-era save)
 //! restores by conversion into the traversal model.
+//!
+//! S3 rung 2 adds the door words to the traversal snapshot, again
+//! additively: a rung-1 save carries none of them (empty vectors),
+//! which restores as a world without doors — exactly the world
+//! that save was written in.
 
 use serde::{Deserialize, Serialize};
 
@@ -123,6 +128,16 @@ pub struct TraversalSave {
     pub grid_height_tiles: u32,
     /// Wall bitset words (64 for a maximal grid).
     pub wall_bits: Vec<u64>,
+    /// Door bitset words (64 for a maximal grid). Empty in saves
+    /// written before doors existed (S3 rung 1); empty reads as a
+    /// world without doors.
+    pub door_bits: Vec<u64>,
+    /// Door-class bitset words (set = class B). Same vintage rule
+    /// as `door_bits`.
+    pub door_class_b_bits: Vec<u64>,
+    /// Door open-state bitset words. Same vintage rule as
+    /// `door_bits`.
+    pub door_open_bits: Vec<u64>,
     /// Party cell x.
     pub cell_x: i32,
     /// Party cell y.
@@ -145,10 +160,12 @@ pub struct PhaseSave {
     /// Which phase this snapshot holds.
     pub kind: PhaseKind,
     /// Stepping: the glide direction. Turning: the target facing.
+    /// Door-wait: the pending step's direction.
     pub dir: Direction,
     /// Stepping / turning: ticks elapsed in the phase.
     pub progress_ticks: u32,
-    /// Move-wait / settling: ticks remaining in the phase.
+    /// Move-wait / settling / door-wait: ticks remaining in the
+    /// phase.
     pub remaining_ticks: u32,
 }
 
@@ -166,6 +183,8 @@ pub enum PhaseKind {
     Turning,
     /// Post-rotate settle.
     Settling,
+    /// Waiting out a closed door's timing class.
+    DoorWait,
 }
 
 impl PhaseSave {
@@ -186,6 +205,10 @@ impl PhaseSave {
                 progress_ticks: self.progress_ticks,
             },
             PhaseKind::Settling => Phase::Settling {
+                remaining_ticks: self.remaining_ticks,
+            },
+            PhaseKind::DoorWait => Phase::DoorWait {
+                dir: self.dir,
                 remaining_ticks: self.remaining_ticks,
             },
         }
@@ -225,6 +248,15 @@ impl PhaseSave {
             Phase::Settling { remaining_ticks } => Self {
                 kind: PhaseKind::Settling,
                 dir: Direction::default(),
+                progress_ticks: 0,
+                remaining_ticks,
+            },
+            Phase::DoorWait {
+                dir,
+                remaining_ticks,
+            } => Self {
+                kind: PhaseKind::DoorWait,
+                dir,
                 progress_ticks: 0,
                 remaining_ticks,
             },
@@ -278,6 +310,9 @@ impl Sim {
                 grid_width_tiles: grid.width_tiles(),
                 grid_height_tiles: grid.height_tiles(),
                 wall_bits: grid.wall_bits().to_vec(),
+                door_bits: grid.door_bits().to_vec(),
+                door_class_b_bits: grid.door_class_b_bits().to_vec(),
+                door_open_bits: traversal.door_open_bits().to_vec(),
                 cell_x,
                 cell_y,
                 facing: traversal.facing(),
@@ -318,7 +353,16 @@ fn restore_traversal(save: &TraversalSave) -> Option<Traversal> {
     }
     let mut wall_bits = [0u64; MAX_GRID_TILES / 64];
     wall_bits.copy_from_slice(&save.wall_bits);
-    let grid = Grid::from_bits(save.grid_width_tiles, save.grid_height_tiles, wall_bits)?;
+    let door_bits = door_words(&save.door_bits)?;
+    let door_class_b_bits = door_words(&save.door_class_b_bits)?;
+    let door_open_bits = door_words(&save.door_open_bits)?;
+    let grid = Grid::from_bits(
+        save.grid_width_tiles,
+        save.grid_height_tiles,
+        wall_bits,
+        door_bits,
+        door_class_b_bits,
+    )?;
     let chart = Chart::from_bytes(save.grid_width_tiles, save.grid_height_tiles, &save.chart)?;
     Traversal::from_parts(TraversalParts {
         grid,
@@ -327,7 +371,24 @@ fn restore_traversal(save: &TraversalSave) -> Option<Traversal> {
         cell_y: save.cell_y,
         facing: save.facing,
         phase: save.phase.to_phase(),
+        door_open_bits,
     })
+}
+
+/// Reads one door word vector under the additive-vintage rule: an
+/// empty vector (a save written before doors existed) reads as
+/// all-zero words; a full 64-word vector is taken as written; any
+/// other length is corrupt.
+fn door_words(words: &[u64]) -> Option<[u64; MAX_GRID_TILES / 64]> {
+    if words.is_empty() {
+        return Some([0; MAX_GRID_TILES / 64]);
+    }
+    if words.len() != MAX_GRID_TILES / 64 {
+        return None;
+    }
+    let mut out = [0u64; MAX_GRID_TILES / 64];
+    out.copy_from_slice(words);
+    Some(out)
 }
 
 /// Converts an S0-era walker snapshot into the traversal model.

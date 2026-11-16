@@ -4,9 +4,43 @@
 //! the estate's standing rule.
 
 use etrian_core::{
-    ChartCell, Direction, Input, PhaseKind, SAVE_FORMAT_VERSION, SaveEnvelope, SaveError, Sim,
-    WalkerSave,
+    ChartCell, Direction, DoorClass, Input, PhaseKind, SAVE_FORMAT_VERSION, SaveEnvelope,
+    SaveError, Sim, WalkerSave,
 };
+
+/// Issues one step and waits out whatever phase it starts,
+/// returning with the machine at rest. Bounded: no phase chain
+/// in this rung exceeds 70 ticks.
+fn step_and_settle(sim: &mut Sim, dir: Direction) {
+    sim.step(Input::Step(dir));
+    let mut waited = 0;
+    while sim.traversal().is_busy() {
+        sim.step(Input::Wait);
+        waited += 1;
+        assert!(waited <= 200, "machine never came to rest");
+    }
+}
+
+/// A sim standing mid-door-wait: walked to the placeholder
+/// world's north doorstep (5, 1), stepped into the class-A door,
+/// and waited 5 more ticks (15 of the 21 wait ticks remain).
+fn mid_door_wait_sim() -> Sim {
+    let mut sim = Sim::new(0xD00D);
+    for dir in [
+        Direction::East,
+        Direction::East,
+        Direction::North,
+        Direction::North,
+    ] {
+        step_and_settle(&mut sim, dir);
+    }
+    sim.step(Input::Step(Direction::North));
+    for _ in 0..5 {
+        sim.step(Input::Wait);
+    }
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 15);
+    sim
+}
 
 /// Runs a sim partway through a step glide so the snapshot carries
 /// every field class (seed, tick, RNG state, trace, glide state).
@@ -85,6 +119,67 @@ fn legacy_save_restores_via_conversion() {
     assert_eq!(restored.traversal().chart_cell(4, 4), ChartCell::Seen);
 }
 
+/// Door state is snapshot state in both its states and mid-wait:
+/// a closed door restores closed (hash-identical), a save taken
+/// inside the wait restores with the wait's remainder intact and
+/// both sims finish the crossing in lockstep, and an opened door
+/// restores open and passes as floor.
+#[test]
+fn door_state_survives_round_trip_in_both_states() {
+    // Closed.
+    let fresh = Sim::new(0xD00D);
+    let envelope = fresh.to_save();
+    let restored = Sim::from_save(&envelope).expect("own save restores");
+    assert_eq!(restored.state_hash(), fresh.state_hash());
+    assert_eq!(restored.traversal().door_class(5, 0), Some(DoorClass::A));
+    assert!(!restored.traversal().is_door_open(5, 0));
+
+    // Mid-wait.
+    let mut original = mid_door_wait_sim();
+    let envelope = original.to_save();
+    assert_eq!(envelope.core.traversal.phase.kind, PhaseKind::DoorWait);
+    let mut restored = Sim::from_save(&envelope).expect("mid-wait save restores");
+    assert_eq!(restored.state_hash(), original.state_hash());
+    assert_eq!(restored.traversal().door_wait_remaining_ticks(), 15);
+    for _ in 0..60 {
+        original.step(Input::Wait);
+        restored.step(Input::Wait);
+    }
+    assert_eq!(restored.state_hash(), original.state_hash());
+    assert_eq!(restored.traversal().cell(), (5, 0));
+    assert!(restored.traversal().is_door_open(5, 0));
+
+    // Open.
+    let envelope = original.to_save();
+    let mut restored = Sim::from_save(&envelope).expect("open-door save restores");
+    assert_eq!(restored.state_hash(), original.state_hash());
+    assert!(restored.traversal().is_door_open(5, 0));
+    // Back out through the open door: the plain step cycle,
+    // arrival on tick 32 of the sequence.
+    restored.step(Input::Step(Direction::South));
+    assert_eq!(restored.traversal().door_wait_remaining_ticks(), 0);
+    for _ in 0..31 {
+        restored.step(Input::Wait);
+    }
+    assert_eq!(restored.traversal().cell(), (5, 1));
+}
+
+/// A rung-1 save (traversal section present, no door words —
+/// the additive fields had not been written yet) restores whole:
+/// its world is the world it was written in, one without doors.
+#[test]
+fn rung1_save_without_door_words_restores() {
+    let original = Sim::new(0xD00D);
+    let mut envelope = original.to_save();
+    envelope.core.traversal.door_bits = Vec::new();
+    envelope.core.traversal.door_class_b_bits = Vec::new();
+    envelope.core.traversal.door_open_bits = Vec::new();
+    let restored = Sim::from_save(&envelope).expect("rung-1 save restores");
+    assert_eq!(restored.traversal().cell(), (3, 3));
+    assert_eq!(restored.traversal().door_class(5, 0), None);
+    assert_ne!(restored.state_hash(), original.state_hash());
+}
+
 /// Chart state is snapshot state: a save taken after a step leg
 /// restores the chart exactly.
 #[test]
@@ -160,6 +255,60 @@ fn impossible_step_progress_is_rejected() {
 fn corrupt_chart_byte_is_rejected() {
     let mut envelope = mid_glide_sim().to_save();
     envelope.core.traversal.chart[0] = 9;
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+}
+
+/// Corrupt door words are rejected at restore, never panicked
+/// on and never half-read: a door bit on a wall cell, a class bit
+/// or an open bit with no door under it, a truncated word vector,
+/// and door-wait snapshots with impossible remainders.
+#[test]
+fn corrupt_door_words_are_rejected() {
+    // A door bit on the wall cell (0, 0).
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.door_bits[0] |= 1;
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+
+    // A class bit on (3, 3), which carries no door.
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.door_class_b_bits[0] |= 1 << 27;
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+
+    // An open bit on (3, 3), which carries no door.
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.door_open_bits[0] |= 1 << 27;
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+
+    // A truncated door word vector (neither empty nor 64 words).
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.door_bits.truncate(3);
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+
+    // A door wait with no ticks left, and one longer than the
+    // class-A wait it names.
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.phase.remaining_ticks = 0;
+    assert_eq!(
+        Sim::from_save(&envelope).err(),
+        Some(SaveError::InvalidTraversalState)
+    );
+    let mut envelope = mid_door_wait_sim().to_save();
+    envelope.core.traversal.phase.remaining_ticks = 22;
     assert_eq!(
         Sim::from_save(&envelope).err(),
         Some(SaveError::InvalidTraversalState)

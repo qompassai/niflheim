@@ -105,6 +105,49 @@ fn crossing_lands_on_the_thirtysecond_tick() {
     assert_eq!(sim.traversal().cell(), (start_x + 1, start_y));
 }
 
+/// One door leg: the step into a closed door plus the waits its
+/// wait phase (class ticks), glide (32), and post-step wait (1)
+/// consume, so the next leg starts at rest. S3 rung 2 budgets
+/// (traversal spec, "Doors").
+fn leg_door(inputs: &mut Vec<Input>, dir: Direction, wait_ticks: usize) {
+    inputs.push(Input::Step(dir));
+    for _ in 0..(wait_ticks + 32) {
+        inputs.push(Input::Wait);
+    }
+}
+
+/// A transcript that opens both of the placeholder world's doors
+/// (class A north, class B south) replays byte-identical, and the
+/// run ends standing in the south doorway with both doors open.
+#[test]
+fn door_transcript_replays_byte_identical() {
+    let mut inputs = Vec::new();
+    leg_step(&mut inputs, Direction::East);
+    leg_step(&mut inputs, Direction::East);
+    leg_step(&mut inputs, Direction::North);
+    leg_step(&mut inputs, Direction::North);
+    leg_door(&mut inputs, Direction::North, 21);
+    leg_step(&mut inputs, Direction::South);
+    leg_step(&mut inputs, Direction::South);
+    leg_step(&mut inputs, Direction::South);
+    leg_step(&mut inputs, Direction::South);
+    leg_step(&mut inputs, Direction::South);
+    leg_step(&mut inputs, Direction::South);
+    leg_door(&mut inputs, Direction::South, 37);
+
+    let first = Transcript::record(0xD002, &inputs).expect("script within bound");
+    let second = Transcript::record(0xD002, &inputs).expect("script within bound");
+    assert_eq!(first, second);
+    assert_eq!(first.verify(), Ok(first.final_hash));
+
+    let mut sim = Sim::new(0xD002);
+    sim.run(&inputs);
+    assert_eq!(sim.traversal().cell(), (5, 7));
+    assert!(sim.traversal().is_door_open(5, 0));
+    assert!(sim.traversal().is_door_open(5, 7));
+    assert!(!sim.traversal().is_busy());
+}
+
 /// Transcripts survive a serde round trip and still verify.
 #[test]
 fn transcript_survives_serialization() {

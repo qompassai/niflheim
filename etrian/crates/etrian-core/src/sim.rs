@@ -148,18 +148,22 @@ impl Sim {
     /// The state hash: FNV-1a 64 over this canonical byte layout,
     /// in order, all integers little-endian — seed (8), tick (8),
     /// RNG state (8), RNG trace (8), grid width (4), grid height
-    /// (4), wall bitset (512), party cell x (4), cell y (4), facing
-    /// code (1), phase tag (1: 0 idle, 1 stepping, 2 move-wait,
-    /// 3 turning, 4 settling) plus the phase payload (stepping:
-    /// direction code (1) + progress ticks (4); move-wait:
-    /// remaining ticks (4); turning: target code (1) + progress
-    /// ticks (4); settling: remaining ticks (4); idle: none), then
-    /// the chart bytes (one code per cell, row-major). The layout
-    /// is a contract: changing it changes every recorded transcript
+    /// (4), wall bitset (512), door bitset (512), door-class
+    /// bitset (512), party cell x (4), cell y (4), facing code
+    /// (1), phase tag (1: 0 idle, 1 stepping, 2 move-wait,
+    /// 3 turning, 4 settling, 5 door-wait) plus the phase payload
+    /// (stepping: direction code (1) + progress ticks (4);
+    /// move-wait: remaining ticks (4); turning: target code (1) +
+    /// progress ticks (4); settling: remaining ticks (4);
+    /// door-wait: direction code (1) + remaining ticks (4); idle:
+    /// none), then the chart bytes (one code per cell, row-major),
+    /// then the door open-state bitset (512). The layout is a
+    /// contract: changing it changes every recorded transcript
     /// hash. (The S0 placeholder layout was superseded when S3
     /// rung 1 replaced the placeholder walker with the traversal
-    /// system; S0 transcripts were programme-internal test fixtures,
-    /// not shipped data.)
+    /// system, and extended with the door words at S3 rung 2; S0
+    /// transcripts were programme-internal test fixtures, not
+    /// shipped data.)
     pub fn state_hash(&self) -> StateHash {
         let mut hash = Fnv1a::new();
         hash.write_u64(self.seed);
@@ -170,6 +174,12 @@ impl Sim {
         hash.write_u32(grid.width_tiles());
         hash.write_u32(grid.height_tiles());
         for word in grid.wall_bits() {
+            hash.write_u64(*word);
+        }
+        for word in grid.door_bits() {
+            hash.write_u64(*word);
+        }
+        for word in grid.door_class_b_bits() {
             hash.write_u64(*word);
         }
         let (cell_x, cell_y) = self.traversal.cell();
@@ -202,8 +212,19 @@ impl Sim {
                 hash.write_u8(4);
                 hash.write_u32(remaining_ticks);
             }
+            Phase::DoorWait {
+                dir,
+                remaining_ticks,
+            } => {
+                hash.write_u8(5);
+                hash.write_u8(dir.code());
+                hash.write_u32(remaining_ticks);
+            }
         }
         hash.write(self.traversal.chart().bytes());
+        for word in self.traversal.door_open_bits() {
+            hash.write_u64(*word);
+        }
         hash.finish()
     }
 }

@@ -11,8 +11,39 @@
 //! of the attempt itself).
 
 use etrian_core::{
-    ChartCell, Direction, Grid, Input, InputOutcome, RejectReason, Sim, Traversal, Turn,
+    ChartCell, Direction, DoorClass, Grid, Input, InputOutcome, RejectReason, Sim, Traversal, Turn,
 };
+
+/// Walks a [`Sim`] to the placeholder world's north doorstep:
+/// spawn (3, 3) east twice and north twice, at rest on (5, 1)
+/// facing north, the class-A door on (5, 0) ahead.
+fn sim_at_north_doorstep() -> Sim {
+    let mut sim = Sim::new(1);
+    for dir in [
+        Direction::East,
+        Direction::East,
+        Direction::North,
+        Direction::North,
+    ] {
+        step_and_settle(&mut sim, dir);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    sim
+}
+
+/// Issues one step and waits out whatever phase it starts,
+/// returning with the machine at rest. Bounded: no phase chain
+/// in this rung exceeds 70 ticks.
+fn step_and_settle(sim: &mut Sim, dir: Direction) -> InputOutcome {
+    let outcome = sim.step(Input::Step(dir));
+    let mut waited = 0;
+    while sim.traversal().is_busy() {
+        sim.step(Input::Wait);
+        waited += 1;
+        assert!(waited <= 200, "machine never came to rest");
+    }
+    outcome
+}
 
 /// A wall-less-free room of the given size: perimeter walls, open
 /// interior (the placeholder world's shape at other sizes).
@@ -244,6 +275,213 @@ fn position_thirtyseconds_is_linear_mid_glide() {
     assert_eq!(traversal.position_thirtyseconds(), (128, 96));
 }
 
+// ---- Doors (S3 rung 2) ----------------------------------------------
+
+/// Class A: the step into the closed door starts a 21-tick wait
+/// (the door opens on tick 21 of the sequence), the pending step
+/// then glides as a normal step — arrival on tick 53, rest after
+/// tick 54 (traversal spec, "Doors"). The faced door cell charts
+/// Seen at rest before, and Charted once occupied; no reveal
+/// lands mid-wait.
+#[test]
+fn door_class_a_wait_arrival_and_rest_budgets() {
+    let mut sim = sim_at_north_doorstep();
+    assert_eq!(sim.traversal().door_class(5, 0), Some(DoorClass::A));
+    assert!(!sim.traversal().is_door_open(5, 0));
+    assert_eq!(sim.traversal().chart_cell(5, 0), ChartCell::Seen);
+
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Accepted
+    );
+    // Call 1 of the sequence: the wait has begun and advanced.
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 20);
+    for _ in 0..9 {
+        sim.step(Input::Wait);
+    }
+    // Mid-wait: door still closed, party still on the doorstep,
+    // chart unchanged (reveal lands only at rest).
+    assert!(!sim.traversal().is_door_open(5, 0));
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    assert_eq!(sim.traversal().chart_cell(5, 0), ChartCell::Seen);
+    for _ in 0..10 {
+        sim.step(Input::Wait);
+    }
+    // 20 calls in: one tick of wait remains.
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 1);
+    assert!(!sim.traversal().is_door_open(5, 0));
+    // Call 21: the wait expires, the door opens, the glide starts.
+    sim.step(Input::Wait);
+    assert!(sim.traversal().is_door_open(5, 0));
+    assert_eq!(sim.traversal().stepping_direction(), Some(Direction::North));
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    for _ in 0..31 {
+        sim.step(Input::Wait);
+    }
+    // 52 calls in: glide progress 31, not yet arrived.
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    // Call 53: arrival on the door cell; the post-step wait runs.
+    sim.step(Input::Wait);
+    assert_eq!(sim.traversal().cell(), (5, 0));
+    assert!(sim.traversal().is_busy());
+    // Call 54: rest, and the occupied door cell is Charted.
+    sim.step(Input::Wait);
+    assert!(!sim.traversal().is_busy());
+    assert_eq!(sim.traversal().chart_cell(5, 0), ChartCell::Charted);
+}
+
+/// Class B: the 37-tick wait (the 0.61 s quantization, traversal
+/// spec, "Doors") — the door opens on tick 37 of the sequence,
+/// arrival on tick 69, rest after tick 70.
+#[test]
+fn door_class_b_wait_arrival_and_rest_budgets() {
+    let mut sim = Sim::new(1);
+    for dir in [
+        Direction::East,
+        Direction::East,
+        Direction::South,
+        Direction::South,
+        Direction::South,
+    ] {
+        step_and_settle(&mut sim, dir);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 6));
+    assert_eq!(sim.traversal().door_class(5, 7), Some(DoorClass::B));
+
+    assert_eq!(
+        sim.step(Input::Step(Direction::South)),
+        InputOutcome::Accepted
+    );
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 36);
+    for _ in 0..35 {
+        sim.step(Input::Wait);
+    }
+    // 36 calls in: one tick of wait remains, door still closed.
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 1);
+    assert!(!sim.traversal().is_door_open(5, 7));
+    // Call 37: the wait expires, the door opens, the glide starts.
+    sim.step(Input::Wait);
+    assert!(sim.traversal().is_door_open(5, 7));
+    assert_eq!(sim.traversal().stepping_direction(), Some(Direction::South));
+    for _ in 0..31 {
+        sim.step(Input::Wait);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 6));
+    // Call 69: arrival; call 70: rest.
+    sim.step(Input::Wait);
+    assert_eq!(sim.traversal().cell(), (5, 7));
+    assert!(sim.traversal().is_busy());
+    sim.step(Input::Wait);
+    assert!(!sim.traversal().is_busy());
+}
+
+/// An open door is floor: stepping back out of the doorway and
+/// back in again is the plain 33-tick step cycle — no wait phase
+/// is entered at all.
+#[test]
+fn open_door_pass_through_is_the_plain_step_cycle() {
+    let mut sim = sim_at_north_doorstep();
+    assert_eq!(
+        step_and_settle(&mut sim, Direction::North),
+        InputOutcome::Accepted
+    );
+    assert_eq!(sim.traversal().cell(), (5, 0));
+    assert!(sim.traversal().is_door_open(5, 0));
+
+    // Back out through the open door: arrival on tick 32, rest 33.
+    assert_eq!(
+        sim.step(Input::Step(Direction::South)),
+        InputOutcome::Accepted
+    );
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 0);
+    for _ in 0..31 {
+        sim.step(Input::Wait);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    assert!(sim.traversal().is_busy());
+    sim.step(Input::Wait);
+    assert!(!sim.traversal().is_busy());
+
+    // And back in, the same plain cycle.
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Accepted
+    );
+    assert_eq!(sim.traversal().stepping_direction(), Some(Direction::North));
+    for _ in 0..31 {
+        sim.step(Input::Wait);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 0));
+    sim.step(Input::Wait);
+    assert!(!sim.traversal().is_busy());
+}
+
+/// The wait is a property of the door, not of the approach side:
+/// crossing a divided room's class-A door from the north and its
+/// class-B door from the south runs both waits in full.
+#[test]
+fn door_wait_is_bidirectional() {
+    // An 8 x 8 room split by a wall row at y = 3, pierced by a
+    // class-A door at (2, 3) and a class-B door at (5, 3).
+    let mut walls = Vec::new();
+    for x in 0..8 {
+        walls.push((x, 0));
+        walls.push((x, 7));
+    }
+    for y in 0..8 {
+        walls.push((0, y));
+        walls.push((7, y));
+    }
+    for x in 1..=6 {
+        if x != 2 && x != 5 {
+            walls.push((x, 3));
+        }
+    }
+    let grid = Grid::with_doors(8, 8, &walls, &[(2, 3, DoorClass::A), (5, 3, DoorClass::B)])
+        .expect("divided room is valid");
+    let mut drive = Drive::new(Traversal::new(grid, 2, 2, Direction::South));
+
+    // North side into the class-A door: arrival 53, rest 54.
+    let leg_start = drive.ticks;
+    assert_eq!(drive.step(Direction::South), InputOutcome::Accepted);
+    drive.wait_until(100, |t| t.cell() == (2, 3));
+    assert_eq!(drive.ticks - leg_start, 53);
+    drive.wait_until(100, |t| !t.is_busy());
+    assert_eq!(drive.ticks - leg_start, 54);
+    assert!(drive.traversal.is_door_open(2, 3));
+
+    // South across the room to the class-B door's south side.
+    assert_eq!(drive.step(Direction::South), InputOutcome::Accepted);
+    drive.wait_until(100, |t| !t.is_busy());
+    for _ in 0..3 {
+        assert_eq!(drive.step(Direction::East), InputOutcome::Accepted);
+        drive.wait_until(100, |t| !t.is_busy());
+    }
+    assert_eq!(drive.traversal.cell(), (5, 4));
+
+    // South side into the class-B door: arrival 69, rest 70.
+    let leg_start = drive.ticks;
+    assert_eq!(drive.step(Direction::North), InputOutcome::Accepted);
+    drive.wait_until(100, |t| t.cell() == (5, 3));
+    assert_eq!(drive.ticks - leg_start, 69);
+    drive.wait_until(100, |t| !t.is_busy());
+    assert_eq!(drive.ticks - leg_start, 70);
+    assert!(drive.traversal.is_door_open(5, 3));
+}
+
+impl Drive {
+    /// Waits until `condition` holds, failing the test if it does
+    /// not hold within `max_ticks` waits.
+    fn wait_until(&mut self, max_ticks: u64, mut condition: impl FnMut(&Traversal) -> bool) {
+        let mut waited = 0;
+        while !condition(&self.traversal) {
+            self.wait();
+            waited += 1;
+            assert!(waited <= max_ticks, "drive condition never held");
+        }
+    }
+}
+
 // ---- Adversarial half ------------------------------------------------
 
 /// A step into the perimeter wall is Blocked: it resolves in its
@@ -346,4 +584,87 @@ fn step_off_the_grid_edge_is_blocked() {
     assert_eq!(traversal.try_step(Direction::North), InputOutcome::Blocked);
     assert_eq!(traversal.cell(), (0, 0));
     assert_eq!(traversal.try_step(Direction::East), InputOutcome::Accepted);
+}
+
+/// During a door wait, step and turn actions are rejected with
+/// the door-wait reason — the ForbidInput lock names the phase
+/// that owns it.
+#[test]
+fn door_wait_rejections_carry_the_typed_reason() {
+    let mut sim = sim_at_north_doorstep();
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Accepted
+    );
+    assert_eq!(
+        sim.step(Input::Step(Direction::South)),
+        InputOutcome::Rejected {
+            reason: RejectReason::DoorWaitInFlight,
+        }
+    );
+    assert_eq!(
+        sim.step(Input::Turn(Turn::Left)),
+        InputOutcome::Rejected {
+            reason: RejectReason::DoorWaitInFlight,
+        }
+    );
+}
+
+/// Rejected inputs during a door wait neither shorten nor
+/// restart it: firing a step input on every tick of the wait
+/// still lands the arrival on tick 53 exactly.
+#[test]
+fn door_wait_rejections_do_not_restart_the_wait() {
+    let mut sim = sim_at_north_doorstep();
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Accepted
+    );
+    // Calls 2..=21: the wait is in flight for every evaluation,
+    // so every firing is rejected with the door-wait reason (the
+    // door opens in call 21's advance, after the evaluation).
+    for _ in 0..20 {
+        assert_eq!(
+            sim.step(Input::Step(Direction::North)),
+            InputOutcome::Rejected {
+                reason: RejectReason::DoorWaitInFlight,
+            }
+        );
+    }
+    assert!(sim.traversal().is_door_open(5, 0));
+    for _ in 0..31 {
+        sim.step(Input::Wait);
+    }
+    assert_eq!(sim.traversal().cell(), (5, 1));
+    sim.step(Input::Wait);
+    assert_eq!(sim.traversal().cell(), (5, 0));
+    sim.step(Input::Wait);
+    assert!(!sim.traversal().is_busy());
+}
+
+/// A step towards a door attempted mid-turn is rejected with the
+/// turning reason — the in-flight phase owns the lock, not the
+/// door. Once the turn settles, the same step starts the wait.
+#[test]
+fn door_step_during_a_turn_is_rejected_with_the_turning_reason() {
+    let mut sim = sim_at_north_doorstep();
+    assert_eq!(sim.step(Input::Turn(Turn::Right)), InputOutcome::Accepted);
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Rejected {
+            reason: RejectReason::TurningInFlight,
+        }
+    );
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 0);
+    assert!(!sim.traversal().is_door_open(5, 0));
+    for _ in 0..28 {
+        sim.step(Input::Wait);
+    }
+    assert!(!sim.traversal().is_busy());
+    assert_eq!(sim.traversal().facing(), Direction::East);
+    assert_eq!(
+        sim.step(Input::Step(Direction::North)),
+        InputOutcome::Accepted
+    );
+    assert_eq!(sim.traversal().door_wait_remaining_ticks(), 20);
 }
