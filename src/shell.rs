@@ -63,12 +63,23 @@ pub(crate) struct Fonts {
 pub(crate) struct ArtAssets {
     pub(crate) vista: Handle<Image>,
     pub(crate) portrait: Handle<Image>,
-    /// The delver's sprite sheet (scene R2): a mechanically
-    /// derived PLACEHOLDER until the media lane's sheet lands;
-    /// the swap is this file changing, never the code.
+    /// The delver's sprite sheet: the NS1 pack's real art
+    /// since scene R3-S2 (the R2 placeholder's file, replaced
+    /// as the contract always said — the swap was the file
+    /// changing, never the code).
     pub(crate) delver: Handle<Image>,
     /// The sheet's atlas layout, from `sprites`' grid data.
     pub(crate) delver_atlas: Handle<TextureAtlasLayout>,
+    /// The Oathwarden's sprite sheet (scene R3-S2, NS1 pack):
+    /// two idle frames in the same 48x64 cell.
+    pub(crate) oathwarden: Handle<Image>,
+    /// The Oathwarden sheet's atlas layout.
+    pub(crate) oathwarden_atlas: Handle<TextureAtlasLayout>,
+    /// The delver's lantern overlay (scene R3-S2): the estate
+    /// token's lantern pixels lifted into a transparent cell,
+    /// drawn registered to the delver's sheet cell and swung
+    /// about the hand pivot by the sheet system.
+    pub(crate) lantern: Handle<Image>,
     pub(crate) cue_click: Handle<AudioSource>,
     pub(crate) cue_step: Handle<AudioSource>,
     pub(crate) cue_proof: Handle<AudioSource>,
@@ -210,6 +221,7 @@ pub fn run_app() {
                     stage_track_system,
                     stage_camera_system,
                     stage_figures_system,
+                    stage_sheet_figures_system,
                 )
                     .chain(),
                 metrics_system,
@@ -245,6 +257,15 @@ fn setup(
             None,
             None,
         )),
+        oathwarden: asset_server.load("art/oathwarden-sheet.png"),
+        oathwarden_atlas: layouts.add(TextureAtlasLayout::from_grid(
+            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+            sprites::OATH_COLS,
+            sprites::OATH_ROWS,
+            None,
+            None,
+        )),
+        lantern: asset_server.load("art/delver-lantern.png"),
         cue_click: asset_server.load("audio/click.wav"),
         cue_step: asset_server.load("audio/step.wav"),
         cue_proof: asset_server.load("audio/proof.wav"),
@@ -824,6 +845,110 @@ fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
     }
     st.moving = moving;
     st.last_px = px;
+    track_glide(game, &mut anim, px, tick);
+}
+
+/// Scene R3-S2 glide tracking: the delver's presentation
+/// position, chained cell to cell at the step rhythm. The
+/// core's cell is quantized from its position; when it
+/// changes, a linear segment starts from wherever the glide
+/// currently stands toward the new cell's centre, lasting
+/// STEP_TICKS per tile of Chebyshev distance — so sustained
+/// travel flows at the rhythm and never teleports, and the
+/// figure arrives a beat after the core, with a settle. All
+/// stamps are folded ticks; the glide is a pure function of
+/// this discrete history. Under reduced motion the core
+/// itself steps cell to cell, and the glide snaps with it.
+fn track_glide(game: &Game, anim: &mut AnimState, px: (f32, f32), tick: u64) {
+    use crate::sprites::Facing;
+    let st = &mut anim.stage;
+    if !crate::stage::is_stage_screen(game.screen) {
+        st.glide_cell = None;
+        st.look = None;
+        return;
+    }
+    let cell = (
+        ((px.0 - crate::game::GRID_X) / crate::game::CELL).floor() as i32,
+        ((px.1 - crate::game::GRID_Y) / crate::game::CELL).floor() as i32,
+    );
+    if st.glide_cell.is_none() || st.screen_since == tick {
+        st.glide = crate::stage::Glide {
+            from: px,
+            to: px,
+            start: tick,
+            dur: 0,
+            active: false,
+        };
+        st.glide_cell = Some(cell);
+        st.rest_since = Some(tick);
+        st.walk_began = None;
+    } else if st.glide_cell != Some(cell) {
+        let now = st.glide.at(tick);
+        let centre = (
+            crate::game::GRID_X + (cell.0 as f32 + 0.5) * crate::game::CELL,
+            crate::game::GRID_Y + (cell.1 as f32 + 0.5) * crate::game::CELL,
+        );
+        let prev = st.glide_cell.unwrap_or(cell);
+        let tiles = (cell.0 - prev.0).abs().max((cell.1 - prev.1).abs()).max(1) as u64;
+        if let Some(face) = crate::sprites::facing_from_delta(centre.0 - now.0, centre.1 - now.1) {
+            if face != st.face {
+                let dir = match face {
+                    Facing::Right => 1.0,
+                    Facing::Left => -1.0,
+                    _ => {
+                        if centre.0 >= now.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    }
+                };
+                st.turn = Some((tick, dir));
+            }
+            st.face = face;
+        }
+        if st.walk_began.is_none() {
+            st.walk_began = Some(tick);
+        }
+        st.glide = crate::stage::Glide {
+            from: if anim.reduced_motion { centre } else { now },
+            to: centre,
+            start: tick,
+            dur: crate::stage::STEP_TICKS * tiles,
+            active: !anim.reduced_motion,
+        };
+        st.glide_cell = Some(cell);
+    }
+    if st.glide.active && st.glide.done(tick) {
+        st.glide.active = false;
+        st.rest_since = Some(tick);
+        st.walk_began = None;
+        // The stop rings the lean and the lantern; its sign
+        // follows the travel's east-west sense.
+        let dir = match st.face {
+            Facing::Left => -1.0,
+            _ => 1.0,
+        };
+        st.turn = Some((tick, dir));
+    }
+    // The FOE glance: at rest in the foe room, on a slow
+    // deterministic beat, the delver looks toward the Hoard —
+    // a look target, held ~1.4 s every ~8.4 s.
+    st.look = None;
+    if game.screen == Screen::Foe && !st.glide.active {
+        let rested = st.rest_since.map_or(0, |r| tick.saturating_sub(r));
+        if rested > 40 && (60..95).contains(&(tick % 211)) {
+            let hoard_x = crate::stage::mechanism_ground(crate::game::rects::ROOM).0;
+            let delver_x = crate::stage::delver_ground(st.glide.to, crate::game::rects::ROOM)
+                .0
+                .0;
+            st.look = Some(if hoard_x >= delver_x {
+                Facing::Right
+            } else {
+                Facing::Left
+            });
+        }
+    }
 }
 
 /// Scene R3-S camera: ease the world node's transform toward
@@ -835,6 +960,7 @@ fn stage_camera_system(
     game: Res<GameRes>,
     mut anim: ResMut<AnimState>,
     mut worlds: Query<&mut UiTransform, With<crate::stage::WorldNode>>,
+    mut vistas: Query<&mut Node, With<crate::stage::VistaNode>>,
 ) {
     let room = crate::game::rects::ROOM;
     let target = crate::stage::desired_camera(&game.0, room);
@@ -853,6 +979,14 @@ fn stage_camera_system(
     for mut transform in &mut worlds {
         transform.translation = Val2::px(tx, ty);
         transform.scale = Vec2::splat(cam.scale);
+    }
+    // Parallax (R3-S2): the vista drifts against the camera's
+    // focus travel at a fraction of its rate, so the far wall
+    // sits deeper than the floor. The factors keep the drift
+    // inside the vista's overscan at every legal focus.
+    for mut node in &mut vistas {
+        node.left = Val::Px(-10.0 - (cam.focus.0 - room.w / 2.0) * 0.10);
+        node.top = Val::Px(-4.0 - (cam.focus.1 - room.h / 2.0) * 0.05);
     }
 }
 
@@ -895,6 +1029,7 @@ fn evaluate_root(
                 facing: anim.facing,
                 beat: st.beat,
                 diagnosed: false,
+                turn: None,
             })
         }
         FigureSlot::Hoard => {
@@ -915,6 +1050,7 @@ fn evaluate_root(
 /// part's node is placed so its rendered centre lands where
 /// the pivot affine puts it: anchor plus the rotated, scaled
 /// offset of the rect centre from the pivot.
+#[allow(clippy::type_complexity)]
 fn stage_figures_system(
     game: Res<GameRes>,
     anim: Res<AnimState>,
@@ -925,7 +1061,10 @@ fn stage_figures_system(
             &mut Node,
             &mut UiTransform,
         ),
-        Without<crate::stage::PartNode>,
+        (
+            Without<crate::stage::PartNode>,
+            Without<crate::stage::SheetFigure>,
+        ),
     >,
     mut parts: Query<
         (
@@ -975,6 +1114,131 @@ fn stage_figures_system(
     }
 }
 
+/// Scene R3-S2 performance: every sheet figure is performed
+/// from the folded tick and the glide's discrete history —
+/// its root placed at its ground point (the delver's follows
+/// the glide through the lane mapping), its body cell chosen
+/// by the sheet evaluator, its lantern swung about the hand
+/// pivot with the same pivot-affine placement the part system
+/// uses: the node's centre is put where the rotation about
+/// the pivot puts the cell's centre, and the node rotates
+/// about its own centre to match.
+#[allow(clippy::type_complexity)]
+fn stage_sheet_figures_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut roots: Query<
+        (
+            &crate::stage::FigureRoot,
+            &Children,
+            &mut Node,
+            &mut UiTransform,
+        ),
+        (
+            With<crate::stage::SheetFigure>,
+            Without<crate::stage::PartNode>,
+        ),
+    >,
+    mut layers: Query<
+        (
+            &crate::stage::SheetNode,
+            &mut Node,
+            &mut UiTransform,
+            &mut ImageNode,
+        ),
+        Without<crate::stage::FigureRoot>,
+    >,
+) {
+    use crate::stage::{FigureSlot, Perform, SheetRole};
+    let game = &game.0;
+    let etick = anim.etick();
+    let st = &anim.stage;
+    for (root, children, mut node, mut transform) in &mut roots {
+        let (pose, ground, depth) = match root.slot {
+            FigureSlot::Delver => {
+                let glide_px = st.glide.at(anim.tick);
+                let (ground, depth) =
+                    crate::stage::delver_ground(glide_px, crate::game::rects::ROOM);
+                let input = Perform {
+                    tick: etick,
+                    gait_permille: (st.glide.progress(anim.tick) * 1000.0) as u32,
+                    moving: st.glide.active && !anim.reduced_motion,
+                    since_move_start: st.walk_began.map(|s| anim.tick.saturating_sub(s)),
+                    since_move_stop: st.rest_since.map(|s| anim.tick.saturating_sub(s)),
+                    facing: st.look.unwrap_or(st.face),
+                    beat: st.beat,
+                    diagnosed: false,
+                    turn: st.turn.and_then(|(t, d)| {
+                        let age = anim.tick.saturating_sub(t);
+                        if age < 28 { Some((age, d)) } else { None }
+                    }),
+                };
+                (crate::stage::evaluate_delver_sheet(&input), ground, depth)
+            }
+            FigureSlot::Keeper => (
+                crate::stage::evaluate_keeper_sheet_hub(&Perform {
+                    beat: st.beat,
+                    ..Perform::idle(etick)
+                }),
+                root.ground,
+                1.0,
+            ),
+            FigureSlot::ChamberKeeper => {
+                let index = match game.screen {
+                    Screen::Chamber(i) => i,
+                    _ => 0,
+                };
+                (
+                    crate::stage::evaluate_keeper_sheet_chamber(&Perform {
+                        diagnosed: game.expedition.chambers[index].state
+                            == crate::state::ChamberState::Diagnosed,
+                        beat: st.beat,
+                        ..Perform::idle(etick)
+                    }),
+                    root.ground,
+                    1.0,
+                )
+            }
+            FigureSlot::Hoard => continue,
+        };
+        node.left = Val::Px(ground.0 + pose.root_dx);
+        node.top = Val::Px(ground.1 + pose.root_dy);
+        transform.scale = Vec2::new(depth * pose.root_sx, depth * pose.root_sy);
+        let rad = pose.root_rot_deg.to_radians();
+        transform.rotation = Rot2::from_sin_cos(rad.sin(), rad.cos());
+        let (cw, ch) = crate::stage::sheet_cell_size(root.kind);
+        for child in children.iter() {
+            let Ok((layer, mut lnode, mut ltransform, mut image)) = layers.get_mut(child) else {
+                continue;
+            };
+            match layer.role {
+                SheetRole::Body => {
+                    if let Some(atlas) = &mut image.texture_atlas {
+                        atlas.index = pose.cell;
+                    }
+                }
+                SheetRole::Lantern => {
+                    let Some(lantern) = pose.lantern else {
+                        continue;
+                    };
+                    let centre0 = (0.0, -ch / 2.0);
+                    let lrad = lantern.rot_deg.to_radians();
+                    let (s, c) = (lrad.sin(), lrad.cos());
+                    let rel = (centre0.0 - lantern.pivot.0, centre0.1 - lantern.pivot.1);
+                    let centre = (
+                        lantern.pivot.0 + c * rel.0 - s * rel.1,
+                        lantern.pivot.1 + s * rel.0 + c * rel.1,
+                    );
+                    lnode.left = Val::Px(centre.0 - cw / 2.0);
+                    lnode.top = Val::Px(centre.1 - ch / 2.0);
+                    ltransform.rotation = Rot2::from_sin_cos(s, c);
+                    ltransform.scale = Vec2::new(if lantern.flip { -1.0 } else { 1.0 }, 1.0);
+                }
+            }
+        }
+    }
+}
+
 /// The animation systems (scene R2): the first folds
 /// presented time into the fixed tick; the rest bring every
 /// marked node to life from the pure fields in `anim` —
@@ -1006,12 +1270,16 @@ fn anim_motes_system(
     }
 }
 
-/// Pulsing glows: the camp stone's halo, state plates.
+/// Pulsing glows: the camp stone's halo, state plates. The
+/// pulse now carries a gentle flicker variance (R3-S2) — the
+/// vault's light is not metronomic — inside the OE-1b band.
 fn anim_glows_system(anim: Res<AnimState>, mut glows: Query<(&GlowPulse, &mut BackgroundColor)>) {
     for (glow, mut bg) in &mut glows {
-        bg.0 = glow
-            .color
-            .with_alpha(crate::anim::glow_alpha(anim.etick(), glow.phase));
+        let tick = anim.etick();
+        bg.0 = glow.color.with_alpha(
+            crate::anim::glow_alpha(tick, glow.phase)
+                * crate::anim::flicker(tick, glow.phase * 13 + 5),
+        );
     }
 }
 
@@ -1385,6 +1653,30 @@ pub(crate) fn spawn_image(
     pal: &Pal,
 ) -> Entity {
     let mut node = ImageNode::new(image);
+    if pal.bg == Color::srgb_u8(0, 0, 0) {
+        node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
+    }
+    commands
+        .spawn((box_node(rect), DynNode, ChildOf(parent), node))
+        .id()
+}
+
+/// Spawn a sheet figure's image layer (scene R3-S2): an image
+/// node in design coordinates, wearing a texture atlas when
+/// the layer is a sheet cell (the lantern overlay wears
+/// none). High-contrast dimming matches `spawn_image`.
+pub(crate) fn spawn_sheet_image(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    layout: Option<Handle<TextureAtlasLayout>>,
+    pal: &Pal,
+) -> Entity {
+    let mut node = ImageNode::new(image);
+    if let Some(layout) = layout {
+        node.texture_atlas = Some(TextureAtlas { layout, index: 0 });
+    }
     if pal.bg == Color::srgb_u8(0, 0, 0) {
         node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
     }

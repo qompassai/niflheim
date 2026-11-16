@@ -101,6 +101,21 @@ pub fn walk_index(facing: Facing, stride_steps: u64) -> usize {
     frame_index(facing, walk_col(stride_steps))
 }
 
+/// The Oathwarden's sheet (scene R3-S2, the NS1 pack): the
+/// same 48x64 cell, two idle frames side by side, facing Down
+/// only — she is a presence, not a walker, so her contract is
+/// just the grid and the frame order. Frame 0 stands; frame 1
+/// settles 1 px DOWN (the pack's own settle record, dy = 1,
+/// measured on the shipped file).
+pub const OATH_COLS: u32 = 2;
+/// Rows in the Oathwarden's sheet.
+pub const OATH_ROWS: u32 = 1;
+
+/// The Oathwarden's atlas index for an idle frame (0 or 1).
+pub fn oath_index(frame: u64) -> usize {
+    (frame % u64::from(OATH_COLS)) as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
