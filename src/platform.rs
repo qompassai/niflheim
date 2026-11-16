@@ -13,13 +13,14 @@ use std::path::PathBuf;
 /// (desktop) and the Bevy log (Android logcat via bevy_log).
 pub fn log_line(line: String) {
     println!("NIFLHEIM {line}");
+    #[cfg(feature = "gui")]
     bevy::log::info!("NIFLHEIM {line}");
 }
 
 /// Where the single-file save lives on this platform. The save's
 /// records are identical on every platform; only its home differs.
 pub fn save_path() -> PathBuf {
-    #[cfg(target_os = "android")]
+    #[cfg(all(target_os = "android", feature = "gui"))]
     {
         // The engine's own activity handle owns the JNI side; the
         // shell only reads the path it publishes.
