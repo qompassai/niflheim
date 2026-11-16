@@ -1,0 +1,14 @@
+[package]
+name = "etrian-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: thin Android platform binary (cdylib) over the shell."
+
+[lib]
+name = "etrian_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+bevy = { workspace = true }
+etrian-shell = { path = "../etrian-shell" }

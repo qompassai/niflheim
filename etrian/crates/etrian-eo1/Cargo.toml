@@ -1,0 +1,6 @@
+[package]
+name = "etrian-eo1"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: the EO I data pack and behaviour deltas over the shared core."
