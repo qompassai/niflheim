@@ -18,6 +18,7 @@ bevy = { version = "0.20", default-features = false, features = [
     "2d",
     "ui",
     "audio",
+    "wav",
     "android-game-activity",
 ] }
 serde = { version = "1", features = ["derive"] }
