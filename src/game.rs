@@ -32,6 +32,10 @@ pub const GRID_Y: f32 = 84.0;
 const MOVE_SPEED: f32 = 460.0;
 /// Seconds per cell step under reduced motion.
 const STEP_SECONDS: f32 = 0.14;
+/// Seconds of display time per combat beat (D-1535). The
+/// cadence is presentation; the integer tick it produces is
+/// the state.
+const BEAT_SECONDS: f32 = 0.5;
 /// Editor lines shown at once.
 pub const EDITOR_VISIBLE_LINES: usize = 26;
 
@@ -947,6 +951,11 @@ pub struct Game {
     walk_dest: Option<(i32, i32)>,
     /// Reduced-motion step timer.
     step_timer: f32,
+    /// Combat beat timer (transient, like the step timer):
+    /// accumulates display time toward the next beat; only the
+    /// integer ticks it produces are state, and those live in
+    /// the combat record, never here.
+    beat_timer: f32,
     /// The element the pointer went down on.
     pointer_hit: Option<El>,
     /// Whether the pointer is currently down.
@@ -1001,6 +1010,7 @@ impl Game {
             player_px: cell_center(5, 7),
             walk_dest: None,
             step_timer: 0.0,
+            beat_timer: 0.0,
             pointer_hit: None,
             pointer_down: false,
             focus: None,
@@ -1299,6 +1309,10 @@ impl Game {
             return;
         }
         self.expedition.gate_record = Some(report.summary.clone());
+        // The combat layer (D-1535): Floor 1's verdict strikes
+        // or surges, translated from the report's discrete
+        // fields only. A no-op in Judged mode, inside the seam.
+        self.expedition.combat_gate_verdict(1, &report);
         if report.passed() {
             self.expedition.foe_mark_gate_passed();
             self.expedition
@@ -1310,6 +1324,13 @@ impl Game {
             self.say(StatusKind::Refusal, report.summary.clone());
         }
         self.changed();
+    }
+
+    /// The fight snapshot for `floor` (1-based): everything a
+    /// shell may draw about the fight, computed in the combat
+    /// module. Rung 1 exposes the state; Rung 2 renders it.
+    pub fn fight_snapshot(&self, floor: usize) -> Option<crate::combat::FightSnapshot> {
+        self.expedition.fight_snapshot(floor)
     }
 
     /// Place the token at the current room's spawn.
@@ -2272,8 +2293,37 @@ impl Game {
         }
     }
 
+    /// Advance the combat beat clock (D-1535): one beat per
+    /// [`BEAT_SECONDS`] of display time, only in Dynamic mode,
+    /// only on Floor 1's FOE screen, only while no freezing
+    /// overlay stands — the editor overlay does not freeze,
+    /// coding under pressure is the game — and never while a
+    /// gate run is in flight. The beat itself is the core's to
+    /// refuse; this timer is transient and is never saved.
+    fn combat_beat_update(&mut self, dt: f32) {
+        if self.expedition.settings.combat_mode != crate::core::CombatMode::Dynamic {
+            self.beat_timer = 0.0;
+            return;
+        }
+        let clock_runs = self.screen == Screen::Foe
+            && !self.gate_running
+            && matches!(self.overlay, Overlay::None | Overlay::Editor);
+        if !clock_runs {
+            self.beat_timer = 0.0;
+            return;
+        }
+        self.beat_timer += dt;
+        while self.beat_timer >= BEAT_SECONDS {
+            self.beat_timer -= BEAT_SECONDS;
+            if self.expedition.combat_beat(1) {
+                self.changed();
+            }
+        }
+    }
+
     /// Advance the token.
     pub fn update(&mut self, dt: f32) {
+        self.combat_beat_update(dt);
         if self.overlay != Overlay::None {
             return;
         }
@@ -7772,6 +7822,13 @@ impl Game {
                         floor3: self.gate_floor3,
                     });
                     self.gate_running = true;
+                    // The combat layer (D-1535): filing Floor 1's
+                    // gate pays the filing cost and freezes the
+                    // fight's clock until the verdict. A no-op in
+                    // Judged mode, inside the seam.
+                    if self.screen == Screen::Foe {
+                        self.expedition.combat_gate_filed(1);
+                    }
                     self.say(
                         StatusKind::Info,
                         "The vault's engines wake: cargo test, then the clippy \
@@ -7907,7 +7964,9 @@ impl Game {
         }
     }
 
-    /// A settings row/strip activation: 0 scale, 1 contrast, 2 motion.
+    /// A settings row/strip activation: 0 scale, 1 contrast,
+    /// 2 motion, 3 combat mode (D-1535; the pause strip grows
+    /// its fourth row in Rung 2's presentation pass).
     fn apply_setting(&mut self, index: usize) {
         match index {
             0 => {
@@ -7918,6 +7977,9 @@ impl Game {
             }
             2 => {
                 self.expedition.settings.reduced_motion = !self.expedition.settings.reduced_motion;
+            }
+            3 => {
+                self.expedition.settings.combat_mode = self.expedition.settings.combat_mode.next();
             }
             _ => return,
         }
@@ -10650,6 +10712,105 @@ mod tests {
         game.expedition.editor_code = "line one\nline two\nline three\nline four\n".to_string();
         game.editor_cursor = 0;
         game
+    }
+
+    /// A passing gate report for the combat playthrough.
+    fn passing_gate_report() -> GateReport {
+        GateReport {
+            tests_passed: true,
+            tests_run: 12,
+            tests_failed: 0,
+            clippy_passed: true,
+            fmt_checked: false,
+            fmt_passed: false,
+            timed_out: false,
+            summary: "The gate stood open.".to_string(),
+            detail: String::new(),
+        }
+    }
+
+    /// Validation (D-1535 Rung 1): the scripted Dynamic Floor 1
+    /// playthrough — beats on the FOE screen, the tick clock
+    /// frozen across the whole gate run, the verdict breaking
+    /// the ward, and the standing seal felling the Hoard.
+    #[test]
+    fn dynamic_f1_playthrough_breaks_and_fells_the_hoard() {
+        let mut game = Game::new();
+        game.begin();
+        game.io = None;
+        game.expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        game.expedition.foe_exhibit_row(double).expect("exhibit");
+        for row in crate::puzzles::foe_uncopiable_rows() {
+            game.expedition.foe_verify_row(row).expect("verify");
+        }
+        assert_eq!(game.expedition.foe.state, FoeState::Exposed);
+        game.screen = Screen::Foe;
+        game.expedition.editor_code = "pub fn hoard() {}".to_string();
+        // Three beats of thinking: ticks pass, the Sitter waits.
+        game.update(1.5);
+        let snap = game.fight_snapshot(1).expect("snapshot");
+        assert_eq!(snap.tick, 3);
+        assert_eq!(snap.poise, crate::combat::POISE_MAX);
+        assert_eq!(snap.advance, 0, "the Sitter never advances");
+        // File the gate: the filing cost lands, then the clock
+        // freezes for the whole run — thirty seconds of display
+        // time cost zero ticks, whatever the machine's speed.
+        game.activate(El::RunGate);
+        assert!(game.gate_running);
+        game.io = None;
+        assert_eq!(game.fight_snapshot(1).expect("s").tick, 3 + 5);
+        game.update(30.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            3 + 5,
+            "the clock is frozen while the gate runs"
+        );
+        // The verdict: a clean, unhinted pass strikes at the cap
+        // and breaks the Sitter's ward outright.
+        game.on_gate_result(passing_gate_report());
+        let snap = game.fight_snapshot(1).expect("snapshot");
+        assert!(snap.broken);
+        assert_eq!(snap.ward, 0);
+        // The standing two-step seal fells it.
+        game.activate(El::Seal);
+        game.activate(El::SealConfirm);
+        assert_eq!(game.expedition.foe.state, FoeState::Fallen);
+    }
+
+    /// Validation (D-1535 Rung 1): the beat clock's freezes —
+    /// the pause overlay stops it, the editor does not (coding
+    /// under pressure is the game), and Judged mode never ticks.
+    #[test]
+    fn dynamic_beats_freeze_by_overlay_and_mode() {
+        let mut game = Game::new();
+        game.begin();
+        game.io = None;
+        game.screen = Screen::Foe;
+        game.update(1.0);
+        assert_eq!(game.fight_snapshot(1).expect("s").tick, 2);
+        game.overlay = Overlay::Pause;
+        game.update(2.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            2,
+            "the pause overlay freezes the clock"
+        );
+        game.overlay = Overlay::Editor;
+        game.update(1.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            4,
+            "the editor runs under pressure"
+        );
+        game.overlay = Overlay::None;
+        game.expedition.settings.combat_mode = crate::core::CombatMode::Judged;
+        game.update(2.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            4,
+            "Judged mode never ticks"
+        );
     }
 
     /// Regression (found by the 2026-11-09 scripted playthrough):
