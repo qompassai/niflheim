@@ -34,6 +34,8 @@ pub mod gate;
 pub mod platform;
 pub mod puzzles;
 #[cfg(feature = "gui")]
+pub mod scene;
+#[cfg(feature = "gui")]
 pub mod shell;
 pub mod state;
 #[cfg(feature = "tui")]
