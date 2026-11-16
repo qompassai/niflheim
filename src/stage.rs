@@ -768,6 +768,12 @@ pub struct Perform {
     /// Secondary motion (cloak drag, lantern swing) answers
     /// this channel (scene R3-S2).
     pub turn: Option<(u64, f32)>,
+    /// A mutual-acknowledge beat (scene R3-S3): (ticks since
+    /// it began, signed direction toward the other figure,
+    /// +1 east). The keeper's head leads her answer on this
+    /// channel — she notices the delver before her posture
+    /// does.
+    pub ack: Option<(u64, f32)>,
 }
 
 impl Perform {
@@ -782,6 +788,7 @@ impl Perform {
             beat: None,
             diagnosed: false,
             turn: None,
+            ack: None,
         }
     }
 }
@@ -1404,6 +1411,9 @@ pub struct SheetPose {
     pub root_rot_deg: f32,
     pub cell: usize,
     pub lantern: Option<LanternPose>,
+    /// In-figure band offsets (scene R3-S3): the motion that
+    /// happens inside the sprite, per horizontal slice.
+    pub bands: BandPose,
 }
 
 /// The delver's performed height on stage, in room units: the
@@ -1421,6 +1431,186 @@ pub fn sheet_cell_size(kind: FigureKind) -> (f32, f32) {
         _ => DELVER_SHEET_H,
     };
     (h * 48.0 / 64.0, h)
+}
+
+// ----------------------------------------------------------------
+// In-figure bands (scene R3-S3): a sheet figure is drawn as
+// horizontal slices of its cell, so motion can happen INSIDE
+// the figure — the cloak's hem trails the gait, the legs
+// alternate under it, the head rides its own phase — instead
+// of only being applied TO the whole sprite. Every band
+// offset is a pure function of the same folded inputs as the
+// root pose, quantized to whole sheet pixels in the
+// evaluator; the shell scales pixels to stage units. The
+// twin-render discipline holds exactly as for the root.
+// ----------------------------------------------------------------
+
+/// One tick's in-figure offsets, in whole sheet pixels
+/// (rotation in degrees). Zero is the drawn cell, untouched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandPose {
+    /// The head slice: its own counter-bob and turn lead.
+    pub head_dx: f32,
+    pub head_dy: f32,
+    pub head_rot_deg: f32,
+    /// The keeper's hair mass, trailing her sway.
+    pub hair_dx: f32,
+    pub torso_dx: f32,
+    pub cloak_dx: f32,
+    /// The cloak's lower slices: sway grows and lags downward.
+    pub hem1_dx: f32,
+    pub hem2_dx: f32,
+    /// The two leg columns below the hem, in opposition.
+    pub leg_l_dx: f32,
+    pub leg_l_dy: f32,
+    pub leg_r_dx: f32,
+    pub leg_r_dy: f32,
+}
+
+impl BandPose {
+    pub const REST: Self = Self {
+        head_dx: 0.0,
+        head_dy: 0.0,
+        head_rot_deg: 0.0,
+        hair_dx: 0.0,
+        torso_dx: 0.0,
+        cloak_dx: 0.0,
+        hem1_dx: 0.0,
+        hem2_dx: 0.0,
+        leg_l_dx: 0.0,
+        leg_l_dy: 0.0,
+        leg_r_dx: 0.0,
+        leg_r_dy: 0.0,
+    };
+}
+
+/// Which slice of a sheet cell a band node draws.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Band {
+    Head,
+    Hair,
+    Torso,
+    Cloak,
+    Hem1,
+    Hem2,
+    LegL,
+    LegR,
+}
+
+/// One band's rect within a sheet cell (cell pixels, y down).
+#[derive(Clone, Copy, Debug)]
+pub struct BandDef {
+    pub band: Band,
+    pub x0: u32,
+    pub x1: u32,
+    pub y0: u32,
+    pub y1: u32,
+}
+
+const fn band(band: Band, x0: u32, x1: u32, y0: u32, y1: u32) -> BandDef {
+    BandDef {
+        band,
+        x0,
+        x1,
+        y0,
+        y1,
+    }
+}
+
+/// The delver's bands, measured on the shipped NS1 sheet:
+/// hood and head to y18, shoulders and cloak widening to the
+/// hem at y49, and below the hem two leg columns split at
+/// the cell centre (Down/Up draw both legs, opaque runs at
+/// x 18..21 and 25..28; the profile rows draw one column,
+/// which the centre split halves into front and back).
+pub const DELVER_BANDS: &[BandDef] = &[
+    band(Band::Head, 0, 48, 0, 18),
+    band(Band::Torso, 0, 48, 18, 33),
+    band(Band::Cloak, 0, 48, 33, 40),
+    band(Band::Hem1, 0, 48, 40, 45),
+    band(Band::Hem2, 0, 48, 45, 49),
+    band(Band::LegL, 0, 24, 49, 64),
+    band(Band::LegR, 24, 48, 49, 64),
+];
+
+/// The Oathwarden's bands, measured the same way: hair mass
+/// over the face, shoulders and the book/belt run at torso,
+/// and her robe reaching the ground in two hem slices. She
+/// has no legs to alternate — the robe is the figure's base.
+pub const KEEPER_BANDS: &[BandDef] = &[
+    band(Band::Hair, 0, 48, 0, 14),
+    band(Band::Head, 0, 48, 14, 26),
+    band(Band::Torso, 0, 48, 26, 44),
+    band(Band::Hem1, 0, 48, 44, 54),
+    band(Band::Hem2, 0, 48, 54, 64),
+];
+
+/// A figure kind's band table.
+pub fn band_defs(kind: FigureKind) -> &'static [BandDef] {
+    match kind {
+        FigureKind::Keeper => KEEPER_BANDS,
+        _ => DELVER_BANDS,
+    }
+}
+
+/// The atlas index of one band of one cell: the grid cells
+/// keep their R3-S2 indices (0..cells) and band rects follow,
+/// cell-major, in table order. The shell builds its layout
+/// in exactly this order.
+pub fn band_index(kind: FigureKind, cell: usize, band_ix: usize) -> usize {
+    let cells = match kind {
+        FigureKind::Keeper => (sprites::OATH_COLS * sprites::OATH_ROWS) as usize,
+        _ => (sprites::COLS * sprites::ROWS) as usize,
+    };
+    cells + cell * band_defs(kind).len() + band_ix
+}
+
+/// One band's (dx, dy, rot_deg) under a pose.
+pub fn band_offset(pose: &BandPose, band: Band) -> (f32, f32, f32) {
+    match band {
+        Band::Head => (pose.head_dx, pose.head_dy, pose.head_rot_deg),
+        Band::Hair => (pose.hair_dx, 0.0, 0.0),
+        Band::Torso => (pose.torso_dx, 0.0, 0.0),
+        Band::Cloak => (pose.cloak_dx, 0.0, 0.0),
+        Band::Hem1 => (pose.hem1_dx, 0.0, 0.0),
+        Band::Hem2 => (pose.hem2_dx, 0.0, 0.0),
+        Band::LegL => (pose.leg_l_dx, pose.leg_l_dy, 0.0),
+        Band::LegR => (pose.leg_r_dx, pose.leg_r_dy, 0.0),
+    }
+}
+
+/// Quantize an in-figure offset to whole sheet pixels: the
+/// art is pixels, so its motion is pixels — no sub-pixel
+/// smear, and the value a gate reads is the value drawn.
+fn qpx(x: f32) -> f32 {
+    x.round()
+}
+
+/// The long idle variation (scene R3-S3): on a hashed
+/// ~18 s cycle the delver raises his lantern a little and
+/// shifts his weight toward it, over ~2 s — so rest is not
+/// a perfect loop at viewing timescales. The window's start
+/// inside each 449-tick block is a splitmix hash of the
+/// block index: deterministic, irregular, identical on
+/// every run and machine.
+pub const IDLE_VAR_PERIOD: u64 = 449;
+/// The variation's length in ticks (~2 s).
+pub const IDLE_VAR_LEN: u64 = 48;
+
+/// The variation's envelope at a tick: 0 outside the
+/// window, a smooth bump inside it.
+pub fn idle_variation_env(tick: u64) -> f32 {
+    let block = tick / IDLE_VAR_PERIOD;
+    let mut h = block.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    let start = 60 + h % 240;
+    let rel = (tick % IDLE_VAR_PERIOD) as i64 - start as i64;
+    if rel < 0 || rel >= IDLE_VAR_LEN as i64 {
+        return 0.0;
+    }
+    bump(rel as f32, 0.0, IDLE_VAR_LEN as f32)
 }
 
 /// The lantern's hand pivot in delver figure space (origin at
@@ -1503,6 +1693,62 @@ pub fn evaluate_delver_sheet(input: &Perform) -> SheetPose {
         rot += ring(age, dir, 3.4);
     }
 
+    // In-figure (scene R3-S3): the gait happens inside the
+    // figure now. The cloak answers the steps as a lag
+    // gradient — each slice down the figure follows the gait
+    // phase later and larger, follow-through in the cloth.
+    // At rest the same gradient trails the slow weight
+    // shift, quieter. All values are whole sheet pixels.
+    let sway = |lag: f32, amp: f32| {
+        (TAU * phase - lag).sin() * amp * mw + (shift * TAU - lag).sin() * amp * 0.55 * (1.0 - mw)
+    };
+    let mut bands = BandPose {
+        torso_dx: qpx(sway(0.30, 0.8)),
+        cloak_dx: qpx(sway(0.55, 1.2)),
+        hem1_dx: qpx(sway(0.85, 1.6)),
+        hem2_dx: qpx(sway(1.15, 2.0)),
+        ..BandPose::REST
+    };
+    // The legs alternate under the hem, phase-locked to the
+    // stride frames: the planted leg presses a pixel down
+    // as the other lifts a pixel clear. On the profile
+    // facings the two half-columns also scissor — the front
+    // half steps toward the facing as it plants.
+    let plant = qpx((TAU * phase).cos()) * mw;
+    bands.leg_l_dy = plant;
+    bands.leg_r_dy = -plant;
+    match input.facing {
+        Facing::Right => {
+            bands.leg_r_dx = plant;
+            bands.leg_l_dx = -plant;
+        }
+        Facing::Left => {
+            bands.leg_l_dx = -plant;
+            bands.leg_r_dx = plant;
+        }
+        _ => {}
+    }
+    // The head rides its own phase: it counter-bobs against
+    // the root (the root crests ~1.2 px; the head gives back
+    // a pixel, so it reads as stabilising, not glued), and
+    // it LEADS a turn — shifted and yawed toward the new
+    // facing at full strength inside two ticks, while the
+    // whole-figure ring is still rising, gone by ~14.
+    bands.head_dy = qpx(0.75 * bob_s * bob_s * mw);
+    if let Some((age, dir)) = input.turn {
+        let env = (1.0 - age as f32 / 14.0).clamp(0.0, 1.0);
+        bands.head_dx += dir * qpx(1.3 * env);
+        bands.head_rot_deg += dir * 6.0 * env;
+    }
+    // The long idle variation: at rest, on its hashed cycle,
+    // he raises the lantern and looks down at it.
+    let var_env = if input.moving {
+        0.0
+    } else {
+        idle_variation_env(tick)
+    };
+    bands.head_dy += qpx(var_env);
+
     // The lantern: swung on a lag behind the bob while
     // walking, dragged against travel on side facings, rung
     // harder by a turn, breathing faintly at rest.
@@ -1516,15 +1762,18 @@ pub fn evaluate_delver_sheet(input: &Perform) -> SheetPose {
         swing += ring(age, dir, 9.0);
     }
     swing += 1.3 * ((tick % 89) as f32 / 89.0 * TAU).sin() * (1.0 - mw);
+    // The idle variation raises the lantern on its pivot
+    // and stills its swing toward upright.
+    swing += -4.0 * var_env;
     let flip = input.facing == Facing::Left;
     let pivot = if flip {
-        (-LANTERN_PIVOT.0, LANTERN_PIVOT.1)
+        (-LANTERN_PIVOT.0, LANTERN_PIVOT.1 - 5.0 * var_env)
     } else {
-        LANTERN_PIVOT
+        (LANTERN_PIVOT.0, LANTERN_PIVOT.1 - 5.0 * var_env)
     };
 
     SheetPose {
-        root_dx,
+        root_dx: root_dx + if flip { -1.8 } else { 1.8 } * var_env,
         root_dy,
         root_sx: 1.0 + (1.0 - sy) * 0.9,
         root_sy: sy,
@@ -1535,7 +1784,40 @@ pub fn evaluate_delver_sheet(input: &Perform) -> SheetPose {
             rot_deg: swing.clamp(-15.0, 15.0),
             flip,
         }),
+        bands,
     }
+}
+
+/// The keeper's in-figure bands (scene R3-S3), shared by
+/// her hub and chamber jobs: her hair and her robe's hem
+/// trail her root sway on its 150-tick phase — the same lag
+/// gradient as the delver's cloak, on her slower clock —
+/// and her head leads two answers: a dialogue beat (it
+/// turns before the root's beat rotation has risen) and
+/// the acknowledge (it turns toward the delver who entered
+/// or crossed her room, ahead of her posture).
+fn keeper_bands(input: &Perform, lean: f32) -> BandPose {
+    let tick = input.tick;
+    let ph = (tick % 150) as f32 / 150.0 * TAU;
+    let mut bands = BandPose {
+        hair_dx: qpx(1.1 * (ph - 0.45).sin() + 0.7 * lean),
+        hem1_dx: qpx(0.8 * (ph - 0.7).sin()),
+        hem2_dx: qpx(1.2 * (ph - 1.0).sin()),
+        ..BandPose::REST
+    };
+    if let Some(start) = input.beat {
+        let age = tick.saturating_sub(start);
+        if age < 22 {
+            bands.head_rot_deg += -3.5 * bump(age as f32, 0.0, 22.0);
+        }
+    }
+    if let Some((age, dir)) = input.ack {
+        let env = (1.0 - age as f32 / 30.0).clamp(0.0, 1.0);
+        bands.head_dx += dir * qpx(1.4 * env);
+        bands.head_rot_deg += dir * 4.5 * env;
+        bands.torso_dx += dir * qpx(0.7 * env);
+    }
+    bands
 }
 
 /// The keeper performed from the Oathwarden sheet: her
@@ -1573,6 +1855,7 @@ pub fn evaluate_keeper_sheet_hub(input: &Perform) -> SheetPose {
         root_rot_deg: 2.4 * w.attend - 0.8 * w.look - 1.2 * w.demo + 0.8 * w.ret - 2.2 * beat_env,
         cell: sprites::oath_index(frame),
         lantern: None,
+        bands: keeper_bands(input, w.attend - w.ret),
     }
 }
 
@@ -1603,6 +1886,7 @@ pub fn evaluate_keeper_sheet_chamber(input: &Perform) -> SheetPose {
         root_rot_deg: 2.8 * inspect + lean * raise - 0.8 * demo + 1.6 * plate,
         cell: sprites::oath_index(frame),
         lantern: None,
+        bands: keeper_bands(input, inspect - plate),
     }
 }
 
@@ -1973,8 +2257,9 @@ pub struct SheetFigure;
 /// Which sheet layer a node carries.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SheetRole {
-    /// The figure's own sheet cell.
-    Body,
+    /// One in-figure band of the figure's sheet cell (scene
+    /// R3-S3): its index into the kind's band table.
+    Band(usize),
     /// The delver's lantern overlay cell.
     Lantern,
 }
@@ -2147,6 +2432,7 @@ mod tests {
             beat: None,
             diagnosed: false,
             turn: None,
+            ack: None,
         }
     }
 
@@ -2541,5 +2827,257 @@ mod tests {
             diagnosed.root_dy < plain.root_dy - 0.8,
             "Diagnosed does not raise the demonstration"
         );
+    }
+
+    // ------------------------------------------------------------
+    // Scene R3-S3: the in-figure bands. A band channel that
+    // freezes, a sway with no lag gradient, legs that move
+    // together instead of in opposition, or a head glued to
+    // the body must each fail here, not at the Owner's eye.
+    // ------------------------------------------------------------
+
+    #[test]
+    fn band_tables_tile_the_cells() {
+        // Validation: the full-width bands stack from y0 to
+        // the hem without a gap, and the leg halves cover the
+        // rest of the cell between them.
+        for kind in [FigureKind::Delver, FigureKind::Keeper] {
+            let defs = band_defs(kind);
+            let mut y = 0;
+            for def in defs.iter().filter(|d| d.x0 == 0 && d.x1 == 48) {
+                assert_eq!(def.y0, y, "{kind:?}: band gap above {:?}", def.band);
+                y = def.y1;
+            }
+            if kind == FigureKind::Keeper {
+                assert_eq!(y, 64, "the keeper's robe reaches the ground");
+            } else {
+                assert_eq!(y, 49, "the delver's full-width bands end at the hem");
+                let legs: Vec<_> = defs.iter().filter(|d| d.y0 == 49).collect();
+                assert_eq!(legs.len(), 2);
+                assert_eq!(legs[0].x0, 0);
+                assert_eq!(legs[0].x1, 24);
+                assert_eq!(legs[1].x0, 24);
+                assert_eq!(legs[1].x1, 48);
+                assert!(legs.iter().all(|d| d.y1 == 64));
+            }
+        }
+    }
+
+    #[test]
+    fn band_indices_are_distinct_and_bounded() {
+        // Adversarial: two bands of two cells sharing an
+        // atlas index would smear one slice across another.
+        for kind in [FigureKind::Delver, FigureKind::Keeper] {
+            let cells = if kind == FigureKind::Keeper { 2 } else { 24 };
+            let mut seen = std::collections::HashSet::new();
+            for cell in 0..cells {
+                for ix in 0..band_defs(kind).len() {
+                    let index = band_index(kind, cell, ix);
+                    assert!(index >= cells, "band index {index} eats a cell index");
+                    assert!(seen.insert(index), "band index {index} twice");
+                }
+            }
+            assert_eq!(seen.len(), cells * band_defs(kind).len());
+        }
+    }
+
+    #[test]
+    fn cloak_sway_grows_and_lags_down_the_figure() {
+        // The hem's sway peaks AFTER the torso's (lag) and at
+        // least as large (growth): sample the full cycle and
+        // compare the positive-mass centroids of each slice.
+        // Tick 10 puts the rest-sway phase at ~0.3 rad, so
+        // the walk component carries the comparison.
+        let centroid = |pick: &dyn Fn(&BandPose) -> f32| {
+            let (mut num, mut den) = (0.0f32, 0.0f32);
+            for gait in 0..1000u32 {
+                let pose = evaluate_delver_sheet(&walking(10, gait));
+                let v = pick(&pose.bands).max(0.0);
+                num += gait as f32 * v;
+                den += v;
+            }
+            num / den.max(1e-6)
+        };
+        let torso_c = centroid(&|b: &BandPose| b.torso_dx);
+        let hem_c = centroid(&|b: &BandPose| b.hem2_dx);
+        assert!(
+            hem_c > torso_c + 40.0,
+            "hem sway does not lag the torso: centroids {torso_c} vs {hem_c}"
+        );
+        let mut hem_max = 0.0f32;
+        let mut torso_max = 0.0f32;
+        for gait in 0..1000u32 {
+            let pose = evaluate_delver_sheet(&walking(10, gait));
+            hem_max = hem_max.max(pose.bands.hem2_dx.abs());
+            torso_max = torso_max.max(pose.bands.torso_dx.abs());
+        }
+        assert!(hem_max >= 2.0, "hem sway never reaches 2 px: {hem_max}");
+        assert!(
+            hem_max > torso_max,
+            "sway does not grow downward: hem {hem_max} vs torso {torso_max}"
+        );
+    }
+
+    #[test]
+    fn legs_alternate_in_opposition_locked_to_the_stride() {
+        for gait in (0..1000u32).step_by(10) {
+            let pose = evaluate_delver_sheet(&Perform {
+                facing: Facing::Down,
+                ..walking(500, gait)
+            });
+            assert_eq!(
+                pose.bands.leg_l_dy, -pose.bands.leg_r_dy,
+                "gait {gait}: legs not in opposition"
+            );
+        }
+        let planted = evaluate_delver_sheet(&Perform {
+            facing: Facing::Down,
+            ..walking(500, 0)
+        });
+        assert_eq!(planted.bands.leg_l_dy, 1.0, "no plant at the stride frame");
+        assert_eq!(planted.bands.leg_r_dy, -1.0);
+        let swapped = evaluate_delver_sheet(&Perform {
+            facing: Facing::Down,
+            ..walking(500, 500)
+        });
+        assert_eq!(swapped.bands.leg_l_dy, -1.0, "legs never swap");
+        // Profiles scissor toward the facing as the leg plants.
+        let right = evaluate_delver_sheet(&walking(500, 0));
+        assert_eq!(right.bands.leg_r_dx, 1.0, "right profile never scissors");
+        assert_eq!(right.bands.leg_l_dx, -1.0);
+        let left = evaluate_delver_sheet(&Perform {
+            facing: Facing::Left,
+            ..walking(500, 0)
+        });
+        assert_eq!(left.bands.leg_l_dx, -1.0, "left profile never scissors");
+        // At rest the legs are still: no phantom stepping.
+        let rest = evaluate_delver_sheet(&Perform::idle(500));
+        assert_eq!(rest.bands.leg_l_dy, 0.0);
+        assert_eq!(rest.bands.leg_r_dy, 0.0);
+        assert_eq!(rest.bands.leg_l_dx, 0.0);
+    }
+
+    #[test]
+    fn head_counterbobs_and_leads_a_turn() {
+        // Counter-bob: at the pass crest the head gives back
+        // a pixel against the root's rise; at the stride it
+        // sits level.
+        let crest = evaluate_delver_sheet(&walking(500, 250));
+        assert_eq!(crest.bands.head_dy, 1.0, "head glued to the root's bob");
+        let stride = evaluate_delver_sheet(&walking(500, 0));
+        assert_eq!(stride.bands.head_dy, 0.0);
+        // The lead: inside two ticks of a turn the head is
+        // already shifted and yawed toward the new facing,
+        // and the answer is over by ~14 ticks.
+        let led = evaluate_delver_sheet(&Perform {
+            turn: Some((1, 1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(led.bands.head_dx, 1.0, "head does not lead the turn");
+        assert!(
+            led.bands.head_rot_deg >= 4.0,
+            "head yaw too small to read: {}",
+            led.bands.head_rot_deg
+        );
+        let west = evaluate_delver_sheet(&Perform {
+            turn: Some((1, -1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(west.bands.head_dx, -1.0);
+        assert!(west.bands.head_rot_deg <= -4.0);
+        let done = evaluate_delver_sheet(&Perform {
+            turn: Some((16, 1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(done.bands.head_dx, 0.0, "head lead never ends");
+        assert_eq!(done.bands.head_rot_deg, 0.0);
+    }
+
+    #[test]
+    fn keeper_hair_and_hem_trail_her_sway() {
+        // Over her 150-tick sway phase the hair and hem move,
+        // and the hem's mass centroid falls after the hair's:
+        // the lag gradient on her slower clock.
+        let centroid = |pick: &dyn Fn(&BandPose) -> f32| {
+            let (mut num, mut den) = (0.0f32, 0.0f32);
+            for tick in 0..150u64 {
+                let pose = evaluate_keeper_sheet_hub(&Perform::idle(tick));
+                let v = pick(&pose.bands).max(0.0);
+                num += tick as f32 * v;
+                den += v;
+            }
+            num / den.max(1e-6)
+        };
+        let hair_c = centroid(&|b: &BandPose| b.hair_dx);
+        let hem_c = centroid(&|b: &BandPose| b.hem2_dx);
+        assert!(
+            hem_c > hair_c + 2.0,
+            "keeper hem does not trail her hair: {hair_c} vs {hem_c}"
+        );
+        let mut hem_moves = false;
+        for tick in 0..150u64 {
+            let pose = evaluate_keeper_sheet_hub(&Perform::idle(tick));
+            if pose.bands.hem2_dx != 0.0 || pose.bands.hair_dx != 0.0 {
+                hem_moves = true;
+            }
+        }
+        assert!(hem_moves, "keeper bands never move on her cycle");
+    }
+
+    #[test]
+    fn keeper_acknowledge_turns_her_head_first() {
+        let plain = evaluate_keeper_sheet_hub(&Perform::idle(500));
+        let acked = evaluate_keeper_sheet_hub(&Perform {
+            ack: Some((2, 1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(
+            acked.bands.head_dx, 1.0,
+            "she does not turn to the east delver"
+        );
+        assert!(acked.bands.head_rot_deg > plain.bands.head_rot_deg + 2.0);
+        let west = evaluate_keeper_sheet_hub(&Perform {
+            ack: Some((2, -1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(
+            west.bands.head_dx, -1.0,
+            "she does not turn to the west delver"
+        );
+        // And it is a beat, not a pose: by 35 ticks her head
+        // is her own again.
+        let over = evaluate_keeper_sheet_hub(&Perform {
+            ack: Some((35, 1.0)),
+            ..Perform::idle(500)
+        });
+        assert_eq!(over.bands.head_dx, plain.bands.head_dx);
+        assert_eq!(over.bands.head_rot_deg, plain.bands.head_rot_deg);
+    }
+
+    #[test]
+    fn idle_variation_raises_the_lantern_on_a_long_cycle() {
+        let base = evaluate_delver_sheet(&Perform::idle(30))
+            .lantern
+            .expect("lantern");
+        // No window can open before tick 60 of a block.
+        for tick in 0..60u64 {
+            let pose = evaluate_delver_sheet(&Perform::idle(tick));
+            assert_eq!(pose.lantern.expect("lantern").pivot, base.pivot);
+            assert_eq!(idle_variation_env(tick), 0.0);
+        }
+        // Within the first three blocks a window opens, the
+        // lantern rides up its pivot, and his head dips to it.
+        let mut raised = false;
+        for tick in 0..IDLE_VAR_PERIOD * 3 {
+            let pose = evaluate_delver_sheet(&Perform::idle(tick));
+            let l = pose.lantern.expect("lantern");
+            if l.pivot.1 < base.pivot.1 - 2.0 {
+                raised = true;
+                assert!(pose.bands.head_dy >= 0.0);
+            }
+        }
+        assert!(raised, "the variation never fires in three blocks");
+        // Deterministic: the same tick folds to the same env.
+        assert_eq!(idle_variation_env(777), idle_variation_env(777));
     }
 }

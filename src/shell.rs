@@ -246,24 +246,49 @@ fn setup(
         bold,
         mono,
     });
+    // Sheet atlas layouts (scene R3-S3): the grid cells keep
+    // their indices, and each cell's in-figure band rects
+    // follow cell-major — the same order stage::band_index
+    // computes, so a band node is just an atlas index.
+    let sheet_layout = |kind: crate::stage::FigureKind, cols: u32, rows: u32| {
+        let mut layout = TextureAtlasLayout::from_grid(
+            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+            cols,
+            rows,
+            None,
+            None,
+        );
+        let defs = crate::stage::band_defs(kind);
+        for cell in 0..(cols * rows) as usize {
+            let (cx, cy) = (
+                (cell as u32 % cols) * sprites::CELL_W,
+                (cell as u32 / cols) * sprites::CELL_H,
+            );
+            for def in defs {
+                layout.add_texture(URect::new(
+                    cx + def.x0,
+                    cy + def.y0,
+                    cx + def.x1,
+                    cy + def.y1,
+                ));
+            }
+        }
+        layout
+    };
     let art = ArtAssets {
         vista: asset_server.load("art/vista.png"),
         portrait: asset_server.load("art/portrait.png"),
         delver: asset_server.load("art/delver-sheet.png"),
-        delver_atlas: layouts.add(TextureAtlasLayout::from_grid(
-            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+        delver_atlas: layouts.add(sheet_layout(
+            crate::stage::FigureKind::Delver,
             sprites::COLS,
             sprites::ROWS,
-            None,
-            None,
         )),
         oathwarden: asset_server.load("art/oathwarden-sheet.png"),
-        oathwarden_atlas: layouts.add(TextureAtlasLayout::from_grid(
-            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+        oathwarden_atlas: layouts.add(sheet_layout(
+            crate::stage::FigureKind::Keeper,
             sprites::OATH_COLS,
             sprites::OATH_ROWS,
-            None,
-            None,
         )),
         lantern: asset_server.load("art/delver-lantern.png"),
         cue_click: asset_server.load("audio/click.wav"),
@@ -822,6 +847,18 @@ fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
         st.last_screen = Some(game.screen);
         st.screen_since = tick;
         st.beat = Some(tick);
+        // Scene R3-S3: a new room is a new visit — the foe
+        // entry look re-arms, and entering the hub the keeper
+        // acknowledges the delver from wherever he stands.
+        st.foe_looked = false;
+        if game.screen == Screen::Hub {
+            let keeper_ground = crate::stage::keeper_ground(crate::game::rects::ROOM);
+            let (delver_stage, _) =
+                crate::stage::delver_ground(game.player_px(), crate::game::rects::ROOM);
+            let dx = delver_stage.0 - keeper_ground.0;
+            st.ack_side = if dx < 0.0 { -1.0 } else { 1.0 };
+            st.ack = Some((tick, st.ack_side));
+        }
         st.hits = if crate::stage::is_stage_screen(game.screen) {
             crate::stage::hit_map(game)
         } else {
@@ -846,6 +883,24 @@ fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
     st.moving = moving;
     st.last_px = px;
     track_glide(game, &mut anim, px, tick);
+    // Scene R3-S3: the keeper acknowledges a crossing too —
+    // when the delver's stage ground passes her ground point
+    // (past a small deadband, so standing on her doorstep
+    // does not retrigger), she turns to his new side.
+    if game.screen == Screen::Hub {
+        let st = &mut anim.stage;
+        let keeper_ground = crate::stage::keeper_ground(crate::game::rects::ROOM);
+        let (delver_stage, _) =
+            crate::stage::delver_ground(st.glide.at(tick), crate::game::rects::ROOM);
+        let dx = delver_stage.0 - keeper_ground.0;
+        if dx.abs() > 4.0 {
+            let side = if dx < 0.0 { -1.0 } else { 1.0 };
+            if side != st.ack_side {
+                st.ack_side = side;
+                st.ack = Some((tick, side));
+            }
+        }
+    }
 }
 
 /// Scene R3-S2 glide tracking: the delver's presentation
@@ -933,11 +988,18 @@ fn track_glide(game: &Game, anim: &mut AnimState, px: (f32, f32), tick: u64) {
     }
     // The FOE glance: at rest in the foe room, on a slow
     // deterministic beat, the delver looks toward the Hoard —
-    // a look target, held ~1.4 s every ~8.4 s.
+    // a look target, held ~1.4 s every ~8.4 s. Scene R3-S3
+    // generalises it: the FIRST rest in the room each visit
+    // is a pause-and-look — he takes the room in (rested
+    // 12..47 ticks) before the periodic glance takes over.
     st.look = None;
     if game.screen == Screen::Foe && !st.glide.active {
         let rested = st.rest_since.map_or(0, |r| tick.saturating_sub(r));
-        if rested > 40 && (60..95).contains(&(tick % 211)) {
+        let entry_look = !st.foe_looked && (12..47).contains(&rested);
+        if rested >= 47 {
+            st.foe_looked = true;
+        }
+        if entry_look || (rested > 40 && (60..95).contains(&(tick % 211))) {
             let hoard_x = crate::stage::mechanism_ground(crate::game::rects::ROOM).0;
             let delver_x = crate::stage::delver_ground(st.glide.to, crate::game::rects::ROOM)
                 .0
@@ -1030,6 +1092,7 @@ fn evaluate_root(
                 beat: st.beat,
                 diagnosed: false,
                 turn: None,
+                ack: None,
             })
         }
         FigureSlot::Hoard => {
@@ -1172,12 +1235,17 @@ fn stage_sheet_figures_system(
                         let age = anim.tick.saturating_sub(t);
                         if age < 28 { Some((age, d)) } else { None }
                     }),
+                    ack: None,
                 };
                 (crate::stage::evaluate_delver_sheet(&input), ground, depth)
             }
             FigureSlot::Keeper => (
                 crate::stage::evaluate_keeper_sheet_hub(&Perform {
                     beat: st.beat,
+                    ack: st.ack.and_then(|(t, d)| {
+                        let age = anim.tick.saturating_sub(t);
+                        if age < 40 { Some((age, d)) } else { None }
+                    }),
                     ..Perform::idle(etick)
                 }),
                 root.ground,
@@ -1212,10 +1280,27 @@ fn stage_sheet_figures_system(
                 continue;
             };
             match layer.role {
-                SheetRole::Body => {
+                SheetRole::Band(ix) => {
+                    // Scene R3-S3: a slice of the figure,
+                    // offset inside it. The band's base
+                    // position is its rect's place in the
+                    // cell; the pose adds whole sheet pixels,
+                    // scaled by the cell's on-stage size. The
+                    // head also carries its own rotation.
+                    let defs = crate::stage::band_defs(root.kind);
+                    let Some(def) = defs.get(ix) else {
+                        continue;
+                    };
                     if let Some(atlas) = &mut image.texture_atlas {
-                        atlas.index = pose.cell;
+                        atlas.index = crate::stage::band_index(root.kind, pose.cell, ix);
                     }
+                    let upx = cw / sprites::CELL_W as f32;
+                    let upy = ch / sprites::CELL_H as f32;
+                    let (bdx, bdy, brot) = crate::stage::band_offset(&pose.bands, def.band);
+                    lnode.left = Val::Px(-cw / 2.0 + def.x0 as f32 * upx + bdx * upx);
+                    lnode.top = Val::Px(-ch + def.y0 as f32 * upy + bdy * upy);
+                    let brad = brot.to_radians();
+                    ltransform.rotation = Rot2::from_sin_cos(brad.sin(), brad.cos());
                 }
                 SheetRole::Lantern => {
                     let Some(lantern) = pose.lantern else {

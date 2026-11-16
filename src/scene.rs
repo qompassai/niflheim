@@ -1009,11 +1009,14 @@ fn build_figure(
     root
 }
 
-/// One sheet figure (scene R3-S2): the body cell centred on
-/// the ground point, feet on the ground line, and — for the
-/// delver — the lantern overlay cell registered to the same
-/// rect, swung by the sheet system about the hand pivot. The
-/// builders place the rest pose; the shell performs it.
+/// One sheet figure (scene R3-S2; banded in R3-S3): the
+/// cell centred on the ground point, feet on the ground
+/// line, drawn as one image node per in-figure band — each
+/// band is a slice of the cell the sheet system can offset
+/// inside the figure — and, for the delver, the lantern
+/// overlay cell registered to the same rect, swung by the
+/// sheet system about the hand pivot. The builders place
+/// the rest pose; the shell performs it.
 fn build_sheet_figure(
     commands: &mut Commands,
     root: Entity,
@@ -1028,14 +1031,31 @@ fn build_sheet_figure(
         FigureKind::Keeper => (art.oathwarden.clone(), art.oathwarden_atlas.clone()),
         _ => (art.delver.clone(), art.delver_atlas.clone()),
     };
-    let body = spawn_sheet_image(commands, root, cell, image, Some(layout), pal);
-    commands.entity(body).insert((
-        SheetNode {
-            slot,
-            role: SheetRole::Body,
-        },
-        UiTransform::IDENTITY,
-    ));
+    let upx = w / crate::sprites::CELL_W as f32;
+    let upy = h / crate::sprites::CELL_H as f32;
+    for (ix, def) in stage::band_defs(kind).iter().enumerate() {
+        let rect = Rect::new(
+            -w / 2.0 + def.x0 as f32 * upx,
+            -h + def.y0 as f32 * upy,
+            (def.x1 - def.x0) as f32 * upx,
+            (def.y1 - def.y0) as f32 * upy,
+        );
+        let band_node = spawn_sheet_image(
+            commands,
+            root,
+            rect,
+            image.clone(),
+            Some(layout.clone()),
+            pal,
+        );
+        commands.entity(band_node).insert((
+            SheetNode {
+                slot,
+                role: SheetRole::Band(ix),
+            },
+            UiTransform::IDENTITY,
+        ));
+    }
     commands.entity(root).insert(SheetFigure);
     if kind == FigureKind::Delver {
         let lantern = spawn_sheet_image(commands, root, cell, art.lantern.clone(), None, pal);
