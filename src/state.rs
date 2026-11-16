@@ -1552,6 +1552,12 @@ fn default_combat_mode() -> String {
     CombatMode::Dynamic.as_save_str().to_string()
 }
 
+/// Whether the combat record is pristine: every fight at its
+/// authored start (see the `combat` field of `SaveFile`).
+fn combat_record_is_pristine(record: &CombatRecord) -> bool {
+    *record == CombatRecord::new()
+}
+
 /// The save file itself: fixed field order, unknown fields refused.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1592,8 +1598,13 @@ struct SaveFile {
     floor12: Floor12Progress,
     /// The combat layer's record (D-1535): one cross-cutting
     /// field, defaulted, so pre-combat saves load whole with
-    /// fresh fights and no version is spent.
-    #[serde(default)]
+    /// fresh fights and no version is spent. A pristine record
+    /// is not written at all, so a save with no combat progress
+    /// stays byte-for-byte a pre-combat save and loads in
+    /// pre-combat builds (whose SaveFile refuses unknown
+    /// fields); a record with any fight progress is written
+    /// whole.
+    #[serde(default, skip_serializing_if = "combat_record_is_pristine")]
     combat: CombatRecord,
 }
 
@@ -6734,7 +6745,10 @@ mod tests {
     /// bounds is corrupt on its face and refused on load.
     #[test]
     fn corrupt_fight_is_refused_on_load() {
-        let expedition = Expedition::new();
+        let mut expedition = Expedition::new();
+        // Engage the fight so the record is written (a pristine
+        // record is not serialized — see `SaveFile::combat`).
+        expedition.combat_beat(1);
         let text = expedition.save_json().expect("save");
         let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
         value["combat"]["fights"][0]["ward"] = serde_json::json!(9999);
