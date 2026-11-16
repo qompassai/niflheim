@@ -24,10 +24,14 @@ use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::anim::{
+    AnimState, DoorLeafNode, GlowPulse, HoardNode, MoteNode, SwayNode, TransitionVeil,
+};
 use crate::core::SaveError;
 use crate::game::{DESIGN_H, DESIGN_W, Game, IoRequest, Key as GameKey, Overlay, Screen};
 use crate::gate::GateReport;
 use crate::platform;
+use crate::sprites;
 use crate::state::Expedition;
 
 /// The whole game state as a Bevy resource.
@@ -59,7 +63,12 @@ pub(crate) struct Fonts {
 pub(crate) struct ArtAssets {
     pub(crate) vista: Handle<Image>,
     pub(crate) portrait: Handle<Image>,
-    pub(crate) token: Handle<Image>,
+    /// The delver's sprite sheet (scene R2): a mechanically
+    /// derived PLACEHOLDER until the media lane's sheet lands;
+    /// the swap is this file changing, never the code.
+    pub(crate) delver: Handle<Image>,
+    /// The sheet's atlas layout, from `sprites`' grid data.
+    pub(crate) delver_atlas: Handle<TextureAtlasLayout>,
     pub(crate) cue_click: Handle<AudioSource>,
     pub(crate) cue_step: Handle<AudioSource>,
     pub(crate) cue_proof: Handle<AudioSource>,
@@ -171,6 +180,7 @@ pub fn run_app() {
             floor_done: false,
         })
         .insert_resource(LastFingerprint::default())
+        .insert_resource(AnimState::default())
         .insert_resource(CueState::default())
         .insert_resource(TouchActive::default())
         .insert_resource(GateChannel::default())
@@ -188,6 +198,13 @@ pub fn run_app() {
                 io_system,
                 cue_system,
                 rebuild_ui,
+                anim_tick_system,
+                anim_motes_system,
+                anim_glows_system,
+                anim_sways_system,
+                anim_doors_system,
+                anim_hoard_system,
+                anim_veil_system,
                 token_system,
                 metrics_system,
             )
@@ -197,7 +214,11 @@ pub fn run_app() {
 }
 
 /// Spawn the camera, load the fonts, build the stage + token.
-fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn setup(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+) {
     commands.spawn(Camera2d);
     let regular: Handle<Font> = asset_server.load("fonts/LiberationSans-Regular.ttf");
     let bold: Handle<Font> = asset_server.load("fonts/LiberationSans-Bold.ttf");
@@ -210,7 +231,14 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
     let art = ArtAssets {
         vista: asset_server.load("art/vista.png"),
         portrait: asset_server.load("art/portrait.png"),
-        token: asset_server.load("art/token.png"),
+        delver: asset_server.load("art/delver-sheet.png"),
+        delver_atlas: layouts.add(TextureAtlasLayout::from_grid(
+            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+            sprites::COLS,
+            sprites::ROWS,
+            None,
+            None,
+        )),
         cue_click: asset_server.load("audio/click.wav"),
         cue_step: asset_server.load("audio/step.wav"),
         cue_proof: asset_server.load("audio/proof.wav"),
@@ -219,7 +247,11 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         cue_delve: asset_server.load("audio/delve.wav"),
         cue_extract: asset_server.load("audio/extract.wav"),
     };
-    let token_image = art.token.clone();
+    let mut token_image = ImageNode::new(art.delver.clone());
+    token_image.texture_atlas = Some(TextureAtlas {
+        layout: art.delver_atlas.clone(),
+        index: 0,
+    });
     commands.insert_resource(art);
     let stage = commands
         .spawn(Node {
@@ -237,10 +269,11 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                 ..default()
             })
             .with_children(|stage| {
-                // The delver token: the 48x64 canon sprite on one
-                // image node (Tier 1; drawn 32x48, as the slice drew
-                // it at cell size), moved per frame, above the room
-                // and below the overlays.
+                // The delver token: one image node wearing the
+                // sprite sheet (scene R2; drawn 32x48, as the slice
+                // drew it at cell size), moved and re-framed per
+                // frame by the token system, above the room and
+                // below the overlays.
                 stage.spawn((
                     Node {
                         position_type: PositionType::Absolute,
@@ -253,7 +286,25 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                     TokenNode,
                     ZIndex(5),
                     Visibility::Hidden,
-                    ImageNode::new(token_image),
+                    token_image,
+                ));
+                // The room-transition veil (scene R2): a
+                // persistent full-stage layer the animation
+                // system fades through on screen changes —
+                // never a DynNode, so rebuilds never tear it.
+                stage.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Px(DESIGN_W),
+                        height: Val::Px(DESIGN_H),
+                        ..default()
+                    },
+                    TransitionVeil,
+                    ZIndex(40),
+                    Visibility::Hidden,
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.0)),
                 ));
             });
         })
@@ -662,15 +713,45 @@ fn metrics_system(mut metrics: ResMut<Metrics>) {
     }
 }
 
-/// The delver token follows the game's player position every frame.
+/// The delver token follows the game's player position every
+/// frame, wearing the sprite sheet's current frame (scene
+/// R2): the walk cycle while the core's glide moves it —
+/// phased by the distance glided, facing quantized from the
+/// glide delta — and the idle breath while it stands. All
+/// shell-side presentation; the core's position is only read.
 fn token_system(
     game: Res<GameRes>,
-    mut tokens: Query<(&mut Node, &mut Visibility), With<TokenNode>>,
+    mut anim: ResMut<AnimState>,
+    mut tokens: Query<(&mut Node, &mut Visibility, &mut ImageNode), With<TokenNode>>,
 ) {
-    for (mut node, mut visibility) in &mut tokens {
+    for (mut node, mut visibility, mut image) in &mut tokens {
         let (px, py) = game.0.player_px();
         node.left = Val::Px(px - 16.0);
         node.top = Val::Px(py - 24.0);
+        let mut moving = false;
+        if let Some((lx, ly)) = anim.last_px {
+            let (dx, dy) = (px - lx, py - ly);
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist > 0.01 {
+                moving = true;
+                anim.stride_units += dist;
+                if let Some(facing) = sprites::facing_from_delta(dx, dy) {
+                    anim.facing = facing;
+                }
+            }
+        }
+        anim.last_px = Some((px, py));
+        let index = if moving {
+            sprites::walk_index(
+                anim.facing,
+                (anim.stride_units / sprites::STRIDE_UNITS) as u64,
+            )
+        } else {
+            sprites::idle_index(anim.facing, anim.etick())
+        };
+        if let Some(atlas) = &mut image.texture_atlas {
+            atlas.index = index;
+        }
         let want = if game.0.token_visible() {
             Visibility::Inherited
         } else {
@@ -678,6 +759,120 @@ fn token_system(
         };
         if *visibility != want {
             *visibility = want;
+        }
+    }
+}
+
+/// The animation systems (scene R2): the first folds
+/// presented time into the fixed tick; the rest bring every
+/// marked node to life from the pure fields in `anim` —
+/// motes, glows, keeper sway, door leaves, the Hoard's
+/// breath, and the transition veil. They write only
+/// presentation properties of nodes the builders marked;
+/// game state is read, never written.
+fn anim_tick_system(time: Res<Time>, game: Res<GameRes>, mut anim: ResMut<AnimState>) {
+    anim.reduced_motion = game.0.expedition.settings.reduced_motion;
+    anim.fold(time.delta_secs());
+}
+
+/// Dust motes drift in the mural light (hub rooms).
+fn anim_motes_system(
+    anim: Res<AnimState>,
+    mut motes_q: Query<(&MoteNode, &mut Node, &mut BackgroundColor)>,
+) {
+    let field = crate::anim::motes(
+        anim.etick(),
+        crate::anim::MOTE_FIELD,
+        crate::anim::MOTE_COUNT,
+    );
+    for (mote, mut node, mut bg) in &mut motes_q {
+        if let Some(m) = field.get(mote.0) {
+            node.left = Val::Px(m.x);
+            node.top = Val::Px(m.y);
+            bg.0 = Color::srgba_u8(255, 240, 200, (m.alpha * 255.0) as u8);
+        }
+    }
+}
+
+/// Pulsing glows: the camp stone's halo, state plates.
+fn anim_glows_system(anim: Res<AnimState>, mut glows: Query<(&GlowPulse, &mut BackgroundColor)>) {
+    for (glow, mut bg) in &mut glows {
+        bg.0 = glow
+            .color
+            .with_alpha(crate::anim::glow_alpha(anim.etick(), glow.phase));
+    }
+}
+
+/// The keeper's whole-figure sway (hub camp).
+fn anim_sways_system(anim: Res<AnimState>, mut sways: Query<(&SwayNode, &mut Node)>) {
+    for (sway, mut node) in &mut sways {
+        let (dx, dy) = crate::anim::sway_offset(anim.etick() + sway.phase);
+        node.left = Val::Px(sway.base_left + dx);
+        node.top = Val::Px(sway.base_top + dy);
+    }
+}
+
+/// Door leaves run their open/close course from the core's
+/// door truth (mirrored by `scene::door_open`).
+fn anim_doors_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut leaves: Query<(&DoorLeafNode, &mut Node)>,
+) {
+    for (leaf, mut node) in &mut leaves {
+        let open = crate::scene::door_open(&game.0, leaf.key);
+        let openness = anim.door_openness(leaf.key, open);
+        node.height = Val::Px(leaf.base.h * (1000 - openness) as f32 / 1000.0);
+    }
+}
+
+/// The Borrowed Hoard's idle breath, only while it stands.
+fn anim_hoard_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut hoards: Query<(&HoardNode, &mut Node)>,
+) {
+    use crate::state::FoeState;
+    if game.0.expedition.foe.state != FoeState::Standing {
+        return;
+    }
+    let p = crate::anim::breath_permille(anim.etick()) as f32 / 1000.0;
+    for (hoard, mut node) in &mut hoards {
+        let new_h = hoard.base.h * p;
+        let new_w = hoard.base.w * (1.0 + (p - 1.0) * 0.5);
+        node.height = Val::Px(new_h);
+        node.width = Val::Px(new_w);
+        node.top = Val::Px(hoard.base.y - (new_h - hoard.base.h));
+        node.left = Val::Px(hoard.base.x - (new_w - hoard.base.w) / 2.0);
+    }
+}
+
+/// The room-transition veil: a slow, flicker-free dissolve
+/// over the raw tick (it runs under reduced motion too —
+/// a steady veil is the reduced-motion transition).
+fn anim_veil_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut veils: Query<(&mut Node, &mut BackgroundColor, &mut Visibility), With<TransitionVeil>>,
+) {
+    let Some(start) = anim.veil_start else {
+        return;
+    };
+    let elapsed = anim.tick.saturating_sub(start);
+    match crate::anim::veil_alpha(elapsed) {
+        Some(alpha) => {
+            let pal = palette(game.0.expedition.settings.high_contrast);
+            for (mut node, mut bg, mut visibility) in &mut veils {
+                *visibility = Visibility::Inherited;
+                bg.0 = pal.bg.with_alpha(alpha);
+                node.top = Val::Px(if anim.veil_drift { -30.0 * alpha } else { 0.0 });
+            }
+        }
+        None => {
+            anim.veil_start = None;
+            for (_, _, mut visibility) in &mut veils {
+                *visibility = Visibility::Hidden;
+            }
         }
     }
 }
@@ -1248,6 +1443,26 @@ fn fingerprint(game: &Game) -> u64 {
     hasher.finish()
 }
 
+/// Whether a screen is a floor hub — the screens a stairs
+/// transition joins (the veil drifts between these).
+fn is_hub_screen(screen: Screen) -> bool {
+    matches!(
+        screen,
+        Screen::Hub
+            | Screen::Floor2Hub
+            | Screen::Floor3Hub
+            | Screen::Floor4Hub
+            | Screen::Floor5Hub
+            | Screen::Floor6Hub
+            | Screen::Floor7Hub
+            | Screen::Floor8Hub
+            | Screen::Floor9Hub
+            | Screen::Floor10Hub
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub
+    )
+}
+
 /// Rebuild the dynamic UI when the visible state changed.
 #[allow(clippy::too_many_arguments)]
 fn rebuild_ui(
@@ -1260,6 +1475,7 @@ fn rebuild_ui(
     dynamic: Query<Entity, With<DynNode>>,
     mut last: ResMut<LastFingerprint>,
     mut metrics: ResMut<Metrics>,
+    mut anim: ResMut<AnimState>,
 ) {
     let Some(fonts) = fonts else { return };
     let Some(art) = art else { return };
@@ -1272,6 +1488,20 @@ fn rebuild_ui(
         return;
     }
     last.0 = Some(fp);
+    // A screen change is a room change: start the transition
+    // veil (scene R2) so the new room dissolves in through
+    // the fore layer instead of cutting. The first build is
+    // not a transition.
+    let screen = game.0.screen;
+    if let Some(prev) = anim.last_screen
+        && prev != screen
+    {
+        anim.veil_start = Some(anim.tick);
+        anim.veil_drift = !game.0.expedition.settings.reduced_motion
+            && is_hub_screen(prev)
+            && is_hub_screen(screen);
+    }
+    anim.last_screen = Some(screen);
     rebuild_now(&mut commands, &game.0, &fonts, &art, stage_box, &dynamic);
     if !metrics.floor_done
         && let Some(at) = metrics.floor_at
@@ -2533,63 +2763,10 @@ fn build_chamber(
 ) {
     let meta = &CHAMBERS[index];
     build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        &format!("Chamber {} — {} · {}", index + 1, meta.name, meta.room),
-    );
-    let subjects = [
-        "ISSUE DESK",
-        "THE CHART",
-        "THE CHARTER",
-        "STEWARD'S DESK",
-        "THE YARD GATE",
-    ];
-    build_block(
-        commands,
-        pal,
-        fonts,
-        stage,
-        geom::desk(),
-        Color::srgb_u8(166, 124, 58),
-        subjects[index],
-        "the demonstration",
-    );
-    let stone = geom::stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "RULE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
+    // The room as a scene (scene R2): mechanism, keeper,
+    // inscription stone — the panels below stand as they were.
+    let chamber_spec = crate::scene::compose_chamber(game, index);
+    crate::scene::build_chamber_room(commands, pal, fonts, &chamber_spec, stage);
     build_panel_header(commands, pal, fonts, stage, meta.name, meta.room);
     let progress = &game.expedition.chambers[index];
     if index == 3 {
@@ -5989,56 +6166,11 @@ fn build_c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stag
 /// The Borrowed Hoard's chamber: the audit, the census, the gate.
 fn build_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
     build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Borrowed Hoard — the audit chamber",
-    );
-    build_block(
-        commands,
-        pal,
-        fonts,
-        stage,
-        geom::desk(),
-        Color::srgb_u8(120, 84, 96),
-        "HOARD-ENGINE",
-        "the demonstration",
-    );
-    let stone = geom::stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "RULE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
+    // The room as a scene (scene R2): the Hoard standing on
+    // its ground, breathing while it stands — the encounter's
+    // panels below stand as they were; the battle view is R3.
+    let foe_spec = crate::scene::compose_foe_room(game);
+    crate::scene::build_foe_room(commands, pal, fonts, &foe_spec, stage);
     build_panel_header(
         commands,
         pal,
