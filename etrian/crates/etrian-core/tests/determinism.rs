@@ -10,9 +10,7 @@
 use std::thread::sleep;
 use std::time::Duration;
 
-use etrian_core::{
-    Direction, Input, Sim, Transcript, TranscriptError, MAX_TRANSCRIPT_TICKS,
-};
+use etrian_core::{Direction, Input, MAX_TRANSCRIPT_TICKS, Sim, Transcript, TranscriptError};
 
 /// The scripted sequence the harness replays: a square patrol with
 /// waits, wall bumps at the spawn row, and dropped mid-glide inputs —
@@ -92,8 +90,7 @@ fn crossing_lands_on_the_sixteenth_tick() {
 fn transcript_survives_serialization() {
     let recorded = Transcript::record(7, &script()).expect("script within bound");
     let json = serde_json::to_string(&recorded).expect("transcript serializes");
-    let decoded: Transcript =
-        serde_json::from_str(&json).expect("transcript deserializes");
+    let decoded: Transcript = serde_json::from_str(&json).expect("transcript deserializes");
     assert_eq!(decoded, recorded);
     assert_eq!(decoded.verify(), Ok(recorded.final_hash));
 }
