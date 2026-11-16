@@ -2,7 +2,8 @@
 
 Status: WRITTEN (S3 rung 1, 2026-11-15), from DOSSIER sections 2
 and 5.1, DECODER-REPORT section 4.3, and the S2-upgraded proxy
-corpus (`proxies.md` row 1). The implementation lives in
+corpus (`proxies.md` row 1). Doors added at S3 rung 2 (2026-11-16),
+from DOSSIER sections 2.3 and 2.4. The implementation lives in
 `etrian-core` (`traversal` module); differential tests run against
 this spec's tick budgets (`crates/etrian-core/tests/traversal.rs`).
 Every value below carries its evidence class (see README.md); a
@@ -106,6 +107,71 @@ value without a class does not enter the spec.
   is the rung's model, flagged for later RE if a consumer needs
   the original's exact key semantics).
 
+## Doors (S3 rung 2)
+
+- 17 `DungeonDoorObject` instances (sharedassets1.assets), each
+  with one serialized field, `waitTime`, in exactly two values:
+  **0.35 s x 11** and **0.61 s x 6** (SERIALIZED, DOSSIER
+  section 2.3). Two door timing classes, below as class A
+  (0.35 s) and class B (0.61 s).
+- **Which door models take which class is UNRECOVERED**: the
+  serialized data alone does not distinguish them (DOSSIER
+  section 2.3), and no mapping is asserted here. The class is a
+  property of each placed door, recorded with it when floor data
+  is authored.
+- Core model: a door occupies a cell — a cell is floor, wall, or
+  door, never two of those. A closed door is impassable, an open
+  door is passable. A step into a closed door cell at rest starts
+  a **door-wait phase**: input locked for the whole wait (the
+  transition skeleton, DOSSIER section 2.4, CODE), actions
+  rejected with the typed door-wait reason. When the wait
+  expires the door opens and the pending step executes as a
+  normal step (32-tick glide + 1-tick wait). A door cell is
+  never Blocked: walls block, doors wait (the core's rendering,
+  consistent with the input-lock contract above).
+- Wait budgets at the 60 Hz tick: class A **21 ticks** (0.35 s x
+  60, exact — arithmetic on the SERIALIZED value). Class B
+  **37 ticks** (INFERENCE-from-mechanism: the serialized 0.61 s
+  is not a whole tick count; under the original's deltaTime-wait
+  mechanism — WaitForSeconds stores the value verbatim
+  (DECODER-REPORT) — the wait ends on the first frame whose
+  accumulated time reaches 0.61 s: 36 frames accumulate 0.600 s,
+  37 frames 0.6167 s). Full step-into-door budgets, arrival /
+  rest: class A **53 / 54 ticks**, class B **69 / 70 ticks**
+  (arithmetic on the wait + step budgets).
+- **Doors never close once opened** (INFERENCE — an assumption
+  of this rung's model: no door-closing behaviour is evidenced
+  in the dossier; flagged for later RE if a consumer needs it).
+- Doors are bidirectional: the wait is a property of the door
+  object, not of an approach side, so the same wait runs from
+  either side (INFERENCE from the serialized shape — `waitTime`
+  sits on the door instance, DOSSIER section 2.3).
+- Door motion itself rides the dungeonmodel
+  AnimatorControllers/clips (DOSSIER sections 2.3, 2.5) —
+  presentation, S6; the core models state and timing only.
+- Placeholder assignment (PLACEHOLDER, a test fixture, not
+  evidence about any original floor): the placeholder world
+  carries one door of each class in its perimeter — class A at
+  (5, 0), class B at (5, 7).
+
+## Floor transitions (recorded, not implemented)
+
+Recorded here for the later rung that builds floor transitions;
+nothing in the core models them yet.
+
+- Floor-change clips: **FloorChange_Down_In / _Down_Out /
+  _Up_Out / _Up_In, 1.0 s each** (SERIALIZED, DOSSIER
+  section 2.3, sharedassets4.assets).
+- Entering a floor plays **FloorStart, 2.3333 s** (140 frames at
+  60 fps) and **AreaStart, 5.0 s** (300 frames) (SERIALIZED,
+  DOSSIER section 2.3).
+- The transition skeleton (DOSSIER section 2.4): the generic
+  wait coroutine opens with `InputManager.ForbidInput()` +
+  `TouchInputManager.ForbidInput()` — input locked for the
+  whole transition (CODE) — yields `WaitForSeconds` on a
+  caller-supplied duration, then fades out over **0.2 s**
+  (CODE-POOL, corroborated).
+
 ## Charting — DgMap behaviour (mechanism DOSSIER section 5.1; rule INFERENCE)
 
 - The chart is drawn in code as the party steps; no chart
@@ -121,16 +187,15 @@ value without a class does not enter the spec.
   monotone: a cell never returns to a lower state. The chart is
   simulation state: it is covered by the state hash and persists
   in the save envelope.
+- Door cells chart by the same rules as floor cells — Seen when
+  faced at rest, Charted when occupied; there is no door-specific
+  chart state (S3 rung 2; the reveal rule above applied to the
+  door model in "Doors").
 - FOE icons ride the chart (blink per `proxies.md` row 2) — FOE
   work, S4, out of scope here.
 
-## Recorded, out of scope for rung 1
+## Recorded, out of scope
 
-- Doors: 17 DungeonDoorObject instances, `waitTime` in exactly
-  two classes, **0.35 s x 11** and **0.61 s x 6** (SERIALIZED,
-  DOSSIER section 2.3). Door objects land with dungeon data.
-- Floor-change clips (1.0 s each), FloorStart 2.3333 s, AreaStart
-  5.0 s (SERIALIZED, DOSSIER section 2.3) — presentation, S6.
 - Camera: cameraHeight = 1.0 (SERIALIZED); smoothing constants
   0.999 / 0.001 and 0.15 (CODE-IMMEDIATE; roles INFERENCE,
   DOSSIER section 2.1) — presentation, S6.
