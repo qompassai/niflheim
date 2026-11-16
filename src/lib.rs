@@ -26,6 +26,8 @@
 //! paths, clock, logging) touch the outside world.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "gui")]
+pub mod anim;
 pub mod combat;
 pub mod content;
 pub mod core;
@@ -37,6 +39,8 @@ pub mod puzzles;
 pub mod scene;
 #[cfg(feature = "gui")]
 pub mod shell;
+#[cfg(feature = "gui")]
+pub mod sprites;
 pub mod state;
 #[cfg(feature = "tui")]
 pub mod tui;
