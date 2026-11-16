@@ -17,13 +17,17 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::combat::{
+    CombatRecord, FightEffect, FightEvent, FightSnapshot, StrikeContext, apply_event,
+    strike_for_gate,
+};
 use crate::content::{
     ADMISSION_SERVICES, BEASTS, BRASS_EYE_STONE, FOE_ADMISSIONS, FOE_CHALLENGE, GATE_SCAFFOLD,
     GATE2_SCAFFOLD, GATEHOUSE_KEY, HERALD_LETTERS, ICE_STONE, INTERNERS_HOARD, LANTERN_STONE,
     LEASES_INITIAL, LENS_STONE, LOCKHEART_PAIR, LOCKHEART_STONE, PACK_ITEMS, PLACARDS, PLANK_STONE,
     PLUGIN_MENAGERIE, PLUMB_LINE, ROSTER_GROUPS, VEILWALKERS_BUFFER,
 };
-use crate::core::{SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveError, Settings, TextScale};
+use crate::core::{CombatMode, SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveError, Settings, TextScale};
 use crate::puzzles::{
     RecordKind, bound_exact, bound_missing, bound_unjustified, collar_route_ok,
     collision_reading_ok, day_plan_overlap, errand_choice_ok, foe_card_repaired, foe_census,
@@ -1535,6 +1539,17 @@ struct SaveSettings {
     text_scale: String,
     high_contrast: bool,
     reduced_motion: bool,
+    /// The combat mode travels by name, like the text scale.
+    /// Pre-combat saves carry no such field: they load Dynamic,
+    /// the new-save default (DP-1), under the serde-default
+    /// discipline — no save-format version is spent on it.
+    #[serde(default = "default_combat_mode")]
+    combat_mode: String,
+}
+
+/// The save form's combat-mode default: Dynamic (DP-1).
+fn default_combat_mode() -> String {
+    CombatMode::Dynamic.as_save_str().to_string()
 }
 
 /// The save file itself: fixed field order, unknown fields refused.
@@ -1575,6 +1590,11 @@ struct SaveFile {
     floor11: Floor11Progress,
     #[serde(default)]
     floor12: Floor12Progress,
+    /// The combat layer's record (D-1535): one cross-cutting
+    /// field, defaulted, so pre-combat saves load whole with
+    /// fresh fights and no version is spent.
+    #[serde(default)]
+    combat: CombatRecord,
 }
 
 /// The whole expedition: the campaign's one source of truth.
@@ -1614,6 +1634,8 @@ pub struct Expedition {
     pub floor10: Floor10Progress,
     pub floor11: Floor11Progress,
     pub floor12: Floor12Progress,
+    /// The combat layer's record: every built FOE's fight.
+    pub combat: CombatRecord,
 }
 
 impl Default for Expedition {
@@ -1662,6 +1684,7 @@ impl Expedition {
             floor10: Floor10Progress::new(),
             floor11: Floor11Progress::new(),
             floor12: Floor12Progress::new(),
+            combat: CombatRecord::new(),
         }
     }
 
@@ -2491,6 +2514,19 @@ impl Expedition {
                             .to_string(),
                     ));
                 }
+                // Dynamic mode (D-1535): the seal also waits on
+                // the ward — an engaged fight must stand broken
+                // before the strike may be armed. A fight never
+                // engaged is not a fight, and Judged mode never
+                // refuses here: the shipped arc, untouched.
+                if self.settings.combat_mode == CombatMode::Dynamic {
+                    let fight = &self.combat.fights[0];
+                    if fight.engaged && !fight.broken {
+                        return Err(Refusal(
+                            "the FOE still stands at full ward; break it first".to_string(),
+                        ));
+                    }
+                }
                 self.foe.strike = StrikePhase::Armed;
                 Ok(())
             }
@@ -2529,6 +2565,130 @@ impl Expedition {
             of a lesser chart the vault legitimately holds."
                 .to_string(),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // The combat layer (D-1535) — the seams. Every method here
+    // is a no-op in Judged mode: no beats, no filings, no
+    // verdicts, no transcript. In Dynamic mode the methods
+    // translate the game's standing acts into fight events and
+    // hand them to the pure transition in `combat.rs`; nothing
+    // here grades, and nothing here touches progress state —
+    // a fight's outcomes live entirely inside the combat
+    // record, plus one log line when the player is Driven Back.
+    // ------------------------------------------------------------------
+
+    /// Whether the combat layer is live in this expedition.
+    fn combat_live(&self) -> bool {
+        self.settings.combat_mode == CombatMode::Dynamic
+    }
+
+    /// The Driven Back log line: the scar's public record.
+    /// Only Floor 1 is wired in Rung 1; later rungs name their
+    /// own FOEs here.
+    fn combat_log_driven_back(&mut self, floor: usize) {
+        let name = if floor == 1 {
+            crate::content::FOE_NAME
+        } else {
+            "the FOE"
+        };
+        self.log_push(format!(
+            "Driven back by {name}: the FOE re-arms, bolder than before."
+        ));
+    }
+
+    /// One idle beat for `floor`'s fight (1-based). Returns
+    /// true when the beat was applied (the caller autosaves).
+    /// Beats are refused by the transition itself while a gate
+    /// run is in flight — the frozen clock.
+    pub fn combat_beat(&mut self, floor: usize) -> bool {
+        if !self.combat_live() {
+            return false;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return false;
+        };
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return false;
+        };
+        let before = fight.tick;
+        let effect = apply_event(fight, behaviour, FightEvent::Beat);
+        let changed = fight.tick != before || effect != FightEffect::Quiet;
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+        changed
+    }
+
+    /// A gate run for `floor` was filed: the filing cost is
+    /// paid and the fight's clock freezes until the verdict.
+    pub fn combat_gate_filed(&mut self, floor: usize) {
+        if !self.combat_live() {
+            return;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return;
+        };
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return;
+        };
+        let effect = apply_event(fight, behaviour, FightEvent::GateFiled);
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+    }
+
+    /// A gate verdict for `floor` arrived: translate it through
+    /// the strike table and apply it. The context is assembled
+    /// from the expedition's own records — Floor 1's hint ladder
+    /// and no lanterns; later rungs assemble their own floors'.
+    pub fn combat_gate_verdict(&mut self, floor: usize, report: &crate::gate::GateReport) {
+        if !self.combat_live() {
+            return;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return;
+        };
+        let (clean_strike_available, foe_hints_used) = match floor {
+            1 => {
+                let fight = &self.combat.fights[0];
+                (
+                    fight.verdicts_this_attempt == 0 && !fight.clean_forfeited,
+                    self.foe_hints_used,
+                )
+            }
+            _ => return,
+        };
+        let strike = strike_for_gate(
+            report,
+            &StrikeContext {
+                clean_strike_available,
+                foe_hints_used,
+                lanterns_lit: 0,
+            },
+        );
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return;
+        };
+        let effect = apply_event(
+            fight,
+            behaviour,
+            FightEvent::GateVerdict {
+                damage: strike.damage,
+                surge: strike.surge,
+            },
+        );
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+    }
+
+    /// The fight snapshot for `floor` (1-based): everything a
+    /// shell may draw, computed in the combat module.
+    pub fn fight_snapshot(&self, floor: usize) -> Option<FightSnapshot> {
+        let behaviour = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1))?;
+        let fight = self.combat.fight(floor)?;
+        Some(crate::combat::snapshot(fight, behaviour))
     }
 
     // ------------------------------------------------------------------
@@ -5709,6 +5869,7 @@ impl Expedition {
                 text_scale: self.settings.text_scale.as_save_str().to_string(),
                 high_contrast: self.settings.high_contrast,
                 reduced_motion: self.settings.reduced_motion,
+                combat_mode: self.settings.combat_mode.as_save_str().to_string(),
             },
             log: self.log.clone(),
             chambers: self.chambers.clone(),
@@ -5729,6 +5890,7 @@ impl Expedition {
             floor10: self.floor10.clone(),
             floor11: self.floor11.clone(),
             floor12: self.floor12.clone(),
+            combat: self.combat.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5777,11 +5939,18 @@ impl Expedition {
                 reason: format!("unknown text scale {}", file.settings.text_scale),
             }
         })?;
-        let expedition = Self {
+        let combat_mode =
+            CombatMode::from_save_str(&file.settings.combat_mode).ok_or_else(|| {
+                SaveError::Corrupt {
+                    reason: format!("unknown combat mode {}", file.settings.combat_mode),
+                }
+            })?;
+        let mut expedition = Self {
             settings: Settings {
                 text_scale,
                 high_contrast: file.settings.high_contrast,
                 reduced_motion: file.settings.reduced_motion,
+                combat_mode,
             },
             ambient_seed: file.ambient_seed,
             log: file.log,
@@ -5803,7 +5972,15 @@ impl Expedition {
             floor10: file.floor10,
             floor11: file.floor11,
             floor12: file.floor12,
+            combat: file.combat,
         };
+        // A save may be written mid-gate-run (filing triggers
+        // the autosave path), but a fight never loads as
+        // in-flight: the verdict that never arrived simply
+        // never happened, and the filing cost stays paid.
+        for fight in &mut expedition.combat.fights {
+            fight.gate_in_flight = false;
+        }
         expedition.validate_invariants()?;
         Ok(expedition)
     }
@@ -6237,6 +6414,23 @@ impl Expedition {
                 return Err(corrupt("the FOE fell without a date on the chart"));
             }
         }
+        // The combat record (D-1535): every fight within its
+        // authored bounds. The bounds are the behaviour table's,
+        // so a forged ward or an over-cap transcript is corrupt
+        // on its face.
+        for (index, fight) in self.combat.fights.iter().enumerate() {
+            let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(index) else {
+                return Err(corrupt("the combat record holds an unbuilt floor"));
+            };
+            if fight.ward > behaviour.ward_max
+                || fight.poise > crate::combat::POISE_MAX
+                || fight.advance > crate::combat::ADVANCE_MAX
+                || fight.emboldened > crate::combat::EMBOLDEN_CAP
+                || fight.transcript.len() > crate::combat::TRANSCRIPT_CAP
+            {
+                return Err(corrupt("a fight stands outside its authored bounds"));
+            }
+        }
         Ok(())
     }
 }
@@ -6363,6 +6557,192 @@ mod tests {
         assert!(expedition.codex.iter().any(|s| s == PLANK_STONE));
         assert!(expedition.pack.iter().any(|s| s == INTERNERS_HOARD));
         assert_eq!(expedition.foe.fallen_date.as_deref(), Some("2026-11-09"));
+    }
+
+    /// A gate report for combat tests, built from its discrete
+    /// fields only.
+    fn foe_gate_report(
+        tests_passed: bool,
+        tests_run: u32,
+        clippy_passed: bool,
+    ) -> crate::gate::GateReport {
+        crate::gate::GateReport {
+            tests_passed,
+            tests_run,
+            tests_failed: 0,
+            clippy_passed,
+            fmt_checked: false,
+            fmt_passed: false,
+            timed_out: false,
+            summary: String::new(),
+            detail: String::new(),
+        }
+    }
+
+    /// Validation (D-1535 Rung 1): in Dynamic mode the seal
+    /// waits on the ward — an engaged, unbroken FOE refuses the
+    /// arm; verdicts break the ward; then the shipped arc lands.
+    #[test]
+    fn dynamic_arm_strike_waits_for_the_ward() {
+        let mut expedition = Expedition::new();
+        assert_eq!(expedition.settings.combat_mode, CombatMode::Dynamic);
+        expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        expedition.foe_exhibit_row(double).expect("exhibit");
+        for row in foe_uncopiable_rows() {
+            expedition.foe_verify_row(row).expect("verify");
+        }
+        assert_eq!(expedition.foe.state, FoeState::Exposed);
+        expedition.foe_mark_gate_passed();
+        // Engage the fight with a failed verdict: surge, no damage.
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(false, 0, false));
+        let fight = &expedition.combat.fights[0];
+        assert!(fight.engaged);
+        assert_eq!(fight.advance, 25, "the failed verdict surges");
+        assert_eq!(fight.ward, 60);
+        let refusal = expedition.foe_arm_strike().expect_err("the ward stands");
+        assert!(
+            refusal.message().contains("break it first"),
+            "{}",
+            refusal.message()
+        );
+        // Two passing verdicts at 55 (unhinted; the clean bonus
+        // went with the first verdict) break the ward.
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert_eq!(expedition.combat.fights[0].ward, 5);
+        assert!(expedition.foe_arm_strike().is_err(), "still standing at 5");
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert!(expedition.combat.fights[0].broken);
+        expedition.foe_arm_strike().expect("arm once broken");
+        expedition
+            .foe_confirm_strike("2026-11-15")
+            .expect("strike lands");
+        assert_eq!(expedition.foe.state, FoeState::Fallen);
+    }
+
+    /// Validation (D-1535 Rung 1): in Judged mode every combat
+    /// seam is a no-op — the record stays fresh, untouched.
+    #[test]
+    fn judged_mode_combat_seams_are_noops() {
+        let mut expedition = Expedition::new();
+        expedition.settings.combat_mode = CombatMode::Judged;
+        assert!(!expedition.combat_beat(1));
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert_eq!(expedition.combat, CombatRecord::new());
+        assert!(expedition.fight_snapshot(1).is_some());
+    }
+
+    /// Adversarial (D-1535 Rung 1): Driven Back spends nothing
+    /// earned — the design's never-touched list, carried here:
+    /// chambers, facets, exhibits, hints, the editor draft
+    /// verbatim, and every reachability predicate.
+    #[test]
+    fn driven_back_preserves_progress_and_the_draft() {
+        let mut expedition = Expedition::new();
+        solve_c1(&mut expedition);
+        expedition.file_proof(0).expect("proof");
+        expedition.repair_chamber(0).expect("repair");
+        expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        expedition.foe_exhibit_row(double).expect("exhibit");
+        expedition.view_hint(5);
+        expedition.editor_code = "pub fn mine() { /* verbatim */ }".to_string();
+        let log_before = expedition.log.len();
+        let reachable_before = expedition.floor2_reachable();
+        // Stand the fight on the edge and fail a verdict into it:
+        // the surge fills the meter, the strike lands, poise ends.
+        {
+            let fight = &mut expedition.combat.fights[0];
+            fight.engaged = true;
+            fight.poise = 10;
+            fight.advance = 90;
+            fight.ward = 30;
+        }
+        expedition.combat_gate_verdict(1, &foe_gate_report(false, 0, false));
+        let fight = &expedition.combat.fights[0];
+        assert_eq!(fight.driven_back, 1);
+        assert_eq!(fight.ward, 60, "re-armed at full ward");
+        assert_eq!(fight.poise, crate::combat::POISE_MAX);
+        assert_eq!(fight.emboldened, 1);
+        assert_eq!(fight.advance, 0);
+        // Everything earned stands exactly as it stood.
+        assert_eq!(expedition.chambers[0].state, ChamberState::Repaired);
+        assert!(expedition.chambers[0].facet);
+        assert_eq!(expedition.editor_code, "pub fn mine() { /* verbatim */ }");
+        assert!(expedition.foe.enumerated);
+        assert!(expedition.foe.exhibited);
+        assert_eq!(expedition.foe_hints_used, 1);
+        assert_eq!(expedition.floor2_reachable(), reachable_before);
+        assert!(!expedition.floor_complete());
+        assert_eq!(expedition.log.len(), log_before + 1, "one scar line");
+        assert!(expedition.log.last().expect("line").contains("Driven back"));
+    }
+
+    /// Validation (D-1535 Rung 1): a pre-combat save — no combat
+    /// record, no combat mode in its settings — loads whole:
+    /// fresh fights, Dynamic by the serde default, and no
+    /// save-format version spent on the layer.
+    #[test]
+    fn pre_combat_save_loads_with_fresh_fights() {
+        let expedition = Expedition::new();
+        let text = expedition.save_json().expect("save");
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value.as_object_mut().expect("object").remove("combat");
+        value["settings"]
+            .as_object_mut()
+            .expect("settings")
+            .remove("combat_mode");
+        let stripped = serde_json::to_string(&value).expect("json");
+        let loaded = Expedition::load_json(&stripped).expect("loads");
+        assert_eq!(loaded.settings.combat_mode, CombatMode::Dynamic);
+        assert_eq!(loaded.combat, CombatRecord::new());
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+    }
+
+    /// Validation (D-1535 Rung 1): a fight in progress survives
+    /// the save round trip byte-identically — and a fight never
+    /// loads in flight, though its filing cost stays paid.
+    #[test]
+    fn fight_state_round_trips_in_the_save() {
+        let mut expedition = Expedition::new();
+        expedition.combat_beat(1);
+        expedition.combat_beat(1);
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 9, false));
+        assert_eq!(expedition.combat.fights[0].ward, 40, "the lantern strike");
+        let first = expedition.save_json().expect("save");
+        let loaded = Expedition::load_json(&first).expect("load");
+        assert_eq!(loaded.combat, expedition.combat);
+        assert_eq!(loaded.save_json().expect("re-save"), first);
+        // Filed but never judged.
+        let mut mid_flight = Expedition::new();
+        mid_flight.combat_gate_filed(1);
+        let text = mid_flight.save_json().expect("save");
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert!(!loaded.combat.fights[0].gate_in_flight);
+        assert_eq!(
+            loaded.combat.fights[0].tick,
+            u64::from(crate::combat::FILING_COST_TICKS)
+        );
+    }
+
+    /// Adversarial (D-1535 Rung 1): a fight outside its authored
+    /// bounds is corrupt on its face and refused on load.
+    #[test]
+    fn corrupt_fight_is_refused_on_load() {
+        let expedition = Expedition::new();
+        let text = expedition.save_json().expect("save");
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["combat"]["fights"][0]["ward"] = serde_json::json!(9999);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
     }
 
     /// Validation: a save round-trips byte-identically.
