@@ -372,12 +372,12 @@ fn build_room(
         0.0,
     );
     // The mural: canon N2b (D-841), the stratum's back plate,
-    // hung on the north wall at its native 5:4 — the chamber
-    // doors stand in front of it, as doors stand in a wall.
+    // hung on the north wall below the door row at its native
+    // 5:4, above the camp stone.
     spawn_plate(
         commands,
         stage,
-        Rect::new(271.0, 82.0, 250.0, 200.0),
+        Rect::new(286.0, 160.0, 220.0, 176.0),
         art.vista.clone(),
         pal,
     );
@@ -524,7 +524,7 @@ fn build_camp(commands: &mut Commands, stage: Entity, spec: &SceneSpec, pal: &Pa
     spawn_box(
         commands,
         stage,
-        Rect::new(cx - 13.0, stone.y - 20.0, 26.0, 36.0),
+        Rect::new(cx - 17.0, stone.y - 30.0, 34.0, 48.0),
         Some(pal.panel),
         Some((1.5, pal.edge)),
         6.0,
@@ -532,7 +532,7 @@ fn build_camp(commands: &mut Commands, stage: Entity, spec: &SceneSpec, pal: &Pa
     spawn_box(
         commands,
         stage,
-        Rect::new(cx - 7.0, stone.y - 34.0, 14.0, 14.0),
+        Rect::new(cx - 9.0, stone.y - 50.0, 18.0, 18.0),
         Some(Color::srgb_u8(232, 201, 175)),
         Some((1.0, pal.ink_dim)),
         7.0,
@@ -540,7 +540,7 @@ fn build_camp(commands: &mut Commands, stage: Entity, spec: &SceneSpec, pal: &Pa
     spawn_box(
         commands,
         stage,
-        Rect::new(cx - 3.0, stone.y - 8.0, 6.0, 6.0),
+        Rect::new(cx - 4.0, stone.y - 14.0, 8.0, 8.0),
         Some(pal.wax),
         None,
         3.0,
@@ -694,7 +694,7 @@ fn build_margin(
         y += 34.0;
     }
     // The chart dock.
-    y += 6.0;
+    y += 26.0;
     spawn_text(
         commands,
         stage,
