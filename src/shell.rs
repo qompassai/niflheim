@@ -17,6 +17,7 @@
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::Instant;
 
+use bevy::audio::{AudioPlayer, PlaybackSettings};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -51,6 +52,23 @@ struct Fonts {
     mono: Handle<Font>,
 }
 
+/// The art + audio assets (Tier 1 reattach): the adopted canon
+/// plates, the delver sprite, and the seven cues. The table Tier 2
+/// grows; loaded once in `setup()` beside the fonts.
+#[derive(Resource)]
+struct ArtAssets {
+    vista: Handle<Image>,
+    portrait: Handle<Image>,
+    token: Handle<Image>,
+    cue_click: Handle<AudioSource>,
+    cue_step: Handle<AudioSource>,
+    cue_proof: Handle<AudioSource>,
+    cue_refusal: Handle<AudioSource>,
+    cue_boss_fall: Handle<AudioSource>,
+    cue_delve: Handle<AudioSource>,
+    cue_extract: Handle<AudioSource>,
+}
+
 /// The fixed 1280x800 stage node.
 #[derive(Resource)]
 struct Stage(pub Entity);
@@ -66,6 +84,46 @@ struct TokenNode;
 /// The last built visible-state fingerprint.
 #[derive(Resource, Default)]
 struct LastFingerprint(Option<u64>);
+
+/// The seven cues (Tier 1). The slice returned a `Cue` from game
+/// logic; here the shell derives the same seven from transitions
+/// it already observes — the status line's kind, expedition state
+/// diffs, screen changes, token cell changes — so `game.rs` and
+/// its driven-playthrough surface stay shut.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Cue {
+    Click,
+    Step,
+    Proof,
+    Refusal,
+    BossFall,
+    Delve,
+    Extract,
+}
+
+/// The shell-observable slice of game state the cue derivation
+/// diffs frame over frame.
+#[derive(Clone)]
+struct CueSnapshot {
+    revision: u64,
+    status_kind: StatusKind,
+    status: String,
+    screen: Screen,
+    cell: (i32, i32),
+    repaired: usize,
+    foes_fallen: usize,
+    floors_complete: usize,
+}
+
+/// Cue derivation state: the input flag plus the last snapshot.
+#[derive(Resource, Default)]
+struct CueState {
+    /// An activation was dispatched from shell input this frame
+    /// (pointer release, touch end, keyboard confirm).
+    activated: bool,
+    /// The last observed snapshot; `None` until the first frame.
+    seen: Option<CueSnapshot>,
+}
 
 /// The in-flight gate run's result channel, if any. Behind a
 /// mutex because an mpsc Receiver is Send but not Sync.
@@ -113,6 +171,7 @@ pub fn run_app() {
             floor_done: false,
         })
         .insert_resource(LastFingerprint::default())
+        .insert_resource(CueState::default())
         .insert_resource(TouchActive::default())
         .insert_resource(GateChannel::default())
         .insert_resource(LanternChannel::default())
@@ -127,6 +186,7 @@ pub fn run_app() {
                 pointer_input,
                 game_tick,
                 io_system,
+                cue_system,
                 rebuild_ui,
                 token_system,
                 metrics_system,
@@ -147,7 +207,20 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         bold,
         mono,
     });
-    let pal = palette(false);
+    let art = ArtAssets {
+        vista: asset_server.load("art/vista.png"),
+        portrait: asset_server.load("art/portrait.png"),
+        token: asset_server.load("art/token.png"),
+        cue_click: asset_server.load("audio/click.wav"),
+        cue_step: asset_server.load("audio/step.wav"),
+        cue_proof: asset_server.load("audio/proof.wav"),
+        cue_refusal: asset_server.load("audio/refusal.wav"),
+        cue_boss_fall: asset_server.load("audio/boss_fall.wav"),
+        cue_delve: asset_server.load("audio/delve.wav"),
+        cue_extract: asset_server.load("audio/extract.wav"),
+    };
+    let token_image = art.token.clone();
+    commands.insert_resource(art);
     let stage = commands
         .spawn(Node {
             width: Val::Percent(100.0),
@@ -164,42 +237,24 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                 ..default()
             })
             .with_children(|stage| {
-                // The delver token: three concentric discs, moved per
-                // frame, above the room and below the overlays.
-                stage
-                    .spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Px(0.0),
-                            top: Val::Px(0.0),
-                            width: Val::Px(34.0),
-                            height: Val::Px(34.0),
-                            ..default()
-                        },
-                        TokenNode,
-                        ZIndex(5),
-                        Visibility::Hidden,
-                    ))
-                    .with_children(|token| {
-                        for (inset, diameter, fill) in [
-                            (0.0, 34.0, pal.accent),
-                            (5.0, 24.0, pal.card),
-                            (12.0, 10.0, pal.ink),
-                        ] {
-                            token.spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(inset),
-                                    top: Val::Px(inset),
-                                    width: Val::Px(diameter),
-                                    height: Val::Px(diameter),
-                                    border_radius: BorderRadius::all(Val::Px(diameter / 2.0)),
-                                    ..default()
-                                },
-                                BackgroundColor(fill),
-                            ));
-                        }
-                    });
+                // The delver token: the 48x64 canon sprite on one
+                // image node (Tier 1; drawn 32x48, as the slice drew
+                // it at cell size), moved per frame, above the room
+                // and below the overlays.
+                stage.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Px(32.0),
+                        height: Val::Px(48.0),
+                        ..default()
+                    },
+                    TokenNode,
+                    ZIndex(5),
+                    Visibility::Hidden,
+                    ImageNode::new(token_image),
+                ));
             });
         })
         .id();
@@ -243,7 +298,11 @@ fn to_design(window: &Window, scale: f32, x: f32, y: f32) -> (f32, f32) {
 /// Keyboard: Bevy key codes to the shared game's abstract keys.
 /// Silent while the editor stands open — the editor has its own
 /// channel, and text keys must never leak into verbs.
-fn keyboard_input(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<GameRes>) {
+fn keyboard_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut game: ResMut<GameRes>,
+    mut cues: ResMut<CueState>,
+) {
     let game = &mut game.0;
     if game.overlay == Overlay::Editor {
         return;
@@ -290,6 +349,7 @@ fn keyboard_input(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<GameRes>) {
     }
     if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
         game.key(GameKey::Confirm);
+        cues.activated = true;
     }
     if keys.just_pressed(KeyCode::Escape) {
         game.key(GameKey::Cancel);
@@ -372,6 +432,7 @@ fn pointer_input(
     ui_scale: Res<UiScale>,
     touch_active: Res<TouchActive>,
     mut game: ResMut<GameRes>,
+    mut cues: ResMut<CueState>,
     mut last: Local<Option<Vec2>>,
 ) {
     if touch_active.0 {
@@ -389,6 +450,7 @@ fn pointer_input(
         game.pointer_down(x, y);
     } else if buttons.just_released(MouseButton::Left) {
         game.pointer_up(x, y);
+        cues.activated = true;
     } else if game.pointer_down && *last != Some(cursor) {
         game.pointer_move(x, y);
     }
@@ -404,6 +466,7 @@ fn touch_input(
     ui_scale: Res<UiScale>,
     mut touch_active: ResMut<TouchActive>,
     mut game: ResMut<GameRes>,
+    mut cues: ResMut<CueState>,
 ) {
     let Ok(window) = windows.single() else {
         return;
@@ -417,7 +480,12 @@ fn touch_input(
                 game.pointer_down(x, y);
             }
             TouchPhase::Moved => game.pointer_move(x, y),
-            TouchPhase::Ended | TouchPhase::Canceled => {
+            TouchPhase::Ended => {
+                touch_active.0 = false;
+                game.pointer_up(x, y);
+                cues.activated = true;
+            }
+            TouchPhase::Canceled => {
                 touch_active.0 = false;
                 game.pointer_up(x, y);
             }
@@ -601,8 +669,8 @@ fn token_system(
 ) {
     for (mut node, mut visibility) in &mut tokens {
         let (px, py) = game.0.player_px();
-        node.left = Val::Px(px - 17.0);
-        node.top = Val::Px(py - 17.0);
+        node.left = Val::Px(px - 16.0);
+        node.top = Val::Px(py - 24.0);
         let want = if game.0.token_visible() {
             Visibility::Inherited
         } else {
@@ -612,6 +680,184 @@ fn token_system(
             *visibility = want;
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Cues (Tier 1): shell-side derivation, one cue per frame at most.
+// ---------------------------------------------------------------------------
+
+/// Snapshot the shell-observable state the cue derivation diffs.
+fn cue_snapshot(game: &Game) -> CueSnapshot {
+    let e = &game.expedition;
+    let (px, py) = game.player_px();
+    let cell = (
+        ((px - GRID_X) / CELL).floor() as i32,
+        ((py - GRID_Y) / CELL).floor() as i32,
+    );
+    let repaired = e.chambers_repaired()
+        + e.floor2_chambers_repaired()
+        + e.floor3_chambers_repaired()
+        + e.floor4_chambers_repaired()
+        + e.floor5_chambers_repaired()
+        + e.floor6_chambers_repaired()
+        + e.floor7_chambers_repaired()
+        + e.floor8_chambers_repaired()
+        + e.floor9_chambers_repaired()
+        + e.floor10_chambers_repaired()
+        + e.floor11_chambers_repaired();
+    let foes_fallen = [
+        e.foe.state,
+        e.floor2.foe.state,
+        e.floor3.foe.state,
+        e.floor4.foe.state,
+        e.floor5.foe.state,
+        e.floor6.foe.state,
+        e.floor7.foe.state,
+        e.floor8.foe.state,
+        e.floor9.foe.state,
+        e.floor10.foe.state,
+        e.floor11.foe.state,
+    ]
+    .iter()
+    .filter(|state| **state == crate::state::FoeState::Fallen)
+    .count();
+    let floors_complete = [
+        e.floor_complete(),
+        e.floor2_complete(),
+        e.floor3_complete(),
+        e.floor4_complete(),
+        e.floor5_complete(),
+        e.floor6_complete(),
+        e.floor7_complete(),
+        e.floor8_complete(),
+        e.floor9_complete(),
+        e.floor10_complete(),
+        e.floor11_complete(),
+    ]
+    .iter()
+    .filter(|done| **done)
+    .count();
+    CueSnapshot {
+        revision: game.revision(),
+        status_kind: game.status_kind,
+        status: game.status.clone(),
+        screen: game.screen,
+        cell,
+        repaired,
+        foes_fallen,
+        floors_complete,
+    }
+}
+
+/// The floor a hub screen belongs to, if it is a hub.
+fn hub_floor(screen: Screen) -> Option<i32> {
+    match screen {
+        Screen::Hub => Some(1),
+        Screen::Floor2Hub => Some(2),
+        Screen::Floor3Hub => Some(3),
+        Screen::Floor4Hub => Some(4),
+        Screen::Floor5Hub => Some(5),
+        Screen::Floor6Hub => Some(6),
+        Screen::Floor7Hub => Some(7),
+        Screen::Floor8Hub => Some(8),
+        Screen::Floor9Hub => Some(9),
+        Screen::Floor10Hub => Some(10),
+        Screen::Floor11Hub => Some(11),
+        _ => None,
+    }
+}
+
+/// The floor any screen belongs to (0 for the title).
+fn screen_floor(screen: Screen) -> i32 {
+    match screen {
+        Screen::Title => 0,
+        Screen::Hub | Screen::Chamber(_) | Screen::Foe => 1,
+        Screen::Floor2Hub | Screen::Floor2Chamber(_) | Screen::Floor2Foe => 2,
+        Screen::Floor3Hub | Screen::Floor3Chamber(_) | Screen::Floor3Foe => 3,
+        Screen::Floor4Hub | Screen::Floor4Chamber(_) | Screen::Floor4Foe => 4,
+        Screen::Floor5Hub | Screen::Floor5Chamber(_) | Screen::Floor5Foe => 5,
+        Screen::Floor6Hub | Screen::Floor6Chamber(_) | Screen::Floor6Foe => 6,
+        Screen::Floor7Hub | Screen::Floor7Chamber(_) | Screen::Floor7Foe => 7,
+        Screen::Floor8Hub | Screen::Floor8Chamber(_) | Screen::Floor8Foe => 8,
+        Screen::Floor9Hub | Screen::Floor9Chamber(_) | Screen::Floor9Foe => 9,
+        Screen::Floor10Hub | Screen::Floor10Chamber(_) | Screen::Floor10Foe => 10,
+        Screen::Floor11Hub | Screen::Floor11Chamber(_) | Screen::Floor11Foe => 11,
+    }
+}
+
+/// Derive at most one cue from this frame's transitions, in the
+/// scope's priority: a floor's completion, a FOE's fall, a proof,
+/// a refusal, a descent, a step, a click. Mirrors the slice's one
+/// cue per act.
+fn derive_cue(
+    prev: &CueSnapshot,
+    now: &CueSnapshot,
+    activated: bool,
+    token_visible: bool,
+) -> Option<Cue> {
+    let status_changed = prev.status_kind != now.status_kind || prev.status != now.status;
+    if now.floors_complete > prev.floors_complete {
+        return Some(Cue::Extract);
+    }
+    if now.foes_fallen > prev.foes_fallen {
+        return Some(Cue::BossFall);
+    }
+    if now.repaired > prev.repaired || (status_changed && now.status_kind == StatusKind::Good) {
+        return Some(Cue::Proof);
+    }
+    if status_changed && now.status_kind == StatusKind::Refusal {
+        return Some(Cue::Refusal);
+    }
+    if let Some(floor) = hub_floor(now.screen)
+        && floor >= 2
+        && prev.screen != now.screen
+        && screen_floor(prev.screen) < floor
+    {
+        return Some(Cue::Delve);
+    }
+    if token_visible && prev.screen == now.screen && prev.cell != now.cell {
+        return Some(Cue::Step);
+    }
+    if activated && now.revision != prev.revision {
+        return Some(Cue::Click);
+    }
+    None
+}
+
+/// Play a cue once, if the frame derived one.
+fn play_cue(commands: &mut Commands, art: &ArtAssets, cue: Cue) {
+    let handle = match cue {
+        Cue::Click => &art.cue_click,
+        Cue::Step => &art.cue_step,
+        Cue::Proof => &art.cue_proof,
+        Cue::Refusal => &art.cue_refusal,
+        Cue::BossFall => &art.cue_boss_fall,
+        Cue::Delve => &art.cue_delve,
+        Cue::Extract => &art.cue_extract,
+    };
+    commands.spawn((AudioPlayer(handle.clone()), PlaybackSettings::ONCE));
+}
+
+/// Diff the visible state and play the frame's cue, if any. Runs
+/// after the IO system so gate verdicts land in the same frame's
+/// derivation.
+fn cue_system(
+    mut commands: Commands,
+    game: Res<GameRes>,
+    art: Option<Res<ArtAssets>>,
+    mut state: ResMut<CueState>,
+) {
+    let Some(art) = art else { return };
+    let now = cue_snapshot(&game.0);
+    let activated = std::mem::take(&mut state.activated);
+    let Some(prev) = state.seen.take() else {
+        state.seen = Some(now);
+        return;
+    };
+    if let Some(cue) = derive_cue(&prev, &now, activated, game.0.token_visible()) {
+        play_cue(&mut commands, &art, cue);
+    }
+    state.seen = Some(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -714,6 +960,46 @@ fn spawn_box(
         entity.insert(BorderColor::all(color));
     }
     entity.id()
+}
+
+/// Spawn an image plate in design coordinates. In high-contrast
+/// mode the plate is dimmed toward the background, so bright art
+/// cannot undercut the contrast the setting promises.
+fn spawn_image(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    pal: &Pal,
+) -> Entity {
+    let mut node = ImageNode::new(image);
+    if pal.bg == Color::srgb_u8(0, 0, 0) {
+        node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
+    }
+    commands
+        .spawn((box_node(rect), DynNode, ChildOf(parent), node))
+        .id()
+}
+
+/// Spawn a framed image plate: an edge-bordered backing box with
+/// the image inset on it — the shell's plate idiom (bible S5.2:
+/// art carries a declared frame).
+fn spawn_plate(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    pal: &Pal,
+) -> Entity {
+    spawn_box(
+        commands,
+        parent,
+        Rect::new(rect.x - 5.0, rect.y - 5.0, rect.w + 10.0, rect.h + 10.0),
+        Some(pal.panel),
+        Some((2.0, pal.edge)),
+        0.0,
+    );
+    spawn_image(commands, parent, rect, image, pal)
 }
 
 /// Spawn a text run in one of the bundled faces.
@@ -934,7 +1220,10 @@ fn spawn_circle(
 // ---------------------------------------------------------------------------
 
 use crate::content::{self, CHAMBERS};
-use crate::game::{ROOM_COLS, ROOM_ROWS, ReadingKind, StatusKind, cell_rect, geom, layout, rects};
+use crate::game::{
+    CELL, GRID_X, GRID_Y, ROOM_COLS, ROOM_ROWS, ReadingKind, StatusKind, cell_rect, geom, layout,
+    rects,
+};
 use crate::puzzles;
 use crate::state::{ChamberState, FoeState};
 
@@ -960,6 +1249,7 @@ fn rebuild_ui(
     mut commands: Commands,
     game: Res<GameRes>,
     fonts: Option<Res<Fonts>>,
+    art: Option<Res<ArtAssets>>,
     stage: Option<Res<Stage>>,
     children: Query<&Children>,
     dynamic: Query<Entity, With<DynNode>>,
@@ -967,6 +1257,7 @@ fn rebuild_ui(
     mut metrics: ResMut<Metrics>,
 ) {
     let Some(fonts) = fonts else { return };
+    let Some(art) = art else { return };
     let Some(stage) = stage else { return };
     let Some(stage_box) = stage_box(&children, &stage) else {
         return;
@@ -976,7 +1267,7 @@ fn rebuild_ui(
         return;
     }
     last.0 = Some(fp);
-    rebuild_now(&mut commands, &game.0, &fonts, stage_box, &dynamic);
+    rebuild_now(&mut commands, &game.0, &fonts, &art, stage_box, &dynamic);
     if !metrics.floor_done
         && let Some(at) = metrics.floor_at
         && game.0.screen != Screen::Title
@@ -991,6 +1282,7 @@ fn rebuild_now(
     commands: &mut Commands,
     game: &Game,
     fonts: &Fonts,
+    art: &ArtAssets,
     stage: Entity,
     dynamic: &Query<Entity, With<DynNode>>,
 ) {
@@ -1007,8 +1299,8 @@ fn rebuild_now(
         0.0,
     );
     match game.screen {
-        Screen::Title => build_title(commands, game, &pal, fonts, stage),
-        Screen::Hub => build_hub(commands, game, &pal, fonts, stage),
+        Screen::Title => build_title(commands, game, &pal, fonts, art, stage),
+        Screen::Hub => build_hub(commands, game, &pal, fonts, art, stage),
         Screen::Floor2Hub => build_floor2_hub(commands, game, &pal, fonts, stage),
         Screen::Floor3Hub => build_floor3_hub(commands, game, &pal, fonts, stage),
         Screen::Floor4Hub => build_floor4_hub(commands, game, &pal, fonts, stage),
@@ -1094,7 +1386,14 @@ fn build_focus(commands: &mut Commands, game: &Game, pal: &Pal, stage: Entity) {
 
 /// Title screen: the descent, the begin/continue, and the settings
 /// strip the design asks for at first launch.
-fn build_title(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+fn build_title(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    stage: Entity,
+) {
     use rects::*;
     spawn_box(
         commands,
@@ -1103,6 +1402,16 @@ fn build_title(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, s
         Some(pal.panel),
         Some((3.0, pal.edge)),
         0.0,
+    );
+    // The adopted Stratum I vista (canon N2b, D-841) as a framed
+    // plate right of the title panel (Tier 1; coordinates derived
+    // for the 800-high design space, the image at its native 5:4).
+    spawn_plate(
+        commands,
+        stage,
+        Rect::new(956.0, 168.0, 308.0, 246.0),
+        art.vista.clone(),
+        pal,
     );
     spawn_text_centered(
         commands, stage, 640.0, 150.0, 600.0, "NIFLHEIM", 44.0, true, pal.ink, fonts,
@@ -1668,7 +1977,14 @@ fn build_slot(
 
 /// The hub: camp stone, five chamber doors, the FOE's door, the
 /// stairs, and the floor's progress in the panel.
-fn build_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+fn build_hub(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    stage: Entity,
+) {
     build_header(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
@@ -1932,6 +2248,17 @@ fn build_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
         "The Lending Vaults",
         "Keeper: the Oathwarden · Domain 1 — Ownership",
     );
+    // The keeper's portrait plate (canon N1a, D-840) in the
+    // panel's lower band, at the image's native 4:5 (Tier 1).
+    // Floors 2-11 hubs get none: their keepers have no art yet,
+    // and one face on eleven hubs would be a lie the player sees.
+    spawn_plate(
+        commands,
+        stage,
+        Rect::new(1104.0, 478.0, 144.0, 180.0),
+        art.portrait.clone(),
+        pal,
+    );
     let mut y = 150.0;
     for (index, meta) in CHAMBERS.iter().enumerate() {
         let chamber = &game.expedition.chambers[index];
@@ -2041,7 +2368,7 @@ fn build_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
             stage,
             808.0,
             560.0,
-            Some(432.0),
+            Some(280.0),
             "FLOOR 1 CHARTED — every chamber repaired, the Hoard fallen, the chart drawn.",
             13.0,
             true,
