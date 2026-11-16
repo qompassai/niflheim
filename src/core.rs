@@ -329,6 +329,54 @@ impl TextScale {
     }
 }
 
+/// The combat layer's mode. Judged is the shipped game —
+/// untimed, verdicts only. Dynamic (D-1535) lays the combat
+/// layer over the same judges: pressure on combat ticks,
+/// verdicts dealing damage. Pressure is a mode, never a wall:
+/// Judged removes even the economy of it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CombatMode {
+    /// The shipped game: no beats, no ward, no poise.
+    Judged,
+    /// The dynamic combat layer over the shipped judges.
+    Dynamic,
+}
+
+impl CombatMode {
+    /// The other mode (the settings cycle has only two stops).
+    pub fn next(self) -> Self {
+        match self {
+            CombatMode::Judged => CombatMode::Dynamic,
+            CombatMode::Dynamic => CombatMode::Judged,
+        }
+    }
+
+    /// The mode's settings label.
+    pub fn label(self) -> &'static str {
+        match self {
+            CombatMode::Judged => "Judged",
+            CombatMode::Dynamic => "Dynamic",
+        }
+    }
+
+    /// The mode's save-file name.
+    pub fn as_save_str(self) -> &'static str {
+        match self {
+            CombatMode::Judged => "judged",
+            CombatMode::Dynamic => "dynamic",
+        }
+    }
+
+    /// Read a mode back from its save-file name.
+    pub fn from_save_str(text: &str) -> Option<Self> {
+        match text {
+            "judged" => Some(CombatMode::Judged),
+            "dynamic" => Some(CombatMode::Dynamic),
+            _ => None,
+        }
+    }
+}
+
 /// The player's settings. They travel inside the save file, so a
 /// save's records are the same on every platform.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -339,6 +387,9 @@ pub struct Settings {
     pub high_contrast: bool,
     /// Reduced motion: demonstrations step, transitions are wipes.
     pub reduced_motion: bool,
+    /// The combat layer's mode (D-1535). New saves start
+    /// Dynamic (DP-1); Judged stays one settings cycle away.
+    pub combat_mode: CombatMode,
 }
 
 impl Default for Settings {
@@ -347,6 +398,7 @@ impl Default for Settings {
             text_scale: TextScale::Standard,
             high_contrast: false,
             reduced_motion: false,
+            combat_mode: CombatMode::Dynamic,
         }
     }
 }
