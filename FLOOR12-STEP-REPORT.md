@@ -249,3 +249,45 @@ ordered-door rule.
 | Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
 
 Step 4 commit: recorded in the Step 5 section.
+
+## Step 5 — Whole-floor playthrough and close-out
+
+Step 4 commit: 5612eb6.
+
+Implementation: `tests/floor12_playthrough.rs` (permanent)
+mirrors Floor 11's: `ready()` loads the floor7-earned
+fixture (Floor 5 complete + the reachability FOEs fallen,
+Floor 12 fresh), navigates DoorFloor4 → DoorFloor5 →
+DoorFloor12, pointer-earns all five chambers through the
+real layout/hit-test/pointer path, exhibits the FOE's
+three exhibits in sequence, walks the five boot-log
+lines, offers the half (refused, exhibited), assembles
+the four parts, proves, seals, and confirms the fall —
+asserting floor12_complete(), Fallen, CELLSTONE_TEXT in
+the codex, "The Anchorite's Cell" in the pack, and a
+byte-equal save/load roundtrip. The adversarial companion
+test asserts the FOE door is barred before the five
+repairs with the refusal naming its condition. No source
+files changed in this step. The floor's close-out report
+is CONTRACT-F12-BUILD-REPORT.md (same tree): §4 checklist
+line by line, the gates table, playthrough evidence, two
+named REVIEWs (the step-report hash-chain convention;
+C3's card offering exactly the three §4-attested classes),
+and provenance, including the named worktree deviation
+(the dispatching brief directed a new worktree from the
+contract's base tip rather than the partb worktree).
+
+| Gate | Step 5 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 533 unit + 2 F9 + 2 F11 + 2 F12 playthrough + 1 doctest = 540 total, 0 failed (+2 playthrough) |
+| Theodolite | PASS: planted control count=3 E0308; core/state/content/puzzles/game/shell each count=0; SHA-verified restore (step5-theodolite.json) |
+| Determinism | PASS: twin probes through the whole floor incl. the FOE's fall; saves 28,528 B byte-identical, sha256 ea5a7564bec88b00a048ed7ff4ff1bef74f700bda8cadfe10d5e3472687017db — identical to the Step 4 digest |
+| Android debug | PASS: exit 0; libniflheim.so 1,357,048,176 B |
+| Linux / Xvfb | PASS: exit 124 expected; cold_start_ms=932; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
+
+Floor 12 is complete: suite 540/0, five step commits
+(e6b757d, 8e576bf, d412105, 5612eb6, and this Step 5
+commit), local only.
