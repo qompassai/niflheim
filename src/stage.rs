@@ -1,0 +1,2033 @@
+//! Scene R3-S: the STAGE idiom — codeanim-class performance for
+//! Floor 1's rooms.
+//!
+//! The evaluator model ports from the Hands-On E1 codeanim
+//! evaluator (authored part sets, pivot affines, spring tables
+//! warmed into steady state, expression cross-fades): model
+//! only, no content crosses lanes. Every pose is a pure function
+//! of the folded tick and discrete behaviour inputs, so the
+//! twin-render discipline holds for stage scenes exactly as it
+//! does for the core.
+//!
+//! Placeholder part sets: figures are code-drawn layered boxes,
+//! named PLACEHOLDER in the part tables. The Oathwarden's
+//! identity anchors to canon N1a (amber accent, wax seal); the
+//! delver derives from the slice token. Canon part sets are a
+//! factory-lane data change behind these same tables.
+//!
+//! Figure space: origin at the ground point (feet centre), x
+//! right, y DOWN (head at negative y), units are design units at
+//! depth scale 1. Stage space: room-local design units inside
+//! `rects::ROOM`.
+
+use std::f32::consts::TAU;
+use std::sync::OnceLock;
+
+use bevy::prelude::Component;
+
+use crate::anim;
+use crate::game::{self, El, Game, Rect, Screen};
+use crate::sprites::Facing;
+
+// ----------------------------------------------------------------
+// Easing and segment helpers (the E1 model's seg/sstep pair).
+// ----------------------------------------------------------------
+
+/// Smoothstep on 0..1, clamped.
+pub fn sstep(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Segment window: 0 before `a`, 1 after `b`, smoothstep between.
+pub fn seg(t: f32, a: f32, b: f32) -> f32 {
+    if b <= a {
+        return if t >= b { 1.0 } else { 0.0 };
+    }
+    sstep((t - a) / (b - a))
+}
+
+/// easeOutBack: travels past the mark, then settles onto it.
+pub fn ease_out_back(x: f32) -> f32 {
+    const C1: f32 = 1.701_58;
+    const C3: f32 = C1 + 1.0;
+    let u = x.clamp(0.0, 1.0) - 1.0;
+    1.0 + C3 * u * u * u + C1 * u * u
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// A periodic wave in 0..1 with the given tick period.
+fn wave(tick: u64, period: u64) -> f32 {
+    let phase = (tick % period) as f32 / period as f32;
+    0.5 - 0.5 * (phase * TAU).cos()
+}
+
+/// A symmetric bump: 0 at both ends of `a..b`, 1 at the middle.
+fn bump(t: f32, a: f32, b: f32) -> f32 {
+    seg(t, a, (a + b) / 2.0) * (1.0 - seg(t, (a + b) / 2.0, b))
+}
+
+// ----------------------------------------------------------------
+// Affine: T(t) * T(pivot) * R * S * T(-pivot), y-down, degrees
+// clockwise-positive (the UI convention). Used to carry part
+// anchors through articulated channel chains (hips -> torso ->
+// head) exactly as the E1 evaluator composes pivot affines.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Affine {
+    pub a: f32,
+    pub b: f32,
+    pub c: f32,
+    pub d: f32,
+    pub e: f32,
+    pub f: f32,
+}
+
+impl Affine {
+    pub const IDENTITY: Self = Self {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        e: 0.0,
+        f: 0.0,
+    };
+
+    /// Rotation/scale about `pivot`, then translation.
+    pub fn about_pivot(
+        pivot: (f32, f32),
+        sx: f32,
+        sy: f32,
+        rot_deg: f32,
+        tx: f32,
+        ty: f32,
+    ) -> Self {
+        let rad = rot_deg.to_radians();
+        let (s, c) = (rad.sin(), rad.cos());
+        // R in y-down clockwise-positive form.
+        let (ra, rb, rc, rd) = (c, s, -s, c);
+        let a = ra * sx;
+        let b = rc * sy;
+        let cc = rb * sx;
+        let d = rd * sy;
+        // T(pivot) * R * S * T(-pivot): e/f carry the pivot terms.
+        let e = pivot.0 - (a * pivot.0 + b * pivot.1) + tx;
+        let f = pivot.1 - (cc * pivot.0 + d * pivot.1) + ty;
+        Self {
+            a,
+            b,
+            c: cc,
+            d,
+            e,
+            f,
+        }
+    }
+
+    /// `self` after `inner` (inner applies first).
+    pub fn compose(self, inner: Self) -> Self {
+        Self {
+            a: self.a * inner.a + self.b * inner.c,
+            b: self.a * inner.b + self.b * inner.d,
+            c: self.c * inner.a + self.d * inner.c,
+            d: self.c * inner.b + self.d * inner.d,
+            e: self.a * inner.e + self.b * inner.f + self.e,
+            f: self.c * inner.e + self.d * inner.f + self.f,
+        }
+    }
+
+    pub fn apply(self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.a * x + self.b * y + self.e,
+            self.c * x + self.d * y + self.f,
+        )
+    }
+}
+
+// ----------------------------------------------------------------
+// SpringTable: the E1 spring model. A damped spring driven by a
+// periodic signal, integrated at a fixed 200 Hz substep (8 per
+// 25 Hz tick), warmed through SPRING_WARMUP_PERIODS periods so
+// the recorded period is the steady state, then sampled purely
+// by tick. The seam residual is the wrap discontinuity.
+// ----------------------------------------------------------------
+
+pub const SPRING_SUBSTEPS: u32 = 8;
+pub const SPRING_WARMUP_PERIODS: u32 = 12;
+
+pub struct SpringTable {
+    values: Vec<f32>,
+    period_ticks: u64,
+}
+
+impl SpringTable {
+    pub fn new(k: f32, c: f32, period_ticks: u64, drive: &dyn Fn(f32) -> f32) -> Self {
+        assert!(period_ticks > 0, "spring period must be positive");
+        let dt = 1.0 / (anim::TICKS_PER_SEC as f32 * SPRING_SUBSTEPS as f32);
+        let period_s = period_ticks as f32 / anim::TICKS_PER_SEC as f32;
+        let steps_per_period = (period_ticks * u64::from(SPRING_SUBSTEPS)) as usize;
+        let mut x = drive(0.0);
+        let mut v = 0.0f32;
+        let total_steps = steps_per_period * (SPRING_WARMUP_PERIODS as usize + 1);
+        let mut values = Vec::with_capacity(period_ticks as usize);
+        for step in 0..total_steps {
+            let t = step as f32 * dt;
+            let target = drive(t % period_s);
+            // Semi-implicit Euler, as in the E1 port.
+            v += (k * (target - x) - c * v) * dt;
+            x += v * dt;
+            if step >= steps_per_period * SPRING_WARMUP_PERIODS as usize
+                && step % SPRING_SUBSTEPS as usize == 0
+            {
+                values.push(x);
+            }
+        }
+        // The final step lands exactly on the period boundary;
+        // drop it so the table holds one value per tick.
+        if values.len() > period_ticks as usize {
+            values.truncate(period_ticks as usize);
+        }
+        Self {
+            values,
+            period_ticks,
+        }
+    }
+
+    pub fn at_tick(&self, tick: u64) -> f32 {
+        self.values[(tick % self.period_ticks) as usize]
+    }
+
+    /// Wrap discontinuity between the last recorded value and
+    /// the first: the loop seam. Small by construction (the
+    /// warmup runs the spring into its steady state).
+    pub fn seam_residual(&self) -> f32 {
+        match (self.values.first(), self.values.last()) {
+            (Some(first), Some(last)) => (last - first).abs(),
+            _ => 0.0,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Blink schedule: deterministic per-figure blink windows, plus
+// the punctuation blink a beat change earns.
+// ----------------------------------------------------------------
+
+/// Blink amount 0..1 at `tick` for a figure seeded by `seed`.
+/// Cycles run 97..131 ticks by seed hash; a blink closes over
+/// one tick, holds two, opens over one.
+pub fn blink_amount(tick: u64, seed: u64) -> f32 {
+    let cycle = 97 + (seed % 3) * 17;
+    let offset = (seed.wrapping_mul(2_654_435_761) >> 8) % (cycle - 12);
+    let local = tick % cycle;
+    let rel = local as i64 - offset as i64;
+    match rel {
+        0 => 0.5,
+        1 | 2 => 1.0,
+        3 => 0.5,
+        _ => 0.0,
+    }
+}
+
+/// A punctuation blink centred a beat after `beat` starts.
+pub fn beat_blink(tick: u64, beat: Option<u64>) -> f32 {
+    let Some(start) = beat else { return 0.0 };
+    let rel = tick as i64 - start as i64;
+    match rel {
+        2 => 0.5,
+        3 | 4 => 1.0,
+        5 => 0.5,
+        _ => 0.0,
+    }
+}
+
+// ----------------------------------------------------------------
+// Part sets (PLACEHOLDER art, code-drawn). Rects are figure
+// space: (x, y, w, h) with y down from the ground point.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PartRole {
+    Robe,
+    RobeDark,
+    Skin,
+    Hair,
+    Accent,
+    Wax,
+    Ink,
+    Cloth,
+    ClothDark,
+    Metal,
+    Housing,
+    Glow,
+    Lamp,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PartDef {
+    pub name: &'static str,
+    pub rect: (f32, f32, f32, f32),
+    pub pivot: (f32, f32),
+    pub role: PartRole,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FigureKind {
+    Keeper,
+    Delver,
+    Hoard,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FigureSlot {
+    Keeper,
+    ChamberKeeper,
+    Delver,
+    Hoard,
+}
+
+const fn part(
+    name: &'static str,
+    rect: (f32, f32, f32, f32),
+    pivot: (f32, f32),
+    role: PartRole,
+    radius: f32,
+) -> PartDef {
+    PartDef {
+        name,
+        rect,
+        pivot,
+        role,
+        radius,
+    }
+}
+
+/// The Oathwarden, 248 units tall. Identity anchors per canon
+/// N1a: amber accent, wax seal at the chest.
+pub const KEEPER_PARTS: &[PartDef] = &[
+    part(
+        "robe_back",
+        (-27.0, -146.0, 54.0, 146.0),
+        (0.0, -140.0),
+        PartRole::RobeDark,
+        10.0,
+    ),
+    part(
+        "leg_l",
+        (-15.0, -26.0, 12.0, 26.0),
+        (-9.0, -24.0),
+        PartRole::ClothDark,
+        3.0,
+    ),
+    part(
+        "leg_r",
+        (3.0, -26.0, 12.0, 26.0),
+        (9.0, -24.0),
+        PartRole::ClothDark,
+        3.0,
+    ),
+    part(
+        "robe",
+        (-25.0, -160.0, 50.0, 160.0),
+        (0.0, -158.0),
+        PartRole::Robe,
+        12.0,
+    ),
+    part(
+        "arm_l",
+        (-37.0, -152.0, 13.0, 64.0),
+        (-30.0, -148.0),
+        PartRole::RobeDark,
+        6.0,
+    ),
+    part(
+        "arm_r",
+        (24.0, -152.0, 13.0, 64.0),
+        (30.0, -148.0),
+        PartRole::RobeDark,
+        6.0,
+    ),
+    part(
+        "torso",
+        (-21.0, -172.0, 42.0, 34.0),
+        (0.0, -140.0),
+        PartRole::Cloth,
+        8.0,
+    ),
+    part(
+        "seal",
+        (-5.0, -158.0, 10.0, 10.0),
+        (0.0, -153.0),
+        PartRole::Wax,
+        5.0,
+    ),
+    part(
+        "head",
+        (-17.0, -214.0, 34.0, 40.0),
+        (0.0, -174.0),
+        PartRole::Skin,
+        10.0,
+    ),
+    part(
+        "hair",
+        (-20.0, -222.0, 40.0, 26.0),
+        (0.0, -176.0),
+        PartRole::Hair,
+        10.0,
+    ),
+    part(
+        "eye_l_open",
+        (-12.0, -196.0, 7.0, 4.0),
+        (-8.0, -194.0),
+        PartRole::Ink,
+        2.0,
+    ),
+    part(
+        "eye_r_open",
+        (5.0, -196.0, 7.0, 4.0),
+        (8.0, -194.0),
+        PartRole::Ink,
+        2.0,
+    ),
+    part(
+        "eye_l_half",
+        (-12.0, -195.0, 7.0, 2.0),
+        (-8.0, -194.0),
+        PartRole::Ink,
+        1.0,
+    ),
+    part(
+        "eye_r_half",
+        (5.0, -195.0, 7.0, 2.0),
+        (8.0, -194.0),
+        PartRole::Ink,
+        1.0,
+    ),
+    part(
+        "eye_l_shut",
+        (-12.0, -194.5, 7.0, 2.0),
+        (-8.0, -194.0),
+        PartRole::Ink,
+        1.0,
+    ),
+    part(
+        "eye_r_shut",
+        (5.0, -194.5, 7.0, 2.0),
+        (8.0, -194.0),
+        PartRole::Ink,
+        1.0,
+    ),
+    part(
+        "mouth_rest",
+        (-5.0, -183.0, 10.0, 2.0),
+        (0.0, -182.0),
+        PartRole::Ink,
+        1.0,
+    ),
+    part(
+        "mouth_open",
+        (-4.0, -184.0, 8.0, 5.0),
+        (0.0, -182.0),
+        PartRole::Ink,
+        2.0,
+    ),
+    part(
+        "brow_l",
+        (-13.0, -203.0, 9.0, 2.5),
+        (-8.0, -202.0),
+        PartRole::Hair,
+        1.0,
+    ),
+    part(
+        "brow_r",
+        (4.0, -203.0, 9.0, 2.5),
+        (8.0, -202.0),
+        PartRole::Hair,
+        1.0,
+    ),
+];
+
+/// The delver, 234 units tall, derived from the slice token.
+pub const DELVER_PARTS: &[PartDef] = &[
+    part(
+        "cloak",
+        (-21.0, -138.0, 42.0, 132.0),
+        (0.0, -132.0),
+        PartRole::ClothDark,
+        10.0,
+    ),
+    part(
+        "leg_l",
+        (-14.0, -66.0, 12.0, 66.0),
+        (-8.0, -62.0),
+        PartRole::ClothDark,
+        4.0,
+    ),
+    part(
+        "leg_r",
+        (2.0, -66.0, 12.0, 66.0),
+        (8.0, -62.0),
+        PartRole::ClothDark,
+        4.0,
+    ),
+    part(
+        "pack",
+        (-27.0, -150.0, 16.0, 34.0),
+        (-19.0, -148.0),
+        PartRole::RobeDark,
+        5.0,
+    ),
+    part(
+        "body",
+        (-19.0, -144.0, 38.0, 86.0),
+        (0.0, -60.0),
+        PartRole::Cloth,
+        8.0,
+    ),
+    part(
+        "belt",
+        (-19.0, -106.0, 38.0, 9.0),
+        (0.0, -101.0),
+        PartRole::Accent,
+        2.0,
+    ),
+    part(
+        "arm_l",
+        (-30.0, -140.0, 11.0, 56.0),
+        (-24.0, -136.0),
+        PartRole::Cloth,
+        5.0,
+    ),
+    part(
+        "arm_r",
+        (19.0, -140.0, 11.0, 56.0),
+        (24.0, -136.0),
+        PartRole::Cloth,
+        5.0,
+    ),
+    part(
+        "scarf",
+        (-18.0, -158.0, 36.0, 11.0),
+        (0.0, -152.0),
+        PartRole::Wax,
+        4.0,
+    ),
+    part(
+        "head",
+        (-15.0, -190.0, 30.0, 36.0),
+        (0.0, -154.0),
+        PartRole::Skin,
+        9.0,
+    ),
+    part(
+        "hair",
+        (-17.0, -197.0, 34.0, 18.0),
+        (0.0, -156.0),
+        PartRole::Hair,
+        8.0,
+    ),
+    part(
+        "hair_back",
+        (-18.0, -198.0, 36.0, 52.0),
+        (0.0, -156.0),
+        PartRole::Hair,
+        9.0,
+    ),
+    part(
+        "eye_l",
+        (-10.0, -172.0, 6.0, 3.5),
+        (-7.0, -170.0),
+        PartRole::Ink,
+        1.5,
+    ),
+    part(
+        "eye_r",
+        (4.0, -172.0, 6.0, 3.5),
+        (7.0, -170.0),
+        PartRole::Ink,
+        1.5,
+    ),
+];
+
+/// The Borrowed Hoard as a mechanism figure, 380 wide, 318
+/// tall: a presence at stage scale, not a panel prop.
+pub const HOARD_PARTS: &[PartDef] = &[
+    part(
+        "housing",
+        (-190.0, -284.0, 380.0, 284.0),
+        (0.0, 0.0),
+        PartRole::Housing,
+        18.0,
+    ),
+    part(
+        "housing_trim",
+        (-190.0, -284.0, 380.0, 26.0),
+        (0.0, -271.0),
+        PartRole::Accent,
+        10.0,
+    ),
+    part(
+        "leg_l",
+        (-178.0, -40.0, 26.0, 40.0),
+        (-165.0, -40.0),
+        PartRole::ClothDark,
+        4.0,
+    ),
+    part(
+        "leg_r",
+        (152.0, -40.0, 26.0, 40.0),
+        (165.0, -40.0),
+        PartRole::ClothDark,
+        4.0,
+    ),
+    part(
+        "core",
+        (-54.0, -200.0, 108.0, 124.0),
+        (0.0, -76.0),
+        PartRole::Glow,
+        16.0,
+    ),
+    part(
+        "core_inner",
+        (-30.0, -176.0, 60.0, 76.0),
+        (0.0, -100.0),
+        PartRole::Accent,
+        12.0,
+    ),
+    part(
+        "seam_l",
+        (-64.0, -206.0, 10.0, 136.0),
+        (-59.0, -138.0),
+        PartRole::Wax,
+        4.0,
+    ),
+    part(
+        "seam_r",
+        (54.0, -206.0, 10.0, 136.0),
+        (59.0, -138.0),
+        PartRole::Wax,
+        4.0,
+    ),
+    part(
+        "lamp_arm",
+        (-166.0, -296.0, 12.0, 14.0),
+        (-160.0, -289.0),
+        PartRole::Metal,
+        3.0,
+    ),
+    part(
+        "lamp",
+        (-172.0, -312.0, 24.0, 24.0),
+        (-160.0, -300.0),
+        PartRole::Lamp,
+        9.0,
+    ),
+];
+
+pub fn part_defs(kind: FigureKind) -> &'static [PartDef] {
+    match kind {
+        FigureKind::Keeper => KEEPER_PARTS,
+        FigureKind::Delver => DELVER_PARTS,
+        FigureKind::Hoard => HOARD_PARTS,
+    }
+}
+
+/// Part indices, named once so evaluators never index blind.
+pub mod keeper_part {
+    pub const ROBE_BACK: usize = 0;
+    pub const LEG_L: usize = 1;
+    pub const LEG_R: usize = 2;
+    pub const ROBE: usize = 3;
+    pub const ARM_L: usize = 4;
+    pub const ARM_R: usize = 5;
+    pub const TORSO: usize = 6;
+    pub const SEAL: usize = 7;
+    pub const HEAD: usize = 8;
+    pub const HAIR: usize = 9;
+    pub const EYE_L_OPEN: usize = 10;
+    pub const EYE_R_OPEN: usize = 11;
+    pub const EYE_L_HALF: usize = 12;
+    pub const EYE_R_HALF: usize = 13;
+    pub const EYE_L_SHUT: usize = 14;
+    pub const EYE_R_SHUT: usize = 15;
+    pub const MOUTH_REST: usize = 16;
+    pub const MOUTH_OPEN: usize = 17;
+    pub const BROW_L: usize = 18;
+    pub const BROW_R: usize = 19;
+}
+
+pub mod delver_part {
+    pub const CLOAK: usize = 0;
+    pub const LEG_L: usize = 1;
+    pub const LEG_R: usize = 2;
+    pub const PACK: usize = 3;
+    pub const BODY: usize = 4;
+    pub const BELT: usize = 5;
+    pub const ARM_L: usize = 6;
+    pub const ARM_R: usize = 7;
+    pub const SCARF: usize = 8;
+    pub const HEAD: usize = 9;
+    pub const HAIR: usize = 10;
+    pub const HAIR_BACK: usize = 11;
+    pub const EYE_L: usize = 12;
+    pub const EYE_R: usize = 13;
+}
+
+pub mod hoard_part {
+    pub const HOUSING: usize = 0;
+    pub const HOUSING_TRIM: usize = 1;
+    pub const LEG_L: usize = 2;
+    pub const LEG_R: usize = 3;
+    pub const CORE: usize = 4;
+    pub const CORE_INNER: usize = 5;
+    pub const SEAM_L: usize = 6;
+    pub const SEAM_R: usize = 7;
+    pub const LAMP_ARM: usize = 8;
+    pub const LAMP: usize = 9;
+}
+
+// ----------------------------------------------------------------
+// Poses. A part pose places the part's pivot at `anchor` (figure
+// space), rotated/scaled about that pivot; the shell converts it
+// to a node transform about the part's own centre. The figure
+// root carries bob and squash, applied by the shell at the
+// ground point.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartPose {
+    pub anchor: (f32, f32),
+    pub rot_deg: f32,
+    pub sx: f32,
+    pub sy: f32,
+    pub opacity: f32,
+}
+
+impl PartPose {
+    pub const REST: Self = Self {
+        anchor: (0.0, 0.0),
+        rot_deg: 0.0,
+        sx: 1.0,
+        sy: 1.0,
+        opacity: 1.0,
+    };
+
+    fn at(def: &PartDef) -> Self {
+        Self {
+            anchor: def.pivot,
+            ..Self::REST
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FigurePose {
+    /// Root offset from the ground point (bob, weight shift).
+    pub root_dx: f32,
+    pub root_dy: f32,
+    /// Root scale: depth scale is the shell's; this is the
+    /// performed squash-and-stretch, volume-conserving.
+    pub root_sx: f32,
+    pub root_sy: f32,
+    pub parts: Vec<PartPose>,
+}
+
+impl FigurePose {
+    fn blank(defs: &[PartDef]) -> Self {
+        Self {
+            root_dx: 0.0,
+            root_dy: 0.0,
+            root_sx: 1.0,
+            root_sy: 1.0,
+            parts: defs.iter().map(PartPose::at).collect(),
+        }
+    }
+}
+
+/// Behaviour inputs for one figure evaluation. Everything is
+/// discrete or tick-derived; nothing reads a wall clock.
+#[derive(Clone, Copy, Debug)]
+pub struct Perform {
+    pub tick: u64,
+    /// Stride phase within the current gait cycle, 0..1000.
+    pub gait_permille: u32,
+    pub moving: bool,
+    pub since_move_start: Option<u64>,
+    pub since_move_stop: Option<u64>,
+    pub facing: Facing,
+    /// A reaction beat (dialogue opened, a state changed).
+    pub beat: Option<u64>,
+    /// Diagnosed mechanism (chamber keeper's second job).
+    pub diagnosed: bool,
+}
+
+impl Perform {
+    pub fn idle(tick: u64) -> Self {
+        Self {
+            tick,
+            gait_permille: 0,
+            moving: false,
+            since_move_start: None,
+            since_move_stop: None,
+            facing: Facing::Down,
+            beat: None,
+            diagnosed: false,
+        }
+    }
+}
+
+// ----------------------------------------------------------------
+// Spring tables, built once. The keeper's hair answers her head
+// channel over the job cycle; the Hoard's housing answers its
+// core breath; the delver's cloak answers the gait cycle.
+// ----------------------------------------------------------------
+
+/// The keeper's job cycle: 300 ticks (12 s at 25 ticks/sec).
+pub const JOB_TICKS: u64 = 300;
+/// The Hoard's breath cycle.
+pub const BREATH_TICKS: u64 = 75;
+/// Ticks in one performed gait cycle at full glide speed.
+pub const GAIT_CYCLE_TICKS: u64 = 6;
+/// Design units of glide per full gait cycle (two steps).
+pub const GAIT_UNITS: f32 = 104.0;
+
+/// Keeper head pitch over the job cycle, in degrees — the
+/// closed-form channel the hair spring is driven by.
+fn keeper_head_pitch(t: f32) -> f32 {
+    let attend = 1.0 - seg(t, 62.0, 78.0) + seg(t, 258.0, 278.0);
+    let look = seg(t, 74.0, 88.0) - seg(t, 132.0, 146.0);
+    5.0 * attend - 1.5 * look + 1.0 * (seg(t, 140.0, 154.0) - seg(t, 208.0, 224.0))
+}
+
+fn hair_spring() -> &'static SpringTable {
+    static TABLE: OnceLock<SpringTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        SpringTable::new(55.0, 6.5, JOB_TICKS, &|t| {
+            keeper_head_pitch(t * anim::TICKS_PER_SEC as f32) * 0.4
+        })
+    })
+}
+
+fn housing_spring() -> &'static SpringTable {
+    static TABLE: OnceLock<SpringTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        SpringTable::new(90.0, 9.0, BREATH_TICKS, &|t| {
+            let tick = (t * anim::TICKS_PER_SEC as f32) as u64;
+            (wave(tick, BREATH_TICKS) - 0.5) * 2.0
+        })
+    })
+}
+
+fn cloak_spring() -> &'static SpringTable {
+    static TABLE: OnceLock<SpringTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        SpringTable::new(120.0, 8.0, GAIT_CYCLE_TICKS, &|t| {
+            let phase = t * anim::TICKS_PER_SEC as f32 / GAIT_CYCLE_TICKS as f32;
+            -(phase * TAU).sin() * 7.0
+        })
+    })
+}
+
+// ----------------------------------------------------------------
+// The keeper. Her idle is a JOB (the Séraphine standard: posture
+// AND expression change), scripted from her record's beat: she
+// attends the camp stone, looks out, demonstrates, returns.
+// ----------------------------------------------------------------
+
+/// Job beat weights over the cycle, each 0..1.
+struct JobWeights {
+    attend: f32,
+    look: f32,
+    demo: f32,
+    ret: f32,
+}
+
+fn job_weights(t: f32) -> JobWeights {
+    JobWeights {
+        attend: (1.0 - seg(t, 62.0, 78.0) + seg(t, 258.0, 278.0)).clamp(0.0, 1.0),
+        look: seg(t, 74.0, 88.0) - seg(t, 132.0, 146.0),
+        demo: seg(t, 140.0, 154.0) - seg(t, 208.0, 224.0),
+        ret: bump(t, 215.0, 258.0),
+    }
+}
+
+/// Shared keeper rig evaluation from channel values, so the hub
+/// and chamber jobs can never drift apart mechanically.
+#[allow(clippy::too_many_arguments)]
+fn keeper_rig(
+    tick: u64,
+    torso_dy: f32,
+    torso_rot: f32,
+    head_dy: f32,
+    head_rot: f32,
+    head_dx: f32,
+    arm_l_rot: f32,
+    arm_r_rot: f32,
+    eyes_half_w: f32,
+    mouth_open_w: f32,
+    pupil_dx: f32,
+    pupil_dy: f32,
+    brow_raise: f32,
+    weight_dx: f32,
+    beat: Option<u64>,
+) -> FigurePose {
+    use keeper_part as kp;
+    let defs = KEEPER_PARTS;
+    let mut pose = FigurePose::blank(defs);
+    let breath = 1.0 + 0.018 * wave(tick, 75);
+    let blink = blink_amount(tick, 3).max(beat_blink(tick, beat));
+
+    // Hips channel: weight shift and a slow sway (period 150,
+    // dividing the job cycle so the loop closes exactly).
+    let sway = (tick % 150) as f32 / 150.0;
+    pose.root_dx = weight_dx + 1.5 * (sway * TAU).sin();
+    let hips_rot = -1.6 * (weight_dx / 4.0);
+
+    // Torso channel, about the hip pivot.
+    let torso = Affine::about_pivot((0.0, -140.0), 1.0, breath, torso_rot, 0.0, torso_dy);
+    // Head channel, composed on the torso's.
+    let head_local = Affine::about_pivot((0.0, -174.0), 1.0, 1.0, head_rot, head_dx, head_dy);
+    let head = torso.compose(head_local);
+    let hair_rot = hair_spring().at_tick(tick % JOB_TICKS) + head_rot * 0.4;
+
+    for (i, p) in pose.parts.iter_mut().enumerate() {
+        let def = &defs[i];
+        match i {
+            kp::ROBE_BACK => {
+                p.anchor = torso.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot * 0.5;
+            }
+            kp::LEG_L | kp::LEG_R => {
+                p.rot_deg = hips_rot * 0.4;
+            }
+            kp::ROBE => {
+                p.anchor = torso.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot * 0.35;
+            }
+            kp::ARM_L => {
+                p.anchor = torso.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + arm_l_rot;
+            }
+            kp::ARM_R => {
+                p.anchor = torso.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + arm_r_rot;
+            }
+            kp::TORSO | kp::SEAL => {
+                p.anchor = torso.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot;
+                p.sy = breath;
+            }
+            kp::HEAD => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + head_rot;
+            }
+            kp::HAIR => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + head_rot + hair_rot;
+            }
+            kp::EYE_L_OPEN | kp::EYE_R_OPEN => {
+                p.anchor = head.apply(def.pivot.0 + pupil_dx, def.pivot.1 + pupil_dy);
+                p.rot_deg = torso_rot + head_rot;
+                p.opacity = (1.0 - eyes_half_w) * (1.0 - blink);
+            }
+            kp::EYE_L_HALF | kp::EYE_R_HALF => {
+                p.anchor = head.apply(def.pivot.0 + pupil_dx, def.pivot.1 + pupil_dy);
+                p.rot_deg = torso_rot + head_rot;
+                p.opacity = eyes_half_w * (1.0 - blink);
+            }
+            kp::EYE_L_SHUT | kp::EYE_R_SHUT => {
+                p.anchor = head.apply(def.pivot.0 + pupil_dx, def.pivot.1 + pupil_dy);
+                p.rot_deg = torso_rot + head_rot;
+                p.opacity = blink;
+            }
+            kp::MOUTH_REST => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + head_rot;
+                p.opacity = 1.0 - mouth_open_w;
+            }
+            kp::MOUTH_OPEN => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = torso_rot + head_rot;
+                p.opacity = mouth_open_w;
+            }
+            kp::BROW_L | kp::BROW_R => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1 - 2.0 * brow_raise);
+                p.rot_deg = torso_rot + head_rot;
+            }
+            _ => {}
+        }
+    }
+    pose
+}
+
+/// The hub job: attend the stone, look out at the viewer,
+/// demonstrate (the gesture overshoots its mark and settles),
+/// return, one deep breath, settle into the loop.
+pub fn evaluate_keeper_hub(input: &Perform) -> FigurePose {
+    let tick = input.tick;
+    let t = (tick % JOB_TICKS) as f32;
+    let w = job_weights(t);
+    // The demonstration gesture: rise with easeOutBack so the
+    // arm travels past its mark, hold, lower.
+    // Arm rotations follow the Affine convention (clockwise
+    // on screen for positive angles): a hanging arm turns
+    // NEGATIVE to rise up and out on her east (right) side.
+    let raise = ease_out_back(seg(t, 146.0, 168.0)) * (1.0 - seg(t, 200.0, 218.0));
+    let arm_r = lerp(-6.0, -24.0, w.attend) + raise * -104.0 + w.look * 4.0;
+    let arm_l = 6.0 + w.look * 16.0 - w.attend * 4.0 + raise * -6.0;
+    // A reaction beat (the FloorIntro dialogue) turns her head
+    // to the delver and lifts the demonstrating arm briefly.
+    let beat_env = input.beat.map_or(0.0, |b| {
+        let rel = (tick as i64 - b as i64) as f32;
+        bump(rel, 0.0, 40.0)
+    });
+    keeper_rig(
+        tick,
+        7.0 * w.attend - 2.0 * w.look + 2.0 * w.demo + 3.0 * w.ret,
+        1.5 * w.attend - 0.5 * w.look + 1.0 * w.ret,
+        8.0 * w.attend - 3.0 * w.look + 4.0 * w.ret - 2.0 * beat_env,
+        keeper_head_pitch(t) + 2.0 * beat_env,
+        3.0 * w.demo + 2.0 * beat_env,
+        arm_l,
+        arm_r - 14.0 * beat_env,
+        0.85 * w.attend + 0.3 * w.ret,
+        w.demo * (0.55 + 0.45 * ((t - 140.0) / 10.0 * TAU).sin().abs()),
+        2.0 * w.demo,
+        1.5 * w.attend,
+        w.look,
+        -4.0 * w.look + 3.0 * w.demo,
+        input.beat,
+    )
+}
+
+/// The chamber job: the same keeper at work on a mechanism —
+/// inspect it, demonstrate at it (at the state plate once the
+/// chamber is Diagnosed), check the plate, return to inspect.
+pub fn evaluate_keeper_chamber(input: &Perform) -> FigurePose {
+    let tick = input.tick;
+    let t = (tick % JOB_TICKS) as f32;
+    let inspect = (1.0 - seg(t, 72.0, 88.0) + seg(t, 262.0, 282.0)).clamp(0.0, 1.0);
+    let demo = seg(t, 80.0, 96.0) - seg(t, 160.0, 178.0);
+    let plate = seg(t, 172.0, 188.0) - seg(t, 224.0, 242.0);
+    let raise = ease_out_back(seg(t, 92.0, 114.0)) * (1.0 - seg(t, 152.0, 170.0));
+    // Diagnosed: the gesture's target is the plate, higher and
+    // further; the head follows it.
+    let (raise_target, head_dx) = if input.diagnosed {
+        (-138.0, 4.0)
+    } else {
+        (-112.0, 2.0)
+    };
+    let arm_r = lerp(-8.0, -26.0, inspect) + raise * raise_target + plate * -30.0;
+    let arm_l = 5.0 + inspect * -3.0 + plate * 10.0;
+    keeper_rig(
+        tick,
+        6.0 * inspect + 1.0 * demo - 1.0 * plate,
+        1.2 * inspect + 0.5 * demo,
+        7.0 * inspect + 2.0 * demo - 4.0 * plate,
+        4.5 * inspect + 1.5 * demo - 2.0 * plate,
+        head_dx * demo + 3.5 * plate,
+        arm_l,
+        arm_r,
+        0.8 * inspect + 0.4 * plate,
+        demo * (0.5 + 0.5 * ((t - 80.0) / 9.0 * TAU).sin().abs()),
+        2.5 * demo + 3.0 * plate,
+        1.5 * inspect - 1.0 * plate,
+        plate,
+        -3.0 * inspect + 2.0 * plate,
+        input.beat,
+    )
+}
+
+// ----------------------------------------------------------------
+// The delver: a performed gait — anticipation crouch, scissoring
+// legs, counter-swinging arms, a spring-lagged cloak, footfall
+// squash — and an idle with breath, weight shift and blinks.
+// Evaluated in facing-canonical space (facing right), then
+// mirrored for Left; Up swaps in the back of the head.
+// ----------------------------------------------------------------
+
+/// Settle bob after a stop, indexed by ticks since the stop:
+/// a dip, a small overshoot, rest. Deterministic by table.
+const SETTLE_BOB: [f32; 9] = [3.0, 2.6, 1.2, -0.8, -1.0, -0.5, 0.0, 0.2, 0.0];
+const SETTLE_SY: [f32; 9] = [0.94, 0.96, 0.99, 1.02, 1.015, 1.0, 1.0, 1.0, 1.0];
+
+pub fn evaluate_delver(input: &Perform) -> FigurePose {
+    use delver_part as dp;
+    let defs = DELVER_PARTS;
+    let mut pose = FigurePose::blank(defs);
+    let tick = input.tick;
+    let mw = if input.moving { 1.0 } else { 0.0 };
+    let theta = input.gait_permille as f32 / 1000.0 * TAU;
+
+    // Idle channels: breath (period 83, detuned from every
+    // other cycle in the room) and a slow weight shift.
+    let breath = 1.0 + 0.02 * wave(tick, 83);
+    let shift = (tick % 211) as f32 / 211.0;
+    let weight_dx = 2.2 * (shift * TAU).sin() * (1.0 - mw);
+    let hips_rot = 1.2 * (shift * TAU + 0.6).sin() * (1.0 - mw);
+
+    // Gait channels.
+    let bob = -(0.5 - 0.5 * (2.0 * theta).cos()) * 5.0 * mw;
+    let footfall = ((2.0 * theta).cos() * 0.5 + 0.5) * mw;
+    let leg_swing = 26.0 * theta.sin();
+    let arm_swing = 18.0 * theta.sin();
+
+    // Anticipation: a crouch in the first ticks of a move.
+    let crouch = input
+        .since_move_start
+        .map_or(0.0, |s| if s < 6 { 1.0 - s as f32 / 6.0 } else { 0.0 });
+    // Settle on arrival.
+    let (settle_bob, settle_sy) = input.since_move_stop.map_or((0.0, 1.0), |s| {
+        let i = (s as usize).min(SETTLE_BOB.len() - 1);
+        if s < SETTLE_BOB.len() as u64 {
+            (SETTLE_BOB[i], SETTLE_SY[i])
+        } else {
+            (0.0, 1.0)
+        }
+    });
+
+    pose.root_dx = weight_dx;
+    pose.root_dy = bob + 4.0 * crouch + settle_bob;
+    pose.root_sy = (1.0 - 0.07 * footfall) * (1.0 - 0.06 * crouch) * settle_sy;
+    // Volume conservation: x answers y.
+    pose.root_sx = 1.0 + (1.0 - pose.root_sy) * 0.9;
+
+    // Cloak: the gait spring, sampled by stride phase, trailing
+    // the direction of travel; settles to a slow sway at rest.
+    let phase_tick = (input.gait_permille as u64 * GAIT_CYCLE_TICKS) / 1000;
+    let cloak_spring = cloak_spring().at_tick(phase_tick);
+    let settle_k = input
+        .since_move_stop
+        .map_or(1.0, |s| (1.0 - s as f32 / 9.0).clamp(0.0, 1.0));
+    let cloak_rot = (cloak_spring * mw * settle_k) + 1.8 * (shift * TAU).sin() * (1.0 - mw);
+
+    let back = input.facing == Facing::Up;
+    let blink = blink_amount(tick, 7).max(beat_blink(tick, input.beat));
+    let head_rot = hips_rot * 0.6;
+    let head = Affine::about_pivot((0.0, -154.0), 1.0, 1.0, head_rot, 0.0, bob * 0.4);
+
+    for (i, p) in pose.parts.iter_mut().enumerate() {
+        let def = &defs[i];
+        match i {
+            dp::CLOAK => {
+                p.rot_deg = cloak_rot - 4.0 * mw;
+            }
+            dp::LEG_L => {
+                p.rot_deg = leg_swing * mw + 10.0 * crouch + hips_rot * 0.4;
+            }
+            dp::LEG_R => {
+                p.rot_deg = -leg_swing * mw + 10.0 * crouch + hips_rot * 0.4;
+            }
+            dp::PACK => {
+                p.rot_deg = -arm_swing * 0.4 * mw + hips_rot * 0.5;
+            }
+            dp::BODY | dp::BELT => {
+                p.sy = breath;
+                p.rot_deg = hips_rot * 0.5;
+            }
+            dp::ARM_L => {
+                p.rot_deg = arm_swing * mw + 3.0 * (1.0 - mw) + 8.0 * crouch;
+            }
+            dp::ARM_R => {
+                p.rot_deg = -arm_swing * mw - 3.0 * (1.0 - mw) + 8.0 * crouch;
+            }
+            dp::SCARF => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = head_rot;
+            }
+            dp::HEAD => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = head_rot;
+            }
+            dp::HAIR => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = head_rot - cloak_rot * 0.15;
+                p.opacity = if back { 0.0 } else { 1.0 };
+            }
+            dp::HAIR_BACK => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = head_rot;
+                p.opacity = if back { 1.0 } else { 0.0 };
+            }
+            dp::EYE_L | dp::EYE_R => {
+                p.anchor = head.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = head_rot;
+                p.opacity = if back { 0.0 } else { 1.0 - blink };
+            }
+            _ => {}
+        }
+    }
+
+    // Mirror for Left: anchors and rotations flip about x = 0.
+    if input.facing == Facing::Left {
+        for p in pose.parts.iter_mut() {
+            p.anchor.0 = -p.anchor.0;
+            p.rot_deg = -p.rot_deg;
+        }
+        pose.root_dx = -pose.root_dx;
+    }
+    pose
+}
+
+// ----------------------------------------------------------------
+// The Borrowed Hoard: volume breathing with a lagging housing,
+// a signal lamp on a readable cadence, threat posture when
+// Exposed, stillness when Fallen.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HoardState {
+    Standing,
+    Exposed,
+    Fallen,
+}
+
+/// Lamp amount 0..1 at `tick` for a blink `period` with `on`
+/// ticks lit and one-tick ramps: clearly on or off, never a
+/// shimmer.
+pub fn lamp_amount(tick: u64, period: u64, on: u64) -> f32 {
+    let local = tick % period;
+    if local < on {
+        1.0
+    } else if local == on || local + 1 == period {
+        0.5
+    } else {
+        0.0
+    }
+}
+
+pub fn evaluate_hoard(state: HoardState, tick: u64) -> FigurePose {
+    use hoard_part as hp;
+    let defs = HOARD_PARTS;
+    let mut pose = FigurePose::blank(defs);
+    let fallen = state == HoardState::Fallen;
+    let exposed = state == HoardState::Exposed;
+    // The housing's own transform about the ground pivot: a
+    // lagged answer to the core's breath while Standing, a
+    // threat lean when Exposed, a slump when Fallen. Every
+    // upper part rides it, so the assembly moves as one body.
+    let breath_w = if fallen {
+        0.0
+    } else {
+        wave(tick, BREATH_TICKS)
+    };
+    let housing_lag = if fallen {
+        0.0
+    } else {
+        housing_spring().at_tick(tick)
+    };
+    let housing_sy = if fallen {
+        0.45
+    } else {
+        1.0 + 0.02 * housing_lag
+    };
+    let housing_rot = if exposed { 1.5 } else { 0.0 };
+    let housing_dy = if exposed { 6.0 } else { 0.0 };
+    let housing = Affine::about_pivot((0.0, 0.0), 1.0, housing_sy, housing_rot, 0.0, housing_dy);
+    let core_s = if fallen {
+        1.0
+    } else {
+        1.0 + 0.055 * breath_w + if exposed { 0.06 } else { 0.0 }
+    };
+    let lamp = if fallen {
+        0.0
+    } else if exposed {
+        lamp_amount(tick, 24, 7)
+    } else {
+        lamp_amount(tick, 50, 9)
+    };
+    for (i, p) in pose.parts.iter_mut().enumerate() {
+        let def = &defs[i];
+        match i {
+            hp::HOUSING => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy;
+            }
+            hp::HOUSING_TRIM => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy;
+            }
+            hp::CORE => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy * core_s;
+                p.sx = 1.0 - (core_s - 1.0) * 0.9;
+                if fallen {
+                    p.opacity = 0.3;
+                }
+            }
+            hp::CORE_INNER => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy * core_s;
+                p.sx = 1.0 - (core_s - 1.0) * 0.9;
+                p.opacity = if fallen {
+                    0.15
+                } else {
+                    0.55 + 0.45 * wave(tick, 37)
+                };
+            }
+            hp::SEAM_L | hp::SEAM_R => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy;
+                p.opacity = if fallen {
+                    0.2
+                } else if exposed {
+                    1.0
+                } else {
+                    0.25
+                };
+            }
+            hp::LAMP_ARM => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.sy = housing_sy;
+            }
+            hp::LAMP => {
+                p.anchor = housing.apply(def.pivot.0, def.pivot.1);
+                p.rot_deg = housing_rot;
+                p.opacity = if fallen { 0.08 } else { 0.12 + 0.88 * lamp };
+                let s = 0.9 + 0.25 * lamp;
+                p.sx = s;
+                p.sy = s;
+            }
+            _ => {}
+        }
+    }
+    pose
+}
+
+// ----------------------------------------------------------------
+// Stage layout: room-local coordinates shared by the composer,
+// the camera and the hit map, so what is drawn, what is framed
+// and what is clicked are one projection.
+// ----------------------------------------------------------------
+
+/// Ground line of the back lane (room-local y).
+pub const BACK_Y: f32 = 318.0;
+/// Ground line of the front lane.
+pub const FRONT_Y: f32 = 512.0;
+/// Doorway frame size on the back wall.
+pub const DOOR_W: f32 = 96.0;
+pub const DOOR_H: f32 = 168.0;
+
+/// A core design point's stage ground point for the delver:
+/// x passes through, y compresses the room grid into the two
+/// lanes. Returns (room-local ground point, depth scale).
+pub fn delver_ground(player_px: (f32, f32), room: Rect) -> ((f32, f32), f32) {
+    let fr = ((player_px.1 - game::GRID_Y) / (game::ROOM_ROWS as f32 * game::CELL)).clamp(0.0, 1.0);
+    (
+        (player_px.0 - room.x, lerp(BACK_Y, FRONT_Y, fr)),
+        lerp(0.94, 1.03, fr),
+    )
+}
+
+/// The camp stone's stage ground point (room-local).
+pub fn stone_ground(room: Rect) -> (f32, f32) {
+    let stone = game::geom::camp_stone();
+    (stone.cx() - room.x, BACK_Y + 6.0)
+}
+
+/// The keeper's ground point beside the stone she attends.
+pub fn keeper_ground(room: Rect) -> (f32, f32) {
+    let (sx, sy) = stone_ground(room);
+    (sx - 96.0, sy)
+}
+
+/// The doorway rect (room-local) for a door whose core rect
+/// centre is `core_cx` (design x).
+/// Foreground gate size on the front lane (nearer the viewer,
+/// so larger).
+pub const GATE_W: f32 = 110.0;
+pub const GATE_H: f32 = 158.0;
+
+/// The stage rect (room-local) for a door with the given core
+/// rect. The hub's geography is honoured, not flattened: the
+/// north row's doors stand on the back wall, and the doors
+/// the core places along the south (the stairs, Floor 2, the
+/// FOE) stand as foreground gates on the front lane — exits
+/// toward the viewer.
+pub fn doorway_rect(core_rect: Rect, room: Rect) -> Rect {
+    if core_rect.cy() < 300.0 {
+        Rect::new(
+            core_rect.cx() - room.x - DOOR_W / 2.0,
+            BACK_Y - DOOR_H,
+            DOOR_W,
+            DOOR_H + 8.0,
+        )
+    } else {
+        Rect::new(
+            core_rect.cx() - room.x - GATE_W / 2.0,
+            FRONT_Y + 24.0 - GATE_H,
+            GATE_W,
+            GATE_H + 8.0,
+        )
+    }
+}
+
+/// The mechanism's stage ground point in a chamber/FOE room.
+pub fn mechanism_ground(room: Rect) -> (f32, f32) {
+    let desk = game::geom::desk();
+    (desk.cx() - room.x, BACK_Y + 34.0)
+}
+
+/// The inscription stone's stage ground point and size.
+pub fn inscription_ground(room: Rect) -> (f32, f32) {
+    let stone = game::geom::stone();
+    (stone.cx() - room.x, BACK_Y + 48.0)
+}
+
+pub const INSCRIPTION_W: f32 = 118.0;
+pub const INSCRIPTION_H: f32 = 186.0;
+
+// ----------------------------------------------------------------
+// Camera: a tick-pure rig. The rendered transform maps the
+// focus to the room centre at `scale`, applied about the room
+// centre by the UI transform machinery.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    /// Room-local point framed at the room's centre.
+    pub focus: (f32, f32),
+    pub scale: f32,
+}
+
+impl Camera {
+    pub const FULL: Self = Self {
+        focus: (380.0, 294.0),
+        scale: 1.0,
+    };
+}
+
+/// Ease duration for camera moves, in ticks.
+pub const CAMERA_TICKS: u64 = 20;
+
+#[derive(Clone, Copy, Debug)]
+pub struct CameraRig {
+    pub from: Camera,
+    pub to: Camera,
+    pub since: u64,
+}
+
+impl CameraRig {
+    pub const REST: Self = Self {
+        from: Camera::FULL,
+        to: Camera::FULL,
+        since: 0,
+    };
+
+    pub fn at(&self, tick: u64, reduced_motion: bool) -> Camera {
+        if reduced_motion {
+            return Camera::FULL;
+        }
+        let elapsed = tick.saturating_sub(self.since) as f32 / CAMERA_TICKS as f32;
+        let k = sstep(elapsed);
+        Camera {
+            focus: (
+                lerp(self.from.focus.0, self.to.focus.0, k),
+                lerp(self.from.focus.1, self.to.focus.1, k),
+            ),
+            scale: lerp(self.from.scale, self.to.scale, k),
+        }
+    }
+}
+
+/// The UI translation for the world node under `cam`: the
+/// transform applies about the room centre, so the translation
+/// is scale * (centre - focus).
+pub fn camera_translation(cam: Camera, room: Rect) -> (f32, f32) {
+    let centre = (room.w / 2.0, room.h / 2.0);
+    (
+        cam.scale * (centre.0 - cam.focus.0),
+        cam.scale * (centre.1 - cam.focus.1),
+    )
+}
+
+/// Stage design point -> rendered design point under `cam`.
+pub fn camera_apply(cam: Camera, room: Rect, p: (f32, f32)) -> (f32, f32) {
+    let centre = (room.x + room.w / 2.0, room.y + room.h / 2.0);
+    let (tx, ty) = camera_translation(cam, room);
+    (
+        centre.0 + cam.scale * (p.0 - centre.0) + tx,
+        centre.1 + cam.scale * (p.1 - centre.1) + ty,
+    )
+}
+
+/// Rendered design point -> stage design point under `cam`.
+pub fn camera_unapply(cam: Camera, room: Rect, p: (f32, f32)) -> (f32, f32) {
+    let centre = (room.x + room.w / 2.0, room.y + room.h / 2.0);
+    let (tx, ty) = camera_translation(cam, room);
+    (
+        centre.0 + (p.0 - centre.0 - tx) / cam.scale,
+        centre.1 + (p.1 - centre.1 - ty) / cam.scale,
+    )
+}
+
+/// Clamp a camera so the scaled room always covers the room
+/// viewport: no void at the edges, ever.
+fn clamp_camera(cam: Camera, room: Rect) -> Camera {
+    let half = (room.w / 2.0, room.h / 2.0);
+    let slack = (
+        half.0 * (cam.scale - 1.0) / cam.scale,
+        half.1 * (cam.scale - 1.0) / cam.scale,
+    );
+    Camera {
+        focus: (
+            cam.focus.0.clamp(half.0 - slack.0, half.0 + slack.0),
+            cam.focus.1.clamp(half.1 - slack.1, half.1 + slack.1),
+        ),
+        scale: cam.scale,
+    }
+}
+
+/// The camera the current game state asks for. Pure in the
+/// game; the shell eases the rig toward it.
+pub fn desired_camera(game: &Game, room: Rect) -> Camera {
+    if game.expedition.settings.reduced_motion {
+        return Camera::FULL;
+    }
+    let (delver, _) = delver_ground(game.player_px(), room);
+    let cam = match game.screen {
+        Screen::Hub => {
+            if game.overlay == game::Overlay::Reading(game::ReadingKind::FloorIntro) {
+                let keeper = keeper_ground(room);
+                Camera {
+                    focus: (keeper.0 + 30.0, keeper.1 - 120.0),
+                    scale: 1.32,
+                }
+            } else {
+                let stone = stone_ground(room);
+                Camera {
+                    focus: (
+                        (delver.0 + stone.0) / 2.0,
+                        (delver.1 + stone.1) / 2.0 - 30.0,
+                    ),
+                    scale: 1.08,
+                }
+            }
+        }
+        Screen::Chamber(_) => {
+            let mech = mechanism_ground(room);
+            Camera {
+                focus: (mech.0 - 60.0, mech.1 - 90.0),
+                scale: 1.16,
+            }
+        }
+        Screen::Foe => {
+            let mech = mechanism_ground(room);
+            Camera {
+                focus: (mech.0 * 0.7 + delver.0 * 0.3, mech.1 - 80.0),
+                scale: 1.2,
+            }
+        }
+        _ => Camera::FULL,
+    };
+    clamp_camera(cam, room)
+}
+
+// ----------------------------------------------------------------
+// The hit map: the stage is a projection of the core room, and
+// pointer input inverts it. Doorways, the stone, the mechanism
+// map to their core points; the floor inverts the lane mapping.
+// ----------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug)]
+pub struct StageHit {
+    pub el: El,
+    /// Stage rect, in design coordinates.
+    pub stage_rect: Rect,
+    /// The core design point a click inside maps to.
+    pub core: (f32, f32),
+}
+
+/// True for the screens R3-S recomposes as stages (Floor 1).
+pub fn is_stage_screen(screen: Screen) -> bool {
+    matches!(screen, Screen::Hub | Screen::Chamber(_) | Screen::Foe)
+}
+
+/// The stage hit map for the current Floor 1 screen.
+pub fn hit_map(game: &Game) -> Vec<StageHit> {
+    let room = game::rects::ROOM;
+    let mut hits = Vec::new();
+    let mut door_hit = |el: El, core_rect: Rect| {
+        let stage = doorway_rect(core_rect, room);
+        hits.push(StageHit {
+            el,
+            stage_rect: Rect::new(stage.x + room.x, stage.y + room.y, stage.w, stage.h),
+            core: (core_rect.cx(), core_rect.cy()),
+        });
+    };
+    match game.screen {
+        Screen::Hub => {
+            for i in 0..5 {
+                door_hit(El::DoorChamber(i as u8), game::geom::door_chamber(i));
+            }
+            door_hit(El::DoorFoe, game::geom::door_foe());
+            door_hit(El::DoorStairs, game::geom::door_stairs());
+            door_hit(El::DoorFloor2, game::geom::door_floor2());
+            door_hit(El::DoorFloor4, game::geom::door_floor4());
+            let stone = game::geom::camp_stone();
+            let (sx, sy) = stone_ground(room);
+            hits.push(StageHit {
+                el: El::CampStone,
+                stage_rect: Rect::new(sx - 52.0 + room.x, sy - 64.0 + room.y, 104.0, 72.0),
+                core: (stone.cx(), stone.cy()),
+            });
+        }
+        Screen::Chamber(_) | Screen::Foe => {
+            let desk = game::geom::desk();
+            let (mx, my) = mechanism_ground(room);
+            hits.push(StageHit {
+                el: El::Desk,
+                stage_rect: Rect::new(mx - 190.0 + room.x, my - 300.0 + room.y, 380.0, 308.0),
+                core: (desk.cx(), desk.cy()),
+            });
+            let stone = game::geom::stone();
+            let (sx, sy) = inscription_ground(room);
+            hits.push(StageHit {
+                el: El::Stone,
+                stage_rect: Rect::new(
+                    sx - INSCRIPTION_W / 2.0 + room.x,
+                    sy - INSCRIPTION_H + room.y,
+                    INSCRIPTION_W,
+                    INSCRIPTION_H,
+                ),
+                core: (stone.cx(), stone.cy()),
+            });
+        }
+        _ => {}
+    }
+    hits
+}
+
+/// Translate a rendered pointer position on a stage screen
+/// back to the core design point it means. Returns None when
+/// the point is outside the room (callers pass it through).
+pub fn stage_to_core(hits: &[StageHit], cam: Camera, point: (f32, f32)) -> Option<(f32, f32)> {
+    let room = game::rects::ROOM;
+    if !room.contains(point.0, point.1) {
+        return None;
+    }
+    let stage = camera_unapply(cam, room, point);
+    // Later hits are drawn later (the camp stone stands in
+    // front of the back wall's doorways), so the topmost
+    // entry wins where stage rects overlap.
+    for hit in hits.iter().rev() {
+        if hit.stage_rect.contains(stage.0, stage.1) {
+            return Some(hit.core);
+        }
+    }
+    // Floor: invert the delver's lane mapping.
+    let local_x = stage.0 - room.x;
+    let local_y = stage.1 - room.y;
+    let cell_x = (local_x / room.w * game::ROOM_COLS as f32)
+        .floor()
+        .clamp(0.0, (game::ROOM_COLS - 1) as f32);
+    let fr = ((local_y - BACK_Y) / (FRONT_Y - BACK_Y)).clamp(0.0, 1.0);
+    Some((
+        game::GRID_X + (cell_x + 0.5) * game::CELL,
+        game::GRID_Y + fr * (game::ROOM_ROWS as f32 * game::CELL) + 20.0,
+    ))
+}
+
+// ----------------------------------------------------------------
+// Bevy components the shell's stage systems drive.
+// ----------------------------------------------------------------
+
+/// Marks the stage world node (the clipped room container).
+#[derive(Component)]
+pub struct WorldNode;
+
+/// Marks a figure root; `ground` is its room-local ground
+/// point, set at build and re-asserted by the stage system.
+#[derive(Component, Clone, Copy)]
+pub struct FigureRoot {
+    pub kind: FigureKind,
+    pub slot: FigureSlot,
+    pub ground: (f32, f32),
+}
+
+/// Marks one part box of a figure.
+#[derive(Component, Clone, Copy)]
+pub struct PartNode {
+    pub slot: FigureSlot,
+    pub index: usize,
+    pub base: bevy::color::Color,
+}
+
+// ----------------------------------------------------------------
+// Tests. Half validation, half adversarial: a frozen job, a
+// sliding gait, a leaking loop seam or a hit map that drops a
+// door must each fail here, not at the Owner's eye.
+// ----------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f32, b: f32, eps: f32) -> bool {
+        (a - b).abs() <= eps
+    }
+
+    #[test]
+    fn affine_pivot_is_fixed_under_rotation() {
+        let pivot = (13.0, -87.0);
+        let aff = Affine::about_pivot(pivot, 1.0, 1.0, 37.0, 0.0, 0.0);
+        let (x, y) = aff.apply(pivot.0, pivot.1);
+        assert!(close(x, pivot.0, 1e-4) && close(y, pivot.1, 1e-4));
+    }
+
+    #[test]
+    fn affine_compose_applies_inner_first() {
+        let outer = Affine::about_pivot((0.0, 0.0), 1.0, 1.0, 0.0, 10.0, 0.0);
+        let inner = Affine::about_pivot((0.0, 0.0), 2.0, 2.0, 0.0, 0.0, 0.0);
+        let both = outer.compose(inner);
+        let (x, y) = both.apply(3.0, 4.0);
+        assert!(close(x, 16.0, 1e-4) && close(y, 8.0, 1e-4));
+    }
+
+    #[test]
+    fn spring_tables_wrap_with_a_small_seam() {
+        // The seam proxy |last - first| also captures one tick
+        // of genuine motion, so the fast cloak spring gets a
+        // bound in degrees of swing, the slow springs a tight
+        // one.
+        assert!(hair_spring().seam_residual() < 0.05);
+        assert!(housing_spring().seam_residual() < 0.05);
+        assert!(cloak_spring().seam_residual() < 2.5);
+    }
+
+    #[test]
+    fn spring_table_is_deterministic() {
+        let drive = |t: f32| (t * TAU).sin() * 5.0;
+        let a = SpringTable::new(80.0, 7.0, 40, &drive);
+        let b = SpringTable::new(80.0, 7.0, 40, &drive);
+        for tick in 0..40 {
+            assert_eq!(a.at_tick(tick), b.at_tick(tick));
+        }
+    }
+
+    #[test]
+    fn blink_windows_are_bounded_and_brief() {
+        let mut closed = 0u32;
+        for tick in 0..10_000 {
+            let amt = blink_amount(tick, 3);
+            assert!((0.0..=1.0).contains(&amt));
+            if amt > 0.0 {
+                closed += 1;
+            }
+        }
+        assert!(closed < 1_000, "eyes closed {closed}/10000 ticks");
+        assert!(closed > 100, "no blinks at all in 10000 ticks");
+    }
+
+    #[test]
+    fn keeper_job_closes_its_loop() {
+        let a = evaluate_keeper_hub(&Perform::idle(0));
+        let b = evaluate_keeper_hub(&Perform::idle(JOB_TICKS));
+        for (i, (pa, pb)) in a.parts.iter().zip(b.parts.iter()).enumerate() {
+            assert!(
+                close(pa.anchor.0, pb.anchor.0, 1e-3) && close(pa.anchor.1, pb.anchor.1, 1e-3),
+                "part {i} anchor drifts across the loop"
+            );
+            assert!(close(pa.rot_deg, pb.rot_deg, 1e-3), "part {i} rot drifts");
+            // Eye opacities ride the blink schedule, which is
+            // deliberately not job-periodic; anchors carry the
+            // loop closure for those parts.
+            if !(10..=15).contains(&i) {
+                assert!(
+                    close(pa.opacity, pb.opacity, 1e-3),
+                    "part {i} opacity drifts across the loop"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn keeper_job_posture_visibly_changes_per_beat() {
+        // The Séraphine standard as a floor: attend, look and
+        // demonstrate must be three different performances.
+        let attend = evaluate_keeper_hub(&Perform::idle(35));
+        let look = evaluate_keeper_hub(&Perform::idle(112));
+        let demo = evaluate_keeper_hub(&Perform::idle(185));
+        for (name, x, y) in [
+            ("attend/look", &attend, &look),
+            ("look/demo", &look, &demo),
+            ("attend/demo", &attend, &demo),
+        ] {
+            let mut moved = 0;
+            for (pa, pb) in x.parts.iter().zip(y.parts.iter()) {
+                if (pa.anchor.0 - pb.anchor.0).abs() > 0.5
+                    || (pa.anchor.1 - pb.anchor.1).abs() > 0.5
+                    || (pa.rot_deg - pb.rot_deg).abs() > 0.5
+                    || (pa.opacity - pb.opacity).abs() > 0.1
+                {
+                    moved += 1;
+                }
+            }
+            assert!(moved >= 6, "{name}: only {moved} parts changed");
+        }
+    }
+
+    #[test]
+    fn keeper_demonstration_overshoots_its_mark() {
+        // The raised arm turns negative (up and out on her
+        // east side): the overshoot is the minimum passing
+        // beyond the held angle.
+        let hold = evaluate_keeper_hub(&Perform::idle(190)).parts[keeper_part::ARM_R].rot_deg;
+        let mut peak = f32::MAX;
+        for t in 146..=168 {
+            let rot = evaluate_keeper_hub(&Perform::idle(t)).parts[keeper_part::ARM_R].rot_deg;
+            peak = peak.min(rot);
+        }
+        assert!(
+            peak < hold - 2.0,
+            "gesture peak {peak} does not overshoot hold {hold}"
+        );
+    }
+
+    #[test]
+    fn keeper_chamber_job_differs_from_hub_job() {
+        let hub = evaluate_keeper_hub(&Perform::idle(100));
+        let chamber = evaluate_keeper_chamber(&Perform::idle(100));
+        let mut moved = 0;
+        for (pa, pb) in hub.parts.iter().zip(chamber.parts.iter()) {
+            if (pa.rot_deg - pb.rot_deg).abs() > 0.5 || (pa.opacity - pb.opacity).abs() > 0.1 {
+                moved += 1;
+            }
+        }
+        assert!(moved >= 4, "chamber job reads as the hub job ({moved})");
+    }
+
+    fn walking(tick: u64, gait: u32) -> Perform {
+        Perform {
+            tick,
+            gait_permille: gait,
+            moving: true,
+            since_move_start: Some(30),
+            since_move_stop: None,
+            facing: Facing::Right,
+            beat: None,
+            diagnosed: false,
+        }
+    }
+
+    #[test]
+    fn delver_gait_conserves_volume() {
+        for gait in (0..1000).step_by(37) {
+            let pose = evaluate_delver(&walking(500, gait));
+            let volume = pose.root_sx * pose.root_sy;
+            assert!(
+                (volume - 1.0).abs() < 0.03,
+                "gait {gait}: volume {volume} not conserved"
+            );
+        }
+    }
+
+    #[test]
+    fn delver_gait_is_not_a_slide() {
+        // Legs scissor and the body bobs across the cycle: a
+        // translating-sprite gait fails here.
+        let a = evaluate_delver(&walking(500, 0));
+        let b = evaluate_delver(&walking(500, 250));
+        let leg_a = a.parts[delver_part::LEG_L].rot_deg;
+        let leg_b = b.parts[delver_part::LEG_L].rot_deg;
+        assert!(
+            (leg_a - leg_b).abs() > 20.0,
+            "legs barely move across the cycle: {leg_a} vs {leg_b}"
+        );
+        assert!((a.root_dy - b.root_dy).abs() > 1.0, "no bob in the gait");
+    }
+
+    #[test]
+    fn delver_anticipates_then_settles() {
+        let start = Perform {
+            since_move_start: Some(0),
+            ..walking(500, 0)
+        };
+        let crouch = evaluate_delver(&start);
+        assert!(crouch.root_sy < 0.97, "no anticipation crouch");
+        let stop = Perform {
+            moving: false,
+            since_move_start: None,
+            since_move_stop: Some(0),
+            ..walking(500, 0)
+        };
+        let settle = evaluate_delver(&stop);
+        assert!(settle.root_dy > 2.0, "no settle dip on arrival");
+        let later = Perform {
+            since_move_stop: Some(40),
+            ..stop
+        };
+        let rest = evaluate_delver(&later);
+        assert!(rest.root_dy.abs() < 0.6, "settle never comes to rest");
+    }
+
+    #[test]
+    fn delver_mirrors_for_left() {
+        let right = evaluate_delver(&walking(500, 250));
+        let left = evaluate_delver(&Perform {
+            facing: Facing::Left,
+            ..walking(500, 250)
+        });
+        for (pr, pl) in right.parts.iter().zip(left.parts.iter()) {
+            assert!(close(pr.anchor.0, -pl.anchor.0, 1e-4));
+            assert!(close(pr.rot_deg, -pl.rot_deg, 1e-4));
+        }
+    }
+
+    #[test]
+    fn delver_back_turn_hides_the_face() {
+        let up = evaluate_delver(&Perform {
+            facing: Facing::Up,
+            ..Perform::idle(500)
+        });
+        assert_eq!(up.parts[delver_part::EYE_L].opacity, 0.0);
+        assert_eq!(up.parts[delver_part::HAIR_BACK].opacity, 1.0);
+        assert_eq!(up.parts[delver_part::HAIR].opacity, 0.0);
+    }
+
+    #[test]
+    fn hoard_lamp_blinks_on_a_readable_cadence() {
+        let mut lit = 0;
+        for tick in 0..50 {
+            if lamp_amount(tick, 50, 9) > 0.9 {
+                lit += 1;
+            }
+        }
+        assert_eq!(lit, 9, "standing lamp should be fully lit 9/50 ticks");
+        // And in the pose: lit and dark frames both occur.
+        let mut saw_lit = false;
+        let mut saw_dark = false;
+        for tick in 0..50 {
+            let o = evaluate_hoard(HoardState::Standing, tick).parts[hoard_part::LAMP].opacity;
+            if o > 0.9 {
+                saw_lit = true;
+            }
+            if o < 0.2 {
+                saw_dark = true;
+            }
+        }
+        assert!(saw_lit && saw_dark, "lamp never clearly on or off");
+    }
+
+    #[test]
+    fn hoard_breathes_and_fallen_is_still() {
+        let mut core_min = f32::MAX;
+        let mut core_max = f32::MIN;
+        for tick in 0..BREATH_TICKS {
+            let sy = evaluate_hoard(HoardState::Standing, tick).parts[hoard_part::CORE].sy;
+            core_min = core_min.min(sy);
+            core_max = core_max.max(sy);
+        }
+        assert!(core_max - core_min > 0.03, "the Hoard does not breathe");
+        let fallen = evaluate_hoard(HoardState::Fallen, 33);
+        assert!(close(fallen.parts[hoard_part::HOUSING].sy, 0.45, 1e-6));
+        assert!(close(fallen.parts[hoard_part::LAMP].opacity, 0.08, 1e-6));
+        let fallen2 = evaluate_hoard(HoardState::Fallen, 34);
+        assert_eq!(fallen, fallen2, "Fallen must be perfectly still");
+    }
+
+    #[test]
+    fn camera_focus_maps_to_the_room_centre() {
+        let room = game::rects::ROOM;
+        let cam = Camera {
+            focus: (300.0, 260.0),
+            scale: 1.25,
+        };
+        let focus_design = (room.x + 300.0, room.y + 260.0);
+        let rendered = camera_apply(cam, room, focus_design);
+        let centre = (room.x + room.w / 2.0, room.y + room.h / 2.0);
+        assert!(
+            close(rendered.0, centre.0, 1e-3) && close(rendered.1, centre.1, 1e-3),
+            "focus renders at {rendered:?}, centre is {centre:?}"
+        );
+    }
+
+    #[test]
+    fn camera_round_trips() {
+        let room = game::rects::ROOM;
+        let cam = Camera {
+            focus: (330.0, 280.0),
+            scale: 1.18,
+        };
+        for p in [(100.0, 200.0), (700.0, 600.0), (396.0, 370.0)] {
+            let back = camera_unapply(cam, room, camera_apply(cam, room, p));
+            assert!(close(back.0, p.0, 1e-3) && close(back.1, p.1, 1e-3));
+        }
+    }
+
+    #[test]
+    fn desired_camera_never_shows_the_void() {
+        let room = game::rects::ROOM;
+        let mut game = Game::new();
+        game.screen = Screen::Hub;
+        let cam = desired_camera(&game, room);
+        // Every room corner, rendered, must stay inside the
+        // room viewport the world node clips to... the world
+        // itself scales, so the check is that the focus clamp
+        // held: focus within the slack bounds.
+        let half = (room.w / 2.0, room.h / 2.0);
+        let slack = (
+            half.0 * (cam.scale - 1.0) / cam.scale,
+            half.1 * (cam.scale - 1.0) / cam.scale,
+        );
+        assert!((cam.focus.0 - half.0).abs() <= slack.0 + 1e-3);
+        assert!((cam.focus.1 - half.1).abs() <= slack.1 + 1e-3);
+    }
+
+    #[test]
+    fn hit_map_covers_every_hub_door_and_round_trips() {
+        let room = game::rects::ROOM;
+        let mut game = Game::new();
+        game.screen = Screen::Hub;
+        let hits = hit_map(&game);
+        for el in [
+            El::DoorChamber(0),
+            El::DoorChamber(4),
+            El::DoorFoe,
+            El::DoorStairs,
+            El::DoorFloor2,
+            El::DoorFloor4,
+            El::CampStone,
+        ] {
+            assert!(hits.iter().any(|h| h.el == el), "hit map is missing {el:?}");
+        }
+        let cam = desired_camera(&game, room);
+        for hit in &hits {
+            let centre = (
+                hit.stage_rect.x + hit.stage_rect.w / 2.0,
+                hit.stage_rect.y + hit.stage_rect.h / 2.0,
+            );
+            let rendered = camera_apply(cam, room, centre);
+            let back = stage_to_core(&hits, cam, rendered)
+                .expect("a rendered doorway centre must map back");
+            assert!(
+                close(back.0, hit.core.0, 1.0) && close(back.1, hit.core.1, 1.0),
+                "{:?}: round trip gave {back:?}, want {:?}",
+                hit.el,
+                hit.core
+            );
+        }
+    }
+
+    #[test]
+    fn evaluators_are_deterministic() {
+        let input = walking(777, 333);
+        assert_eq!(evaluate_delver(&input), evaluate_delver(&input));
+        let idle = Perform::idle(1234);
+        assert_eq!(evaluate_keeper_hub(&idle), evaluate_keeper_hub(&idle));
+        assert_eq!(
+            evaluate_hoard(HoardState::Exposed, 42),
+            evaluate_hoard(HoardState::Exposed, 42)
+        );
+    }
+}

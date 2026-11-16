@@ -41,6 +41,8 @@ pub mod scene;
 pub mod shell;
 #[cfg(feature = "gui")]
 pub mod sprites;
+#[cfg(feature = "gui")]
+pub mod stage;
 pub mod state;
 #[cfg(feature = "tui")]
 pub mod tui;
