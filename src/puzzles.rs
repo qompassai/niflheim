@@ -6263,3 +6263,343 @@ mod floor12_storm_tests {
         assert!(comparison.contains("Producers across the whole storm: 1"));
     }
 }
+
+/// Floor 12 C5 — a road: a delivery of bell events to the
+/// one driver. The driver is generic over the road kind;
+/// the road is the only thing that changes.
+pub trait Road {
+    /// The next bell event on this road, if one stands.
+    fn next_event(&mut self) -> Option<u8>;
+}
+
+/// The polled road: the driver asks the register until an
+/// event stands ready. The stream is authored in content.
+pub struct PolledRoad {
+    index: usize,
+}
+
+impl Road for PolledRoad {
+    fn next_event(&mut self) -> Option<u8> {
+        let event = crate::content::ROAD_STREAM.get(self.index).copied();
+        if event.is_some() {
+            self.index += 1;
+        }
+        event
+    }
+}
+
+/// The interrupt road: the handler has queued the same
+/// stream; the driver is told, in order.
+pub struct InterruptRoad {
+    queue: std::collections::VecDeque<u8>,
+}
+
+impl Road for InterruptRoad {
+    fn next_event(&mut self) -> Option<u8> {
+        self.queue.pop_front()
+    }
+}
+
+/// The one driver: read a road to its end and total the
+/// chimes. The same shape drives both roads — that is the
+/// chamber's whole claim.
+pub fn drive<R: Road>(road: &mut R) -> u8 {
+    let mut total = 0u8;
+    while let Some(event) = road.next_event() {
+        total += event;
+    }
+    total
+}
+
+/// Run the one driver on both roads and file both
+/// readings: [polled, interrupt]. Computed by driving,
+/// never typed.
+pub fn road_readings() -> [u8; 2] {
+    [
+        drive(&mut PolledRoad { index: 0 }),
+        drive(&mut InterruptRoad {
+            queue: crate::content::ROAD_STREAM.into_iter().collect(),
+        }),
+    ]
+}
+
+/// Floor 12 C5 — the Two Roads judge: the driver run on
+/// both roads, and the readings compared equal.
+pub fn cell_roads_exact(roads: &[bool; 2], readings_match: bool) -> bool {
+    let readings = road_readings();
+    roads.iter().all(|v| *v) && readings_match && readings[0] == readings[1]
+}
+
+/// A legible comparison, generated from the driven
+/// readings themselves.
+pub fn cell_roads_comparison(roads: &[bool; 2], readings_match: bool) -> String {
+    let readings = road_readings();
+    let mut lines: Vec<String> = (0..2)
+        .map(|i| {
+            format!(
+                "{}: filed {}; the driver reads {}: {}",
+                crate::content::ROAD_NAMES[i],
+                if roads[i] { "run" } else { "not run" },
+                readings[i],
+                if roads[i] { "exact" } else { "mismatch" }
+            )
+        })
+        .collect();
+    lines.push(format!(
+        "The readings: {} and {} — {}: {}",
+        readings[0],
+        readings[1],
+        if readings[0] == readings[1] {
+            "equal"
+        } else {
+            "different"
+        },
+        if readings_match && readings[0] == readings[1] {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.join("\n")
+}
+
+/// Floor 12 FOE — the bell count the boot log reaches,
+/// from the authored per-line table.
+pub fn boot_log_peak() -> u8 {
+    crate::content::BOOT_LOG_BELLS
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(0)
+}
+
+/// Floor 12 FOE — the boot trial log judge: five lines
+/// walked (their order is enforced by the presses), and
+/// the log's bell count reaching the stated threshold.
+pub fn cell_boot_log_exact(log: &[bool; 5]) -> bool {
+    log.iter().all(|v| *v) && boot_log_peak() == crate::content::BELL_THRESHOLD
+}
+
+/// A legible comparison of the boot log, line by line.
+pub fn cell_boot_log_comparison(log: &[bool; 5]) -> String {
+    let mut lines: Vec<String> = (0..5)
+        .map(|i| {
+            format!(
+                "Line {} — {}: filed {}; bells {}: {}",
+                i + 1,
+                crate::content::BOOT_LOG[i],
+                if log[i] { "walked" } else { "not walked" },
+                crate::content::BOOT_LOG_BELLS[i],
+                if log[i] { "exact" } else { "mismatch" }
+            )
+        })
+        .collect();
+    lines.push(format!(
+        "Bell count reaches {} — the stated threshold {}: {}",
+        boot_log_peak(),
+        crate::content::BELL_THRESHOLD,
+        if boot_log_peak() == crate::content::BELL_THRESHOLD {
+            "exact"
+        } else {
+            "mismatch"
+        }
+    ));
+    lines.join("\n")
+}
+
+/// Floor 12 FOE — the gate composite: the boot log exact,
+/// the four parts assembled under one contract, and the
+/// half-offering refused and exhibited. The gate accepts
+/// only wholes.
+pub fn cell_gate_exact(log: &[bool; 5], parts: &[bool; 4], half_refused: bool) -> bool {
+    cell_boot_log_exact(log) && parts.iter().all(|v| *v) && half_refused
+}
+
+#[cfg(test)]
+mod floor12_roads_tests {
+    use super::*;
+
+    // validation: both roads run and compared is exact.
+    #[test]
+    fn both_roads_compared_is_exact() {
+        assert!(cell_roads_exact(&[true, true], true));
+    }
+
+    // validation: the driven readings are the stream's
+    // total on both roads — computed, and equal.
+    #[test]
+    fn readings_are_the_stream_total_on_both_roads() {
+        let total: u8 = crate::content::ROAD_STREAM.iter().sum();
+        assert_eq!(road_readings(), [total, total]);
+        assert_eq!(total, 12);
+    }
+
+    // validation: the comparison marks a complete filing
+    // exact throughout.
+    #[test]
+    fn comparison_marks_complete_filing_exact() {
+        let comparison = cell_roads_comparison(&[true, true], true);
+        assert!(comparison.contains("equal"));
+        assert!(!comparison.contains("mismatch"));
+    }
+
+    // adversarial: either road unrun fails the chamber.
+    #[test]
+    fn unrun_road_fails() {
+        assert!(!cell_roads_exact(&[true, false], true));
+        assert!(!cell_roads_exact(&[false, true], true));
+        assert!(!cell_roads_exact(&[false, false], true));
+    }
+
+    // adversarial: un-compared readings fail even with both
+    // roads run — equality must be filed, not assumed.
+    #[test]
+    fn uncompared_readings_fail() {
+        assert!(!cell_roads_exact(&[true, true], false));
+    }
+
+    // adversarial: the comparison names each unrun road a
+    // mismatch and never panics on empty filings.
+    #[test]
+    fn comparison_marks_empty_filing_mismatch() {
+        let comparison = cell_roads_comparison(&[false, false], false);
+        assert_eq!(comparison.matches("mismatch").count(), 3);
+    }
+}
+
+#[cfg(test)]
+mod floor12_foe_gate_tests {
+    use super::*;
+
+    // validation: the complete gate — log, parts, refusal —
+    // is exact.
+    #[test]
+    fn complete_gate_is_exact() {
+        assert!(cell_gate_exact(&[true; 5], &[true; 4], true));
+    }
+
+    // validation: the walked log alone is exact.
+    #[test]
+    fn walked_log_is_exact() {
+        assert!(cell_boot_log_exact(&[true; 5]));
+    }
+
+    // validation: the log's bell peak is the stated
+    // threshold, from the authored table.
+    #[test]
+    fn bell_peak_reaches_the_stated_threshold() {
+        assert_eq!(boot_log_peak(), crate::content::BELL_THRESHOLD);
+        assert_eq!(boot_log_peak(), 2);
+    }
+
+    // validation: the peak stands at the fourth line — the
+    // threshold is reached before the clean exit, not after.
+    #[test]
+    fn threshold_reached_at_the_fourth_line() {
+        assert_eq!(
+            crate::content::BOOT_LOG_BELLS[3],
+            crate::content::BELL_THRESHOLD
+        );
+        assert!(
+            crate::content::BOOT_LOG_BELLS[..3]
+                .iter()
+                .all(|&b| b < crate::content::BELL_THRESHOLD)
+        );
+    }
+
+    // validation: the comparison marks a complete log exact
+    // throughout.
+    #[test]
+    fn comparison_marks_complete_log_exact() {
+        let comparison = cell_boot_log_comparison(&[true; 5]);
+        assert!(!comparison.contains("mismatch"));
+        assert!(comparison.contains("the stated threshold 2"));
+    }
+
+    // validation: each line's filed state is rendered on
+    // its own line.
+    #[test]
+    fn comparison_renders_five_lines_plus_verdict() {
+        let comparison = cell_boot_log_comparison(&[true; 5]);
+        assert_eq!(comparison.lines().count(), 6);
+    }
+
+    // validation: a half gate is not exact in any single
+    // part — the parts are a whole or nothing.
+    #[test]
+    fn parts_are_checked_as_a_whole() {
+        for i in 0..4 {
+            let mut parts = [true; 4];
+            parts[i] = false;
+            assert!(!cell_gate_exact(&[true; 5], &parts, true));
+        }
+    }
+
+    // validation: the log comparison's verdict line is
+    // exact even before any line is filed — the threshold
+    // is a property of the log, not of the filing.
+    #[test]
+    fn threshold_verdict_is_a_property_of_the_log() {
+        let comparison = cell_boot_log_comparison(&[false; 5]);
+        assert!(comparison.contains("Bell count reaches 2 — the stated threshold 2: exact"));
+    }
+
+    // adversarial: any unwalked log line fails the log.
+    #[test]
+    fn unwalked_line_fails_log() {
+        for i in 0..5 {
+            let mut log = [true; 5];
+            log[i] = false;
+            assert!(!cell_boot_log_exact(&log));
+        }
+    }
+
+    // adversarial: the clean exit alone proves nothing —
+    // a log walked only at its last line fails.
+    #[test]
+    fn exit_line_alone_fails() {
+        assert!(!cell_boot_log_exact(&[false, false, false, false, true]));
+    }
+
+    // adversarial: the banner alone fails.
+    #[test]
+    fn banner_alone_fails() {
+        assert!(!cell_boot_log_exact(&[true, false, false, false, false]));
+    }
+
+    // adversarial: without the exhibited half-refusal the
+    // gate fails — the refusal is part of the proof.
+    #[test]
+    fn unrefused_half_fails_gate() {
+        assert!(!cell_gate_exact(&[true; 5], &[true; 4], false));
+    }
+
+    // adversarial: without the log the gate fails even with
+    // parts and refusal filed.
+    #[test]
+    fn missing_log_fails_gate() {
+        assert!(!cell_gate_exact(&[false; 5], &[true; 4], true));
+    }
+
+    // adversarial: without the parts the gate fails even
+    // with log and refusal filed.
+    #[test]
+    fn missing_parts_fail_gate() {
+        assert!(!cell_gate_exact(&[true; 5], &[false; 4], true));
+    }
+
+    // adversarial: empty filings fail everything.
+    #[test]
+    fn empty_filings_fail() {
+        assert!(!cell_gate_exact(&[false; 5], &[false; 4], false));
+        assert!(!cell_boot_log_exact(&[false; 5]));
+    }
+
+    // adversarial: the comparison counts five mismatches
+    // on an empty log and never panics.
+    #[test]
+    fn comparison_counts_empty_log_mismatches() {
+        let comparison = cell_boot_log_comparison(&[false; 5]);
+        assert_eq!(comparison.matches("mismatch").count(), 5);
+    }
+}

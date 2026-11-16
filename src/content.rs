@@ -5843,6 +5843,47 @@ pub const STORM_BEAT_TEXTS: [&str; 6] = [
     "Write completes: the shadow commits. The ledger reads 41, and both bells stand in the queue. Nothing lost.",
 ];
 
+/// The Two Roads: the one driver's two road kinds (SPEC §4
+/// Floor 12, Chamber 5).
+pub const ROAD_NAMES: [&str; 2] = ["The Polled Road", "The Interrupt Road"];
+
+/// The bell stream both roads carry: chime counts the
+/// driver reads, in order. One stream, two deliveries.
+pub const ROAD_STREAM: [u8; 3] = [4, 1, 7];
+
+/// What each road's run exhibits, in road order.
+pub const ROAD_RUN_TEXTS: [&str; 2] = [
+    "The driver polls the bell register: not ready, not ready — ready: 4. Again: 1. Again: 7. The polled road delivers the stream by asking.",
+    "The driver waits on the queue: the handler delivers 4, then 1, then 7. The interrupt road delivers the same stream by being told.",
+];
+
+/// The boot trial log of the repaired dwelling, walked
+/// line by line (SPEC §4 Floor 12 FOE): banner, one
+/// contract, the bell count reaching the stated threshold,
+/// clean exit.
+pub const BOOT_LOG: [&str; 5] = [
+    "Boot: THE CELL WITHOUT WINDOWS — built whole, under one contract.",
+    "Frame, walls, roof, and bell answer to the same contract: 4 parts, 1 contract.",
+    "First bell hung and rung: bell count 1.",
+    "Second bell hung and rung: bell count 2 — the threshold the card states.",
+    "Clean exit: the dwelling stands. Nothing was joined; it was built.",
+];
+
+/// The bell count standing after each boot log line.
+pub const BOOT_LOG_BELLS: [u8; 5] = [0, 0, 1, 2, 2];
+
+/// The threshold the foe's card states: the boot is proven
+/// when the bell count reaches two — the Twin Bells.
+pub const BELL_THRESHOLD: u8 = 2;
+
+/// The four parts of the single-construction dwelling,
+/// assembled under one contract (SPEC §4 Floor 12 FOE).
+pub const FOE_PARTS: [&str; 4] = ["The Frame", "The Walls", "The Roof", "The Bell"];
+
+/// What offering a half-built dwelling exhibits: the gate
+/// accepts only wholes.
+pub const HALF_REFUSAL_TEXT: &str = "You offer the gate a half-built dwelling — a bell half, sound on its own bench. The gate refuses it, plainly: wholes only. A half is not a smaller whole; it is not a dwelling at all.";
+
 pub const F12_EXAMINE_TEXTS: [&str; 5] = [
     "The Hoard's arena stands in pieces on the bench: six stores, each labelled with what it draws on. One label lies.",
     "A bare dwelling with a speaking-tube. Three brass presses — entry, greeting, halt — and a fourth, red, that induces a panic.",
@@ -5879,6 +5920,12 @@ pub fn floor12_chamber_hints(chamber: usize) -> [&'static str; 4] {
             "Two bells ring during the write. If both stand in the queue at the end and the ledger holds the new count, nothing was lost.",
             "The seam: write begins, interrupt, handler queues, resume, interrupt, write completes — then judge: the ledger holds 41, both bells are queued, and the producer was the handler alone at every beat.",
         ],
+        4 => [
+            "One driver, two roads. The driver does not change; only the delivery does — asking, or being told.",
+            "Run the driver on each road and read what it reads. If the shape is honest, the readings cannot differ.",
+            "The stream is the same on both roads: three chimes. Add them on one road; check the other against it.",
+            "The seam: the stream is 4, 1, 7 — both roads read 12. Run both, compare the readings, and file.",
+        ],
         _ => ["This trial awaits its commission."; 4],
     }
 }
@@ -5906,9 +5953,12 @@ pub const F12_FOE_EXHIBIT_TEXTS: [&str; 3] = [
     "The whole is booted. Its log walks the banner and stops at the join: the clapper's contract names a bell the bell half did not hang. The failing line names the join.",
 ];
 
-/// The Cell's hint ladder (four rungs). The ladder's text
-/// lands with the FOE's step; until then it awaits its
-/// commission, as the chambers' ladders do.
+/// The Cell's hint ladder (four rungs).
 pub fn floor12_foe_hints() -> [&'static str; 4] {
-    ["This trial awaits its commission."; 4]
+    [
+        "Exhibit the halves in order: each one passes alone. The failure lives at the join, and nowhere else.",
+        "Walk the boot trial log line by line, in order. The gate is the log: banner, one contract, the bells, the clean exit.",
+        "A half offered to the gate is refused — exhibit the refusal. The gate accepts only wholes: four parts under one contract.",
+        "The seam: exhibits in order; log lines 1–5 in order — the bell count reaches the stated threshold of 2 at line 4; offer a half and be refused; assemble frame, walls, roof, bell under one contract. The poverty proof is Chamber 1's manifest, re-exhibited: nothing reaches past core.",
+    ]
 }

@@ -192,3 +192,60 @@ defaults).
 | Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
 
 Step 3 commit: recorded in the Step 4 section.
+
+## Step 4 — Chamber 5 (The Two Roads Driver) and the FOE
+
+Step 3 commit: d412105.
+
+Implementation: `CellWork` gains `roads: [bool; 2]` and
+`readings_match: bool` (C5). **C5 — The Two Roads
+Driver:** puzzles.rs carries a real generic driver —
+`trait Road` with `PolledRoad` (asks the register) and
+`InterruptRoad` (a handler-fed queue), and `drive<R:
+Road>` totals the authored `ROAD_STREAM` [4, 1, 7] on
+either; `road_readings()` drives both (12 and 12,
+computed, never typed). `F12Road` runs a road, `F12Compare`
+files `readings_match` from the driven readings and
+refuses with fewer than two. **The FOE:** the Step 1
+skeleton's gate stub is replaced by the real composite —
+`Floor12FoeProgress` gains `log: [bool; 5]`,
+`parts: [bool; 4]`, `half_refused: bool` (all
+serde-defaulted). `BOOT_LOG` authors the five lines
+(banner, one contract, bells 1 then 2, clean exit) with
+`BOOT_LOG_BELLS` [0, 0, 1, 2, 2] and `BELL_THRESHOLD` 2
+(the Twin Bells); `cell_gate_exact` = log exact + four
+parts under one contract + the half's refusal exhibited
+(`HALF_REFUSAL_TEXT`: wholes only). `CellAction`
+(Exhibit/LogLine/Part/OfferHalf) and `El::F12Foe` mirror
+Floor 11's RuneAction pattern: log lines gated on all
+three exhibits and walked in order, parts gated on the
+completed log, `gate_passed` recomputed after every
+action; the poverty proof is structural — `floor12_foe_proof`
+recomputes all five diagnoses, Chamber 1's among them
+(its manifest reaches nothing past core). The foe hint
+ladder lands in full. Frontier 4 → 5; the scaffold test's
+last frontier tail now asserts the ordered-door refusal
+("Repair the prior chamber first") since no commissioned
+trial remains pending. Tests: +30 (puzzles 22 = 6 roads +
+16 FOE judge, half adversarial; state 4; GUI 4 — pointer
+earn for C5, full pointer fall of the FOE with stone and
+loot asserted, ordered refusals at both levels). Three
+test-authoring findings cured in place during the gate
+run: the strike flow needs prove → arm → confirm (the
+helper skipped arm), a foe object with an exhibit filed
+and no repairs is corrupt by design (the defaults test
+now files none), and the scaffold door tail predated the
+ordered-door rule.
+
+| Gate | Step 4 result |
+| --- | --- |
+| fmt + fmt --check | PASS, exit 0 |
+| clippy --all-targets -- -D warnings | PASS, exit 0 |
+| FULL cargo test | PASS: 533 unit + 2 F9 + 2 F11 playthrough + 1 doctest = 538 total, 0 failed (+30) |
+| Theodolite | PASS: planted control count=3 E0308; state/content/puzzles/game each count=0; SHA-verified restore (step4-theodolite.json) |
+| Determinism | PASS: twin probes through the whole floor incl. the FOE's fall; saves 28,528 B byte-identical, sha256 ea5a7564bec88b00a048ed7ff4ff1bef74f700bda8cadfe10d5e3472687017db |
+| Android debug | PASS: exit 0; libniflheim.so 1,357,048,176 B |
+| Linux / Xvfb | PASS: exit 124 expected; cold_start_ms=1177; zero panic lines |
+| Frozen surface / whitespace | PASS: gate.rs/Cargo.toml/Cargo.lock byte-identical to base; git diff --check clean |
+
+Step 4 commit: recorded in the Step 5 section.
