@@ -704,7 +704,8 @@ fn cue_snapshot(game: &Game) -> CueSnapshot {
         + e.floor8_chambers_repaired()
         + e.floor9_chambers_repaired()
         + e.floor10_chambers_repaired()
-        + e.floor11_chambers_repaired();
+        + e.floor11_chambers_repaired()
+        + e.floor12_chambers_repaired();
     let foes_fallen = [
         e.foe.state,
         e.floor2.foe.state,
@@ -717,6 +718,7 @@ fn cue_snapshot(game: &Game) -> CueSnapshot {
         e.floor9.foe.state,
         e.floor10.foe.state,
         e.floor11.foe.state,
+        e.floor12.foe.state,
     ]
     .iter()
     .filter(|state| **state == crate::state::FoeState::Fallen)
@@ -733,6 +735,7 @@ fn cue_snapshot(game: &Game) -> CueSnapshot {
         e.floor9_complete(),
         e.floor10_complete(),
         e.floor11_complete(),
+        e.floor12_complete(),
     ]
     .iter()
     .filter(|done| **done)
@@ -763,6 +766,7 @@ fn hub_floor(screen: Screen) -> Option<i32> {
         Screen::Floor9Hub => Some(9),
         Screen::Floor10Hub => Some(10),
         Screen::Floor11Hub => Some(11),
+        Screen::Floor12Hub => Some(12),
         _ => None,
     }
 }
@@ -782,6 +786,7 @@ fn screen_floor(screen: Screen) -> i32 {
         Screen::Floor9Hub | Screen::Floor9Chamber(_) | Screen::Floor9Foe => 9,
         Screen::Floor10Hub | Screen::Floor10Chamber(_) | Screen::Floor10Foe => 10,
         Screen::Floor11Hub | Screen::Floor11Chamber(_) | Screen::Floor11Foe => 11,
+        Screen::Floor12Hub | Screen::Floor12Chamber(_) | Screen::Floor12Foe => 12,
     }
 }
 
