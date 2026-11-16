@@ -27,7 +27,7 @@ use bevy::prelude::Component;
 
 use crate::anim;
 use crate::game::{self, El, Game, Rect, Screen};
-use crate::sprites::Facing;
+use crate::sprites::{self, Facing};
 
 // ----------------------------------------------------------------
 // Easing and segment helpers (the E1 model's seg/sstep pair).
@@ -763,6 +763,11 @@ pub struct Perform {
     pub beat: Option<u64>,
     /// Diagnosed mechanism (chamber keeper's second job).
     pub diagnosed: bool,
+    /// A turn or stop event: (ticks since it happened, its
+    /// signed direction, +1 for a turn toward the east).
+    /// Secondary motion (cloak drag, lantern swing) answers
+    /// this channel (scene R3-S2).
+    pub turn: Option<(u64, f32)>,
 }
 
 impl Perform {
@@ -776,6 +781,7 @@ impl Perform {
             facing: Facing::Down,
             beat: None,
             diagnosed: false,
+            turn: None,
         }
     }
 }
@@ -1223,7 +1229,10 @@ pub fn evaluate_hoard(state: HoardState, tick: u64) -> FigurePose {
     let housing_sy = if fallen {
         0.45
     } else {
-        1.0 + 0.02 * housing_lag
+        // R3-S2: the housing's answer deepened (0.02 -> 0.038)
+        // so the breath reads at viewing size, per the rung's
+        // visibility rule; the lag itself is unchanged.
+        1.0 + 0.038 * housing_lag
     };
     let housing_rot = if exposed { 1.5 } else { 0.0 };
     let housing_dy = if exposed { 6.0 } else { 0.0 };
@@ -1231,7 +1240,9 @@ pub fn evaluate_hoard(state: HoardState, tick: u64) -> FigurePose {
     let core_s = if fallen {
         1.0
     } else {
-        1.0 + 0.055 * breath_w + if exposed { 0.06 } else { 0.0 }
+        // R3-S2: the swell deepened (0.055 -> 0.09) on the
+        // same visibility rule as the housing's answer.
+        1.0 + 0.09 * breath_w + if exposed { 0.06 } else { 0.0 }
     };
     let lamp = if fallen {
         0.0
@@ -1302,6 +1313,297 @@ pub fn evaluate_hoard(state: HoardState, tick: u64) -> FigurePose {
         }
     }
     pose
+}
+
+// ----------------------------------------------------------------
+// Sheet figures (scene R3-S2): the NS1 sheets, performed whole.
+// The part sets were placeholders for this art; the performance
+// now rides whole-sprite channels — root offset, squash, lean —
+// plus the one piece of true secondary motion the art supports:
+// the delver's lantern, lifted from the estate token as a cell
+// overlay and swung on a lagged spring. What the art cannot
+// carry is named, not faked: the faces are ~5 px with hair over
+// them (measured on the shipped sheets), so there is no blink
+// channel; looking is done with facing beats and leans.
+// ----------------------------------------------------------------
+
+/// Ticks per tile of glide. The step rhythm is the Etrian
+/// spec's (S3): 32 ticks per tile at 60 ticks/sec, 0.533 s.
+/// Folded onto this game's 25 ticks/sec that is 13.3; the
+/// glide runs at 13 ticks per tile, linear.
+pub const STEP_TICKS: u64 = 13;
+
+/// One tile-to-tile glide segment, in core design space (the
+/// shell projects through `delver_ground`). Linear by spec:
+/// the interpolation is the motion; the gait rides it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    pub from: (f32, f32),
+    pub to: (f32, f32),
+    pub start: u64,
+    pub dur: u64,
+    pub active: bool,
+}
+
+impl Glide {
+    /// A glide at rest at the origin; the shell seeds it with
+    /// the delver's first observed position.
+    pub const REST: Self = Self {
+        from: (0.0, 0.0),
+        to: (0.0, 0.0),
+        start: 0,
+        dur: 0,
+        active: false,
+    };
+
+    /// The glide's position at a tick: linear between the
+    /// segment ends, clamped at both.
+    pub fn at(&self, tick: u64) -> (f32, f32) {
+        if !self.active || self.dur == 0 {
+            return self.to;
+        }
+        let p = (tick.saturating_sub(self.start) as f32 / self.dur as f32).clamp(0.0, 1.0);
+        (
+            lerp(self.from.0, self.to.0, p),
+            lerp(self.from.1, self.to.1, p),
+        )
+    }
+
+    /// Segment progress 0..1 (1 once arrived or at rest).
+    pub fn progress(&self, tick: u64) -> f32 {
+        if !self.active || self.dur == 0 {
+            return 1.0;
+        }
+        (tick.saturating_sub(self.start) as f32 / self.dur as f32).clamp(0.0, 1.0)
+    }
+
+    /// Whether the segment has run its course by a tick.
+    pub fn done(&self, tick: u64) -> bool {
+        !self.active || tick >= self.start + self.dur
+    }
+}
+
+/// The lantern's performed pose: the overlay cell is rotated
+/// about the hand pivot by `rot_deg`; `flip` mirrors the cell
+/// for the Left facing, whose hand is on the other side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LanternPose {
+    pub pivot: (f32, f32),
+    pub rot_deg: f32,
+    pub flip: bool,
+}
+
+/// A sheet figure's pose for one tick: the atlas cell to show
+/// and the whole-sprite transform to show it with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SheetPose {
+    pub root_dx: f32,
+    pub root_dy: f32,
+    pub root_sx: f32,
+    pub root_sy: f32,
+    pub root_rot_deg: f32,
+    pub cell: usize,
+    pub lantern: Option<LanternPose>,
+}
+
+/// The delver's performed height on stage, in room units: the
+/// same stature his part figure had, so the staging (grounds,
+/// camera framings) carries over unchanged.
+pub const DELVER_SHEET_H: f32 = 234.0;
+/// The keeper's performed height: her part figure's stature.
+pub const KEEPER_SHEET_H: f32 = 248.0;
+
+/// A sheet figure's cell size on stage for a performed
+/// height: the cell is 48x64 px, so width follows height.
+pub fn sheet_cell_size(kind: FigureKind) -> (f32, f32) {
+    let h = match kind {
+        FigureKind::Keeper => KEEPER_SHEET_H,
+        _ => DELVER_SHEET_H,
+    };
+    (h * 48.0 / 64.0, h)
+}
+
+/// The lantern's hand pivot in delver figure space (origin at
+/// the ground point, y up-negative): the token's lantern hangs
+/// from cell px (40.5, 35) — its handle top — and the cell
+/// maps to figure space at DELVER_SHEET_H / 64 units per px,
+/// centred on the ground point.
+const LANTERN_PIVOT: (f32, f32) = (16.5 * DELVER_SHEET_H / 64.0, -29.0 * DELVER_SHEET_H / 64.0);
+
+/// The settle offsets (dip, squash) `s` ticks after a stop:
+/// the part delver's table, shared so both gaits land alike.
+fn settle_offsets(since: Option<u64>) -> (f32, f32) {
+    since.map_or((0.0, 1.0), |s| {
+        if s < SETTLE_BOB.len() as u64 {
+            let i = s as usize;
+            (SETTLE_BOB[i], SETTLE_SY[i])
+        } else {
+            (0.0, 1.0)
+        }
+    })
+}
+
+/// A damped oscillation answering a turn or stop event:
+/// swings out, rings down over ~28 ticks, gone by then. The
+/// closed form keeps it a pure function of the event stamp.
+fn ring(age: u64, dir: f32, amp: f32) -> f32 {
+    if age >= 28 {
+        return 0.0;
+    }
+    let a = age as f32;
+    dir * amp * (a * 0.85).sin() * (-a / 6.5).exp()
+}
+
+/// The delver performed from his sheet: a two-beat bob synced
+/// to the tile glide (the pass frames crest it), anticipation
+/// into the first step, the settle table on arrival, breath
+/// and weight shift at rest, and the lantern swung on a lag
+/// behind every channel that moves him.
+pub fn evaluate_delver_sheet(input: &Perform) -> SheetPose {
+    let tick = input.tick;
+    let mw = if input.moving { 1.0 } else { 0.0 };
+    let phase = input.gait_permille as f32 / 1000.0;
+
+    // The cell: one full four-frame walk cycle per tile of
+    // glide (stride, pass, stride, pass — two steps), the
+    // two-frame idle breath at rest.
+    let cell = if input.moving {
+        let step = (u64::from(input.gait_permille) * sprites::WALK_FRAMES / 1000)
+            .min(sprites::WALK_FRAMES - 1);
+        sprites::frame_index(input.facing, (sprites::FIRST_WALK_COL + step) as usize)
+    } else {
+        sprites::idle_index(input.facing, tick)
+    };
+
+    // Two-beat bob: crests on the pass frames (phase .25/.75),
+    // grounded on the stride frames between them.
+    let bob_s = (TAU * phase).sin();
+    let bob = -4.5 * bob_s * bob_s * mw;
+    // Footfall squash on the stride frames (phase 0/.5).
+    let footfall = (0.5 + 0.5 * (TAU * 2.0 * phase).cos()) * mw;
+    // Anticipation: a crouch across the glide's first 3 ticks
+    // (120 ms at 25 ticks/sec — inside the 100-200 ms band).
+    let crouch = input
+        .since_move_start
+        .map_or(0.0, |s| if s < 3 { 1.0 - s as f32 / 3.0 } else { 0.0 });
+    let (settle_bob, settle_sy) = settle_offsets(input.since_move_stop);
+    // Idle channels: breath (period 83, as his part figure
+    // breathed) and the slow weight shift (period 211).
+    let breath_w = wave(tick, 83);
+    let shift = (tick % 211) as f32 / 211.0;
+    let mut sy = (1.0 - 0.045 * footfall) * (1.0 - 0.05 * crouch) * settle_sy;
+    sy *= 1.0 + 0.02 * (breath_w - 0.5) * 2.0 * (1.0 - mw);
+    let root_dy = bob + 3.5 * crouch + settle_bob + 1.9 * (breath_w - 0.5) * 2.0 * (1.0 - mw);
+    let root_dx = 2.4 * (shift * TAU).sin() * (1.0 - mw);
+    // Lean: the idle weight sway, plus the ring that answers
+    // a turn or a stop — the cloak's mass, carried whole-
+    // sprite because the cloak is baked into the sheet.
+    let mut rot = 1.1 * (shift * TAU + 0.6).sin() * (1.0 - mw);
+    if let Some((age, dir)) = input.turn {
+        rot += ring(age, dir, 3.4);
+    }
+
+    // The lantern: swung on a lag behind the bob while
+    // walking, dragged against travel on side facings, rung
+    // harder by a turn, breathing faintly at rest.
+    let mut swing = -6.0 * (TAU * 2.0 * phase - 1.05).sin() * mw;
+    swing += match input.facing {
+        Facing::Right => -5.0 * mw,
+        Facing::Left => 5.0 * mw,
+        _ => 0.0,
+    };
+    if let Some((age, dir)) = input.turn {
+        swing += ring(age, dir, 9.0);
+    }
+    swing += 1.3 * ((tick % 89) as f32 / 89.0 * TAU).sin() * (1.0 - mw);
+    let flip = input.facing == Facing::Left;
+    let pivot = if flip {
+        (-LANTERN_PIVOT.0, LANTERN_PIVOT.1)
+    } else {
+        LANTERN_PIVOT
+    };
+
+    SheetPose {
+        root_dx,
+        root_dy,
+        root_sx: 1.0 + (1.0 - sy) * 0.9,
+        root_sy: sy,
+        root_rot_deg: rot,
+        cell,
+        lantern: Some(LanternPose {
+            pivot,
+            rot_deg: swing.clamp(-15.0, 15.0),
+            flip,
+        }),
+    }
+}
+
+/// The keeper performed from the Oathwarden sheet: her
+/// 300-tick job cycle retained — the same beat boundaries as
+/// her part performance — with the channels a whole sprite
+/// can carry: lean toward the work on attend, an upright look
+/// out, a rise with overshoot on the demonstration, a weight
+/// shift on the return. Frame 1 is her settled frame, frame 0
+/// her standing frame; the breath rides both.
+pub fn evaluate_keeper_sheet_hub(input: &Perform) -> SheetPose {
+    let tick = input.tick;
+    let t = (tick % JOB_TICKS) as f32;
+    let w = job_weights(t);
+    // The demonstration: a rise that travels past its mark
+    // (easeOutBack) and settles, as her arm did.
+    let raise = ease_out_back(seg(t, 146.0, 168.0)) * (1.0 - seg(t, 200.0, 218.0));
+    // A reaction beat turns her out toward the delver.
+    let beat_env = input.beat.map_or(0.0, |b| {
+        let rel = (tick as i64 - b as i64) as f32;
+        bump(rel, 0.0, 40.0)
+    });
+    let breath_w = wave(tick, 75);
+    let sy = 1.0 + 0.022 * (breath_w - 0.5) * 2.0;
+    let frame = if w.attend + w.ret > w.look + w.demo && beat_env < 0.5 {
+        1
+    } else {
+        0
+    };
+    SheetPose {
+        root_dx: 3.0 * w.demo - 4.0 * w.ret + 1.5 * ((tick % 150) as f32 / 150.0 * TAU).sin(),
+        root_dy: 5.0 * w.attend - 2.0 * w.look + 2.5 * w.ret - 5.5 * raise
+            + 1.9 * (breath_w - 0.5) * 2.0,
+        root_sx: 1.0 + (1.0 - sy) * 0.9,
+        root_sy: sy,
+        root_rot_deg: 2.4 * w.attend - 0.8 * w.look - 1.2 * w.demo + 0.8 * w.ret - 2.2 * beat_env,
+        cell: sprites::oath_index(frame),
+        lantern: None,
+    }
+}
+
+/// The chamber job on the sheet: inspect the mechanism (lean
+/// in, settled frame), demonstrate at it (a rise; higher and
+/// held longer once the chamber is Diagnosed, when her target
+/// is the state plate), check the plate (a bow), return.
+pub fn evaluate_keeper_sheet_chamber(input: &Perform) -> SheetPose {
+    let tick = input.tick;
+    let t = (tick % JOB_TICKS) as f32;
+    let inspect = (1.0 - seg(t, 72.0, 88.0) + seg(t, 262.0, 282.0)).clamp(0.0, 1.0);
+    let demo = seg(t, 80.0, 96.0) - seg(t, 160.0, 178.0);
+    let plate = seg(t, 172.0, 188.0) - seg(t, 224.0, 242.0);
+    let raise = ease_out_back(seg(t, 92.0, 114.0)) * (1.0 - seg(t, 152.0, 170.0));
+    let (rise, lean) = if input.diagnosed {
+        (-6.5, -1.8)
+    } else {
+        (-5.0, -1.2)
+    };
+    let breath_w = wave(tick, 75);
+    let sy = 1.0 + 0.022 * (breath_w - 0.5) * 2.0;
+    let frame = if inspect + plate > demo { 1 } else { 0 };
+    SheetPose {
+        root_dx: 2.0 * demo + 3.0 * plate - 2.5 * inspect,
+        root_dy: 4.5 * inspect + rise * raise + 6.0 * plate + 1.9 * (breath_w - 0.5) * 2.0,
+        root_sx: 1.0 + (1.0 - sy) * 0.9,
+        root_sy: sy,
+        root_rot_deg: 2.8 * inspect + lean * raise - 0.8 * demo + 1.6 * plate,
+        cell: sprites::oath_index(frame),
+        lantern: None,
+    }
 }
 
 // ----------------------------------------------------------------
@@ -1663,6 +1965,33 @@ pub struct PartNode {
     pub base: bevy::color::Color,
 }
 
+/// Marks a figure root performed from a sprite sheet (scene
+/// R3-S2): the sheet system, not the part system, drives it.
+#[derive(Component, Clone, Copy)]
+pub struct SheetFigure;
+
+/// Which sheet layer a node carries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SheetRole {
+    /// The figure's own sheet cell.
+    Body,
+    /// The delver's lantern overlay cell.
+    Lantern,
+}
+
+/// Marks one sheet layer node of a sheet figure.
+#[derive(Component, Clone, Copy)]
+pub struct SheetNode {
+    pub slot: FigureSlot,
+    pub role: SheetRole,
+}
+
+/// Marks the stage's vista (far wall) image: the camera
+/// system drifts it at a fraction of the camera's own travel
+/// so the room has depth against the wall (scene R3-S2).
+#[derive(Component, Clone, Copy)]
+pub struct VistaNode;
+
 // ----------------------------------------------------------------
 // Tests. Half validation, half adversarial: a frozen job, a
 // sliding gait, a leaking loop seam or a hit map that drops a
@@ -1817,6 +2146,7 @@ mod tests {
             facing: Facing::Right,
             beat: None,
             diagnosed: false,
+            turn: None,
         }
     }
 
@@ -2028,6 +2358,188 @@ mod tests {
         assert_eq!(
             evaluate_hoard(HoardState::Exposed, 42),
             evaluate_hoard(HoardState::Exposed, 42)
+        );
+    }
+
+    // ------------------------------------------------------------
+    // Sheet figures (R3-S2). The same standard as the part
+    // tests: a frozen job, a sliding gait or a lantern that
+    // does not swing must fail here, not at the Owner's eye.
+    // ------------------------------------------------------------
+
+    #[test]
+    fn glide_is_linear_and_arrives() {
+        let g = Glide {
+            from: (100.0, 200.0),
+            to: (162.0, 200.0),
+            start: 50,
+            dur: STEP_TICKS,
+            active: true,
+        };
+        assert!(close(g.at(50).0, 100.0, 1e-4));
+        assert!(close(g.at(50 + STEP_TICKS).0, 162.0, 1e-4));
+        // Linear: 6 of 13 ticks along the 62-unit segment.
+        assert!(close(g.at(56).0, 100.0 + 62.0 * 6.0 / 13.0, 0.01));
+        assert!(!g.done(50 + STEP_TICKS - 1));
+        assert!(g.done(50 + STEP_TICKS));
+        // A rested glide reports its target, never its origin.
+        assert_eq!(Glide::REST.at(999), (0.0, 0.0));
+    }
+
+    #[test]
+    fn sheet_walk_cycles_all_four_frames_per_tile() {
+        let cols: Vec<usize> = [0u32, 250, 500, 750]
+            .iter()
+            .map(|&gait| {
+                evaluate_delver_sheet(&Perform {
+                    gait_permille: gait,
+                    facing: Facing::Down,
+                    ..walking(500, gait)
+                })
+                .cell
+            })
+            .collect();
+        assert_eq!(cols, vec![2, 3, 4, 5], "one tile, four frames");
+    }
+
+    #[test]
+    fn sheet_bob_crests_on_the_pass_frames() {
+        let dy = |gait: u32| {
+            evaluate_delver_sheet(&Perform {
+                gait_permille: gait,
+                ..walking(500, gait)
+            })
+            .root_dy
+        };
+        // Pass frames (gait 250/750) ride higher than the
+        // stride frames between them (0/500).
+        assert!(dy(250) < dy(0) - 2.0, "no crest at the pass: {}", dy(250));
+        assert!(dy(750) < dy(500) - 2.0);
+    }
+
+    #[test]
+    fn sheet_delver_anticipates_and_settles() {
+        let start = Perform {
+            since_move_start: Some(0),
+            ..walking(500, 0)
+        };
+        let mid = Perform {
+            since_move_start: Some(30),
+            ..walking(500, 0)
+        };
+        assert!(
+            evaluate_delver_sheet(&start).root_dy > evaluate_delver_sheet(&mid).root_dy + 1.5,
+            "no anticipation crouch into the first step"
+        );
+        let rested = Perform {
+            moving: false,
+            since_move_start: None,
+            since_move_stop: Some(40),
+            ..walking(500, 0)
+        };
+        let stop = Perform {
+            since_move_stop: Some(0),
+            ..rested
+        };
+        assert!(
+            evaluate_delver_sheet(&stop).root_dy > evaluate_delver_sheet(&rested).root_dy + 2.0,
+            "no settle dip on arrival"
+        );
+        let pose = evaluate_delver_sheet(&rested);
+        assert!(pose.root_dy.abs() < 2.6, "settle never comes to rest");
+    }
+
+    #[test]
+    fn sheet_lantern_swings_and_mirrors() {
+        let still = evaluate_delver_sheet(&Perform::idle(500));
+        let turned = evaluate_delver_sheet(&Perform {
+            turn: Some((3, 1.0)),
+            ..Perform::idle(500)
+        });
+        let l_still = still.lantern.expect("the delver carries a lantern");
+        let l_turn = turned.lantern.expect("the delver carries a lantern");
+        assert!(
+            (l_turn.rot_deg - l_still.rot_deg).abs() > 3.0,
+            "the lantern does not answer a turn: {} vs {}",
+            l_turn.rot_deg,
+            l_still.rot_deg
+        );
+        let left = evaluate_delver_sheet(&Perform {
+            facing: Facing::Left,
+            ..Perform::idle(500)
+        });
+        let l_left = left.lantern.expect("lantern");
+        assert!(l_left.flip, "left facing does not mirror the lantern");
+        assert!(close(l_left.pivot.0, -l_still.pivot.0, 1e-4));
+        // The swing is bounded: no tick of a hard ring may
+        // throw it past the clamp.
+        for age in 0..28 {
+            let p = evaluate_delver_sheet(&Perform {
+                turn: Some((age, 1.0)),
+                ..Perform::idle(500)
+            });
+            assert!(p.lantern.expect("lantern").rot_deg.abs() <= 15.0);
+        }
+    }
+
+    #[test]
+    fn sheet_keeper_job_visibly_changes_per_beat() {
+        // The Séraphine standard on the sheet: attend, look
+        // and demonstrate are three different performances.
+        let attend = evaluate_keeper_sheet_hub(&Perform::idle(35));
+        let look = evaluate_keeper_sheet_hub(&Perform::idle(112));
+        let demo = evaluate_keeper_sheet_hub(&Perform::idle(185));
+        for (name, x, y) in [
+            ("attend/look", &attend, &look),
+            ("look/demo", &look, &demo),
+            ("attend/demo", &attend, &demo),
+        ] {
+            let moved = (x.root_dy - y.root_dy).abs()
+                + (x.root_rot_deg - y.root_rot_deg).abs()
+                + (x.root_dx - y.root_dx).abs();
+            assert!(moved > 4.0, "{name}: posture barely changes ({moved})");
+        }
+        // Attend is the settled frame; the look stands.
+        assert_eq!(attend.cell, 1);
+        assert_eq!(look.cell, 0);
+        // The demonstration rises PAST its hold and settles.
+        let hold = evaluate_keeper_sheet_hub(&Perform::idle(190)).root_dy;
+        let mut peak = f32::MAX;
+        for t in 146..=168 {
+            peak = peak.min(evaluate_keeper_sheet_hub(&Perform::idle(t)).root_dy);
+        }
+        assert!(
+            peak < hold - 1.5,
+            "rise {peak} does not overshoot hold {hold}"
+        );
+    }
+
+    #[test]
+    fn sheet_keeper_job_closes_its_loop() {
+        let a = evaluate_keeper_sheet_hub(&Perform::idle(0));
+        let b = evaluate_keeper_sheet_hub(&Perform::idle(JOB_TICKS));
+        assert!(close(a.root_dx, b.root_dx, 1e-3));
+        assert!(close(a.root_dy, b.root_dy, 0.6), "breath phase may differ");
+        assert!(close(a.root_rot_deg, b.root_rot_deg, 1e-3));
+        assert_eq!(a.cell, b.cell);
+    }
+
+    #[test]
+    fn sheet_keeper_chamber_differs_and_diagnosed_rises_higher() {
+        let hub = evaluate_keeper_sheet_hub(&Perform::idle(100));
+        let chamber = evaluate_keeper_sheet_chamber(&Perform::idle(100));
+        let moved = (hub.root_dy - chamber.root_dy).abs()
+            + (hub.root_rot_deg - chamber.root_rot_deg).abs()
+            + (hub.root_dx - chamber.root_dx).abs();
+        assert!(moved > 2.0, "chamber job reads as the hub job ({moved})");
+        let plain = evaluate_keeper_sheet_chamber(&Perform::idle(150));
+        let diagnosed = evaluate_keeper_sheet_chamber(&Perform {
+            diagnosed: true,
+            ..Perform::idle(150)
+        });
+        assert!(
+            diagnosed.root_dy < plain.root_dy - 0.8,
+            "Diagnosed does not raise the demonstration"
         );
     }
 }

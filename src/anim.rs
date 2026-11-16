@@ -19,7 +19,7 @@ use bevy::prelude::*;
 
 use crate::game::{Overlay, Rect, Screen};
 use crate::sprites::Facing;
-use crate::stage::{CameraRig, StageHit};
+use crate::stage::{CameraRig, Glide, StageHit};
 
 /// The animation tick rate: 25 ticks per second, the TUI's.
 pub const TICKS_PER_SEC: u64 = 25;
@@ -37,7 +37,13 @@ pub const TRANSITION_TICKS: u64 = 20;
 pub const DOOR_TICKS: u64 = 12;
 
 /// How many motes drift in a scene room.
-pub const MOTE_COUNT: usize = 16;
+/// Motes in the far layer of a room's dust (scene R2).
+pub const MOTE_FAR_COUNT: usize = 16;
+/// Total motes per room: the far layer plus a near layer
+/// (indices MOTE_FAR_COUNT..MOTE_COUNT) that drifts slower
+/// and shines brighter — parallax inside the dust itself
+/// (scene R3-S2).
+pub const MOTE_COUNT: usize = 24;
 /// The field the motes drift through: the room's interior.
 pub const MOTE_FIELD: Rect = Rect::new(32.0, 92.0, 728.0, 542.0);
 
@@ -98,11 +104,20 @@ pub fn motes(tick: u64, field: Rect, count: usize) -> Vec<Mote> {
     }
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
+        let near = i >= MOTE_FAR_COUNT;
         let mut state = hash3(i as u64, 0xA17, 0);
         let x_permille = next_rand(&mut state) % 1000;
         let base_y = next_rand(&mut state) % 1000;
-        // Crossing period per mote: 600–1200 ticks (24–48 s).
-        let period = 600 + next_rand(&mut state) % 600;
+        // Crossing period per mote: 600–1200 ticks (24–48 s);
+        // the near layer crosses ~1.7x slower (it is closer,
+        // so its drift against the room reads larger per unit
+        // — the rates, not the sizes, carry the depth).
+        let base_period = 600 + next_rand(&mut state) % 600;
+        let period = if near {
+            base_period * 17 / 10
+        } else {
+            base_period
+        };
         let rise = (tick % period) * 1000 / period;
         let y_permille = (base_y + 1000 - rise) % 1000;
         // A slow side sway, ±3 units, phased per mote.
@@ -111,7 +126,7 @@ pub fn motes(tick: u64, field: Rect, count: usize) -> Vec<Mote> {
         out.push(Mote {
             x: field.x + x_permille as f32 * field.w / 1000.0 + sway,
             y: field.y + y_permille as f32 * field.h / 1000.0,
-            alpha: 0.18 + 0.5 * twinkle as f32 / 1000.0,
+            alpha: (0.18 + 0.5 * twinkle as f32 / 1000.0) * if near { 1.35 } else { 1.0 },
         });
     }
     out
@@ -123,6 +138,21 @@ pub fn motes(tick: u64, field: Rect, count: usize) -> Vec<Mote> {
 pub fn glow_alpha(tick: u64, phase: u64) -> f32 {
     let wave = triangle_permille(tick + phase, 50);
     0.3 + 0.35 * wave as f32 / 1000.0
+}
+
+/// A lamp's flicker factor at a tick: gentle variance around
+/// 1.0 (±7%), value noise smoothed over 9-tick cells so the
+/// light breathes unevenly rather than buzzing. The band and
+/// the smoothing are the OE-1b discipline: variance, never
+/// strobing (scene R3-S2).
+pub fn flicker(tick: u64, phase: u64) -> f32 {
+    let t = tick + phase;
+    let cell = t / 9;
+    let frac = (t % 9) as f32 / 9.0;
+    let a = hash3(cell, 0xF11C, phase) % 1000;
+    let b = hash3(cell + 1, 0xF11C, phase) % 1000;
+    let v = a as f32 + (b as f32 - a as f32) * frac;
+    0.93 + 0.14 * v / 1000.0
 }
 
 /// The keeper's idle sway: a one-unit rock and bob on a
@@ -241,6 +271,23 @@ pub struct StageState {
     pub move_stop: Option<u64>,
     pub last_px: (f32, f32),
     pub beat: Option<u64>,
+    /// The delver's presentation glide (scene R3-S2): chained
+    /// linear segments, cell to cell at the step rhythm, in
+    /// core design space. Seeded on the first stage frame.
+    pub glide: Glide,
+    /// The core cell the glide last targeted.
+    pub glide_cell: Option<(i32, i32)>,
+    /// The tick the current walk's first segment began.
+    pub walk_began: Option<u64>,
+    /// The tick the glide last came to rest.
+    pub rest_since: Option<u64>,
+    /// The facing the glide last travelled in (kept at rest).
+    pub face: Facing,
+    /// The last turn or stop event: (tick, signed direction).
+    pub turn: Option<(u64, f32)>,
+    /// A look target's facing for this frame, when a look
+    /// beat overrides the kept facing (the FOE lamp glance).
+    pub look: Option<Facing>,
 }
 
 impl Default for StageState {
@@ -257,6 +304,13 @@ impl Default for StageState {
             move_stop: None,
             last_px: (0.0, 0.0),
             beat: None,
+            glide: Glide::REST,
+            glide_cell: None,
+            walk_began: None,
+            rest_since: None,
+            face: Facing::Down,
+            turn: None,
+            look: None,
         }
     }
 }

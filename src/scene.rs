@@ -44,14 +44,17 @@
 
 use bevy::prelude::*;
 
-use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MoteNode};
+use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MOTE_FAR_COUNT, MoteNode};
 use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
     ArtAssets, Fonts, Pal, build_bottom, build_header, build_panel_header, spawn_box, spawn_button,
-    spawn_image, spawn_plate, spawn_text, spawn_text_centered, spawn_text_right,
+    spawn_image, spawn_plate, spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
 };
-use crate::stage::{self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, WorldNode};
+use crate::stage::{
+    self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, SheetFigure, SheetNode,
+    SheetRole, VistaNode, WorldNode,
+};
 use crate::state::{ChamberState, FoeState};
 
 // ---------------------------------------------------------------------------
@@ -361,10 +364,13 @@ pub(crate) fn door_open(game: &Game, key: DoorKey) -> bool {
 /// places them on the first animated frame.
 fn spawn_motes(commands: &mut Commands, stage: Entity) {
     for i in 0..MOTE_COUNT {
+        // The near layer (R3-S2) wears a larger grain; the
+        // field function gives it the slower, brighter drift.
+        let size = if i >= MOTE_FAR_COUNT { 6.0 } else { 4.0 };
         let mote = spawn_box(
             commands,
             stage,
-            Rect::new(32.0, 92.0, 4.0, 4.0),
+            Rect::new(32.0, 92.0, size, size),
             Some(Color::srgba_u8(255, 240, 200, 80)),
             None,
             2.0,
@@ -900,13 +906,18 @@ fn build_stage_world(commands: &mut Commands, stage_box: Entity, pal: &Pal) -> E
 /// lip. Boards, not a checkerboard: the floor plan is a stage,
 /// not a game board.
 fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &ArtAssets) {
-    spawn_image(
+    // The vista is overscanned past the room's edges (R3-S2):
+    // the camera system drifts it against the camera's travel
+    // for parallax, and the overscan keeps the drift from
+    // ever opening a gap at the wall's edges.
+    let vista = spawn_image(
         commands,
         world,
-        Rect::new(0.0, 0.0, 760.0, stage::BACK_Y),
+        Rect::new(-10.0, -4.0, 780.0, stage::BACK_Y + 8.0),
         art.vista.clone(),
         pal,
     );
+    commands.entity(vista).insert(VistaNode);
     // The wall's base line, where wall meets floor.
     spawn_box(
         commands,
@@ -957,6 +968,7 @@ fn build_figure(
     slot: FigureSlot,
     ground: (f32, f32),
     pal: &Pal,
+    art: &ArtAssets,
 ) -> Entity {
     let root = spawn_box(
         commands,
@@ -969,26 +981,72 @@ fn build_figure(
     commands
         .entity(root)
         .insert((FigureRoot { kind, slot, ground }, UiTransform::IDENTITY));
-    for (index, def) in stage::part_defs(kind).iter().enumerate() {
-        let color = role_color(def.role, pal);
-        let part = spawn_box(
-            commands,
-            root,
-            Rect::new(def.rect.0, def.rect.1, def.rect.2, def.rect.3),
-            Some(color),
-            None,
-            def.radius,
-        );
-        commands.entity(part).insert((
-            PartNode {
+    if kind == FigureKind::Hoard {
+        // The Hoard has no sheet: it stays a part figure, an
+        // engine assembled from boxes, performed as before.
+        for (index, def) in stage::part_defs(kind).iter().enumerate() {
+            let color = role_color(def.role, pal);
+            let part = spawn_box(
+                commands,
+                root,
+                Rect::new(def.rect.0, def.rect.1, def.rect.2, def.rect.3),
+                Some(color),
+                None,
+                def.radius,
+            );
+            commands.entity(part).insert((
+                PartNode {
+                    slot,
+                    index,
+                    base: color,
+                },
+                UiTransform::IDENTITY,
+            ));
+        }
+    } else {
+        build_sheet_figure(commands, root, kind, slot, art, pal);
+    }
+    root
+}
+
+/// One sheet figure (scene R3-S2): the body cell centred on
+/// the ground point, feet on the ground line, and — for the
+/// delver — the lantern overlay cell registered to the same
+/// rect, swung by the sheet system about the hand pivot. The
+/// builders place the rest pose; the shell performs it.
+fn build_sheet_figure(
+    commands: &mut Commands,
+    root: Entity,
+    kind: FigureKind,
+    slot: FigureSlot,
+    art: &ArtAssets,
+    pal: &Pal,
+) {
+    let (w, h) = stage::sheet_cell_size(kind);
+    let cell = Rect::new(-w / 2.0, -h, w, h);
+    let (image, layout) = match kind {
+        FigureKind::Keeper => (art.oathwarden.clone(), art.oathwarden_atlas.clone()),
+        _ => (art.delver.clone(), art.delver_atlas.clone()),
+    };
+    let body = spawn_sheet_image(commands, root, cell, image, Some(layout), pal);
+    commands.entity(body).insert((
+        SheetNode {
+            slot,
+            role: SheetRole::Body,
+        },
+        UiTransform::IDENTITY,
+    ));
+    commands.entity(root).insert(SheetFigure);
+    if kind == FigureKind::Delver {
+        let lantern = spawn_sheet_image(commands, root, cell, art.lantern.clone(), None, pal);
+        commands.entity(lantern).insert((
+            SheetNode {
                 slot,
-                index,
-                base: color,
+                role: SheetRole::Lantern,
             },
             UiTransform::IDENTITY,
         ));
     }
-    root
 }
 
 /// One doorway on the back wall: a framed opening with its
@@ -1068,6 +1126,7 @@ fn build_stage_camp(
     spec: &SceneSpec,
     pal: &Pal,
     fonts: &Fonts,
+    art: &ArtAssets,
 ) {
     let room = game::rects::ROOM;
     let (sx, sy) = stage::stone_ground(room);
@@ -1090,6 +1149,7 @@ fn build_stage_camp(
         FigureSlot::Keeper,
         stage::keeper_ground(room),
         pal,
+        art,
     );
     spawn_box(
         commands,
@@ -1216,7 +1276,7 @@ fn build_stage_hub_room(
     for door in &spec.doors {
         build_doorway(commands, world, door, pal, fonts);
     }
-    build_stage_camp(commands, world, spec, pal, fonts);
+    build_stage_camp(commands, world, spec, pal, fonts, art);
     build_figure(
         commands,
         world,
@@ -1224,6 +1284,7 @@ fn build_stage_hub_room(
         FigureSlot::Delver,
         stage::delver_ground(game.player_px(), game::rects::ROOM).0,
         pal,
+        art,
     );
     spawn_motes(commands, stage_box);
     spawn_text(
@@ -1341,6 +1402,7 @@ pub(crate) fn build_stage_chamber_room(
         FigureSlot::ChamberKeeper,
         (mx - 218.0, my + 2.0),
         pal,
+        art,
     );
     build_inscription_stage(commands, world, pal, fonts, spec.inscription_title);
     build_figure(
@@ -1350,6 +1412,7 @@ pub(crate) fn build_stage_chamber_room(
         FigureSlot::Delver,
         stage::delver_ground(game.player_px(), game::rects::ROOM).0,
         pal,
+        art,
     );
     spawn_motes(commands, stage_box);
     spawn_text(
@@ -1401,6 +1464,7 @@ pub(crate) fn build_stage_foe_room(
         FigureSlot::Hoard,
         (mx, my),
         pal,
+        art,
     );
     spawn_text_centered(
         commands,
@@ -1439,6 +1503,7 @@ pub(crate) fn build_stage_foe_room(
         FigureSlot::Delver,
         stage::delver_ground(game.player_px(), game::rects::ROOM).0,
         pal,
+        art,
     );
     spawn_motes(commands, stage_box);
     spawn_text(
