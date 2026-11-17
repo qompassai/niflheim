@@ -34,6 +34,20 @@
 //! framed picture. The composer, the margin and the dialogue
 //! stand unchanged; the R2 room builders are superseded.
 //!
+//! R3-S4 scope (the setting, D-1639): the Owner's verdict walk
+//! ruled the idiom must carry the game's actual setting at
+//! every point — the figures were performed in a place that
+//! wasn't there. The builders below now dress every stage
+//! room as the floor's real setting: the vista held in the
+//! room's stone frame, doorways as stone-surrounded vault
+//! doors, a board floor with seams and joints over a stone
+//! sill, contact shadows at every ground point, and the
+//! mechanism standing in a stone alcove on a plinth, the
+//! same architecture in the chamber and the FOE's audit
+//! chamber. Existing estate art and composition only — the
+//! canon vista, the room's stone, the palette; no generated
+//! art, no new drawn frames.
+//!
 //! One derivation worth naming: `Game::cell_blocked` is private,
 //! so the floor plan is derived the way the TUI derives its
 //! room — an element stands where its layout rect puts it — and
@@ -900,11 +914,98 @@ fn build_stage_world(commands: &mut Commands, stage_box: Entity, pal: &Pal) -> E
     world
 }
 
+/// The vault stone the room's architecture is cut from: the
+/// same grey the camp stone and the inscription stone already
+/// wear, so the old furniture and the new architecture agree.
+const STONE: Color = Color::srgb_u8(140, 140, 148);
+
+/// A colour scaled toward black by `factor` (1.0 is the
+/// colour itself). Pure arithmetic on the sRGB channels —
+/// the setting's shading is scene data, identical every run.
+fn shade(color: Color, factor: f32) -> Color {
+    let c = color.to_srgba();
+    Color::srgba(
+        (c.red * factor).clamp(0.0, 1.0),
+        (c.green * factor).clamp(0.0, 1.0),
+        (c.blue * factor).clamp(0.0, 1.0),
+        c.alpha,
+    )
+}
+
+/// A standing figure's contact shadow: a low dark pool on
+/// the floor at its ground point, so the figure stands IN
+/// the room instead of floating over it. Spawned in the
+/// world before the figure's root is placed on it.
+fn spawn_ground_shadow(commands: &mut Commands, world: Entity, ground: (f32, f32), width: f32) {
+    spawn_box(
+        commands,
+        world,
+        Rect::new(ground.0 - width / 2.0, ground.1 - 5.0, width, 11.0),
+        Some(Color::srgba_u8(26, 20, 14, 84)),
+        None,
+        5.0,
+    );
+}
+
+/// The mechanism alcove: two stone piers and the lintel they
+/// carry, framing whatever stands at the mechanism ground —
+/// the chamber's housing, the Hoard in its audit chamber.
+/// One helper for both rooms, so the place persists.
+fn build_alcove(commands: &mut Commands, world: Entity, mx: f32, my: f32) {
+    for x in [mx - 228.0, mx + 206.0] {
+        spawn_box(
+            commands,
+            world,
+            Rect::new(x, my - 326.0, 22.0, 332.0),
+            Some(STONE),
+            None,
+            0.0,
+        );
+    }
+    spawn_box(
+        commands,
+        world,
+        Rect::new(mx - 228.0, my - 326.0, 456.0, 18.0),
+        Some(shade(STONE, 0.9)),
+        None,
+        0.0,
+    );
+    spawn_box(
+        commands,
+        world,
+        Rect::new(mx - 228.0, my - 308.0, 456.0, 3.0),
+        Some(shade(STONE, 0.7)),
+        None,
+        0.0,
+    );
+}
+
+/// The stone step at the mechanism ground's base, shared by
+/// the chamber's housing and the Hoard's plate.
+fn build_plinth(commands: &mut Commands, world: Entity, mx: f32, my: f32) {
+    spawn_box(
+        commands,
+        world,
+        Rect::new(mx - 220.0, my + 2.0, 440.0, 12.0),
+        Some(shade(STONE, 0.82)),
+        None,
+        0.0,
+    );
+}
+
 /// The world's set: canon N2b as the far wall — the vista IS
 /// the place now, unframed, behind the action — and a boarded
 /// floor in horizontal bands from the back lane to the fore
 /// lip. Boards, not a checkerboard: the floor plan is a stage,
 /// not a game board.
+///
+/// R3-S4: the room itself is dressed as the vault it is —
+/// the vista held in a stone frame (a lintel beam across the
+/// wall's top, a pier at each side), the first floor band
+/// the wall's stone sill, and the boards given their seams
+/// and staggered joints, deepening toward the fore lip, so
+/// the floor reads as a surface in a place and not as
+/// striping behind the figures.
 fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &ArtAssets) {
     // The vista is overscanned past the room's edges (R3-S2):
     // the camera system drifts it against the camera's travel
@@ -918,6 +1019,35 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &Art
         pal,
     );
     commands.entity(vista).insert(VistaNode);
+    // The stone frame the room holds its vista in: a lintel
+    // beam across the top of the wall and a pier down each
+    // side, over the vista's overscanned edges.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(0.0, 0.0, 760.0, 18.0),
+        Some(shade(STONE, 0.92)),
+        None,
+        0.0,
+    );
+    spawn_box(
+        commands,
+        world,
+        Rect::new(0.0, 18.0, 760.0, 3.0),
+        Some(shade(STONE, 0.7)),
+        None,
+        0.0,
+    );
+    for x in [0.0, 744.0] {
+        spawn_box(
+            commands,
+            world,
+            Rect::new(x, 0.0, 16.0, stage::BACK_Y + 8.0),
+            Some(STONE),
+            None,
+            0.0,
+        );
+    }
     // The wall's base line, where wall meets floor.
     spawn_box(
         commands,
@@ -930,10 +1060,19 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &Art
     let mut y = stage::BACK_Y + 1.0;
     let mut band = 0;
     while y < 547.0 {
-        let fill = if band % 2 == 0 {
+        let base = if band % 2 == 0 {
             pal.floor_a
         } else {
             pal.floor_b
+        };
+        // The first band is the wall's stone sill; the boards
+        // below it deepen toward the fore lip, a fixed shade
+        // per band.
+        let depth = 1.0 - 0.028 * band as f32;
+        let fill = if band == 0 {
+            shade(STONE, 0.95)
+        } else {
+            shade(base, depth)
         };
         spawn_box(
             commands,
@@ -943,6 +1082,31 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &Art
             None,
             0.0,
         );
+        if band > 0 {
+            // The seam along the band's top edge and the
+            // joints staggered along it, placed by a fixed
+            // hash of the band index: the boards' structure.
+            let seam = shade(base, depth * 0.78);
+            spawn_box(
+                commands,
+                world,
+                Rect::new(8.0, y, 744.0, 2.0),
+                Some(seam),
+                None,
+                0.0,
+            );
+            for k in 0..3 {
+                let jx = 40.0 + ((band * 271 + k * 239) % 660) as f32;
+                spawn_box(
+                    commands,
+                    world,
+                    Rect::new(jx, y + 2.0, 2.0, 45.0),
+                    Some(seam),
+                    None,
+                    0.0,
+                );
+            }
+        }
         y += 47.0;
         band += 1;
     }
@@ -970,6 +1134,13 @@ fn build_figure(
     pal: &Pal,
     art: &ArtAssets,
 ) -> Entity {
+    if kind != FigureKind::Hoard {
+        // The Hoard stands on its plate; the sheet figures
+        // get a contact shadow at their ground point, so
+        // they stand in the room (R3-S4).
+        let (cell_w, _) = stage::sheet_cell_size(kind);
+        spawn_ground_shadow(commands, world, ground, cell_w * 0.92);
+    }
     let root = spawn_box(
         commands,
         world,
@@ -1091,14 +1262,38 @@ fn build_doorway(
     } else {
         (2.0, pal.edge)
     };
-    spawn_box(commands, world, frame, Some(pal.card), Some(edge), 0.0);
-    let recess = Rect::new(frame.x + 7.0, frame.y + 7.0, frame.w - 14.0, frame.h - 14.0);
+    // R3-S4: the doorway is a vault door set in the wall —
+    // a stone surround with its lintel, the leaf recessed
+    // deeper behind it, and a stone threshold at its foot.
+    spawn_box(commands, world, frame, Some(STONE), Some(edge), 0.0);
+    spawn_box(
+        commands,
+        world,
+        Rect::new(frame.x + 5.0, frame.y + 5.0, frame.w - 10.0, 9.0),
+        Some(shade(STONE, 0.78)),
+        None,
+        0.0,
+    );
+    let recess = Rect::new(
+        frame.x + 11.0,
+        frame.y + 11.0,
+        frame.w - 22.0,
+        frame.h - 22.0,
+    );
     spawn_box(commands, world, recess, Some(pal.floor_b), None, 0.0);
     let leaf = spawn_box(commands, world, recess, Some(pal.panel), None, 0.0);
     commands.entity(leaf).insert(DoorLeafNode {
         key: door.key,
         base: recess,
     });
+    spawn_box(
+        commands,
+        world,
+        Rect::new(frame.x - 3.0, frame.y + frame.h - 5.0, frame.w + 6.0, 7.0),
+        Some(shade(STONE, 0.8)),
+        None,
+        0.0,
+    );
     spawn_text_centered(
         commands,
         world,
@@ -1175,6 +1370,17 @@ fn build_stage_camp(
         pal,
         art,
     );
+    // The dais's stone apron: the step the camp stands on
+    // (R3-S4), wider than the dais so the stone meets the
+    // boards as a step, not a slab dropped on them.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 70.0, sy + 12.0, 140.0, 10.0),
+        Some(shade(STONE, 0.85)),
+        None,
+        0.0,
+    );
     spawn_box(
         commands,
         world,
@@ -1212,6 +1418,21 @@ fn build_inscription_stage(
         sy - stage::INSCRIPTION_H,
         stage::INSCRIPTION_W,
         stage::INSCRIPTION_H,
+    );
+    // The stone's base slab (R3-S4): it stands on the floor,
+    // it does not hover over the boards.
+    spawn_box(
+        commands,
+        world,
+        Rect::new(
+            sx - stage::INSCRIPTION_W / 2.0 - 10.0,
+            sy - 3.0,
+            stage::INSCRIPTION_W + 20.0,
+            9.0,
+        ),
+        Some(shade(STONE, 0.8)),
+        None,
+        0.0,
     );
     spawn_box(
         commands,
@@ -1339,6 +1560,8 @@ fn build_stage_mechanism(
     spec: &ChamberSpec,
 ) {
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
+    // The housing stands in the vault's stone alcove (R3-S4).
+    build_alcove(commands, world, mx, my);
     let housing = Rect::new(mx - 190.0, my - 300.0, 380.0, 300.0);
     spawn_box(
         commands,
@@ -1401,6 +1624,8 @@ fn build_stage_mechanism(
         pal.ink_dim,
         fonts,
     );
+    // The housing's stone step (R3-S4).
+    build_plinth(commands, world, mx, my);
 }
 
 /// One Floor 1 chamber as a stage: the mechanism, the keeper
@@ -1472,6 +1697,10 @@ pub(crate) fn build_stage_foe_room(
     let world = build_stage_world(commands, stage_box, pal);
     build_stage_base(commands, world, pal, art);
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
+    // The audit chamber is the same vault (R3-S4): the
+    // Hoard stands in the stone alcove, on the shared step.
+    build_alcove(commands, world, mx, my);
+    build_plinth(commands, world, mx, my);
     // The ground plate the Hoard stands on.
     spawn_box(
         commands,
@@ -1712,5 +1941,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Validation (R3-S4): the setting's shading is pure
+    /// scene data — a factor of 1.0 is the colour itself, a
+    /// smaller factor scales every channel and keeps the
+    /// alpha, and the same inputs give the same colour on
+    /// every run.
+    #[test]
+    fn shade_scales_channels_and_keeps_alpha() {
+        let c = Color::srgba(0.8, 0.6, 0.4, 0.5);
+        assert_eq!(shade(c, 1.0).to_srgba(), c.to_srgba());
+        let half = shade(c, 0.5).to_srgba();
+        assert!((half.red - 0.4).abs() < 1e-6);
+        assert!((half.green - 0.3).abs() < 1e-6);
+        assert!((half.blue - 0.2).abs() < 1e-6);
+        assert!((half.alpha - 0.5).abs() < 1e-6);
+        assert_eq!(shade(c, 0.78).to_srgba(), shade(c, 0.78).to_srgba());
+    }
+
+    /// Adversarial (R3-S4): an over-unity factor clamps at
+    /// the channel ceiling instead of wrapping, and a zero
+    /// factor gives black with the alpha intact — the
+    /// setting's arithmetic can never produce an invalid
+    /// colour.
+    #[test]
+    fn shade_clamps_and_zeroes_safely() {
+        let c = Color::srgba(0.9, 0.5, 0.1, 0.25);
+        let over = shade(c, 1.5).to_srgba();
+        assert!((over.red - 1.0).abs() < 1e-6);
+        assert!((over.green - 0.75).abs() < 1e-6);
+        assert!((over.alpha - 0.25).abs() < 1e-6);
+        let zero = shade(c, 0.0).to_srgba();
+        assert_eq!(zero.red, 0.0);
+        assert_eq!(zero.green, 0.0);
+        assert_eq!(zero.blue, 0.0);
+        assert!((zero.alpha - 0.25).abs() < 1e-6);
     }
 }
