@@ -1021,11 +1021,16 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &Art
     commands.entity(vista).insert(VistaNode);
     // The stone frame the room holds its vista in: a lintel
     // beam across the top of the wall and a pier down each
-    // side, over the vista's overscanned edges.
+    // side, over the vista's overscanned edges. The beam is
+    // cut deep — the stage camera's framing crops the room's
+    // top edge at the hub's foci, and a shallow beam never
+    // entered the frame there (measured on the first R3-S4
+    // captures); at this depth its lower course and shadow
+    // line show at every focus.
     spawn_box(
         commands,
         world,
-        Rect::new(0.0, 0.0, 760.0, 18.0),
+        Rect::new(0.0, 0.0, 760.0, 40.0),
         Some(shade(STONE, 0.92)),
         None,
         0.0,
@@ -1033,7 +1038,7 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &Art
     spawn_box(
         commands,
         world,
-        Rect::new(0.0, 18.0, 760.0, 3.0),
+        Rect::new(0.0, 40.0, 760.0, 3.0),
         Some(shade(STONE, 0.7)),
         None,
         0.0,
