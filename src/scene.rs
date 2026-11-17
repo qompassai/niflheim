@@ -48,6 +48,28 @@
 //! canon vista, the room's stone, the palette; no generated
 //! art, no new drawn frames.
 //!
+//! R3-S5 scope (this rung, Owner verdict D-1655): the R3-S4
+//! setting is sent back — S0 FAIL at the Owner's eye, "the
+//! setting isn't there." The composition was spatially
+//! incoherent: the town vista filled the wall band as a
+//! backdrop while the vault's doors stood in the same plane,
+//! so an exterior and an interior occupied one surface and
+//! the room never resolved into a room. The cure is
+//! compositional, in `build_stage_base`: the vista leaves
+//! the three interiors entirely (no aperture in these rooms
+//! can carry it honestly — the hub wall is a door wall, the
+//! chamber and foe walls are alcove walls, and the painting
+//! depicts the vault building's own exterior, so even a
+//! framed window of it would show the room's own building
+//! standing outside itself); the wall becomes the vault's
+//! own stone — a coursed ashlar field a shade step below
+//! the door surrounds and alcove piers, so the doors read
+//! as openings set INTO a wall and the architecture stands
+//! proud of it. The vista keeps its one honest use, the
+//! title screen's framed plate (shell). One volume language
+//! across hub, chamber, and foe room (S13 stands); no image
+//! generator is used.
+//!
 //! One derivation worth naming: `Game::cell_blocked` is private,
 //! so the floor plan is derived the way the TUI derives its
 //! room — an element stands where its layout rect puts it — and
@@ -63,11 +85,11 @@ use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
     ArtAssets, Fonts, Pal, build_bottom, build_header, build_panel_header, spawn_box, spawn_button,
-    spawn_image, spawn_plate, spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
+    spawn_plate, spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
 };
 use crate::stage::{
     self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, SheetFigure, SheetNode,
-    SheetRole, VistaNode, WorldNode,
+    SheetRole, WorldNode,
 };
 use crate::state::{ChamberState, FoeState};
 
@@ -993,42 +1015,88 @@ fn build_plinth(commands: &mut Commands, world: Entity, mx: f32, my: f32) {
     );
 }
 
-/// The world's set: canon N2b as the far wall — the vista IS
-/// the place now, unframed, behind the action — and a boarded
-/// floor in horizontal bands from the back lane to the fore
-/// lip. Boards, not a checkerboard: the floor plan is a stage,
-/// not a game board.
+/// The world's set: the vault's own stone wall — a coursed
+/// ashlar field under a deep architrave beam, piers at the
+/// sides — and a boarded floor in horizontal bands from the
+/// back lane to the fore lip. Boards, not a checkerboard:
+/// the floor plan is a stage, not a game board.
 ///
-/// R3-S4: the room itself is dressed as the vault it is —
-/// the vista held in a stone frame (a lintel beam across the
-/// wall's top, a pier at each side), the first floor band
-/// the wall's stone sill, and the boards given their seams
-/// and staggered joints, deepening toward the fore lip, so
-/// the floor reads as a surface in a place and not as
-/// striping behind the figures.
-fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal, art: &ArtAssets) {
-    // The vista is overscanned past the room's edges (R3-S2):
-    // the camera system drifts it against the camera's travel
-    // for parallax, and the overscan keeps the drift from
-    // ever opening a gap at the wall's edges.
-    let vista = spawn_image(
-        commands,
-        world,
-        Rect::new(-10.0, -4.0, 780.0, stage::BACK_Y + 8.0),
-        art.vista.clone(),
-        pal,
-    );
-    commands.entity(vista).insert(VistaNode);
-    // The stone frame the room holds its vista in: a lintel
-    // beam across the top of the wall and a pier down each
-    // side, over the vista's overscanned edges. The beam is
-    // cut deep — the stage camera's framing crops the room's
-    // top edge at the hub's foci (some 41 units, measured on
-    // the first R3-S4 captures against the door frames), and
-    // a shallow beam never entered the frame there; at this
-    // depth its lower course and shadow line show at every
-    // focus, and in the chamber and the foe room, whose foci
-    // sit higher, it reads as the vault's deep architrave.
+/// R3-S4 dressed this base with the vista held in a stone
+/// frame; the Owner's verdict on that rung (D-1655) is that
+/// the composition was spatially incoherent — an exterior
+/// backdrop and the room's interior architecture on one
+/// plane — and the setting never resolved. R3-S5: the wall
+/// IS the setting. The vista appears in no interior frame:
+/// no aperture in these rooms carries it honestly (the hub
+/// wall is a door wall, the chamber and foe walls are
+/// alcove walls, and the painting depicts this building's
+/// own exterior, so even a framed window of it would show
+/// the room's own building standing outside itself); its
+/// honest place is the title screen's framed plate. The
+/// doors and the alcove are set INTO this wall plane at its
+/// own depth, their stone a shade step proud of the field,
+/// and the boards are given their seams and staggered
+/// joints, deepening toward the fore lip, so the floor
+/// reads as a surface in a place and not as striping behind
+/// the figures.
+fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal) {
+    // The wall field: ashlar courses of 26 units, a seam
+    // line between courses and three staggered joints per
+    // course, placed by the same fixed hash discipline as
+    // the floor boards below (different multipliers, so the
+    // wall's joints never mirror the floor's). The field
+    // sits a shade step below the beam and two below the
+    // door surrounds and alcove piers, so the architecture
+    // reads proud of the wall it is set in.
+    let mut cy = 0.0;
+    let mut course = 0;
+    while cy < stage::BACK_Y {
+        let h = (stage::BACK_Y - cy).min(26.0);
+        let tint = if course % 2 == 0 { 0.88 } else { 0.845 };
+        spawn_box(
+            commands,
+            world,
+            Rect::new(0.0, cy, 760.0, h),
+            Some(shade(STONE, tint)),
+            None,
+            0.0,
+        );
+        if course > 0 {
+            spawn_box(
+                commands,
+                world,
+                Rect::new(0.0, cy, 760.0, 2.0),
+                Some(shade(STONE, 0.7)),
+                None,
+                0.0,
+            );
+        }
+        if h >= 12.0 {
+            for k in 0..3 {
+                let jx = 40.0 + ((course * 173 + k * 281) % 660) as f32;
+                spawn_box(
+                    commands,
+                    world,
+                    Rect::new(jx, cy + 2.0, 2.0, h - 2.0),
+                    Some(shade(STONE, 0.74)),
+                    None,
+                    0.0,
+                );
+            }
+        }
+        cy += h;
+        course += 1;
+    }
+    // The architrave the wall carries: a beam course across
+    // its top and a pier down each side. The beam is cut
+    // deep — the stage camera's framing crops the room's
+    // top edge at the hub's foci (some 41 units, measured
+    // on the first R3-S4 captures against the door frames),
+    // and a shallow beam never entered the frame there; at
+    // this depth its lower course and shadow line show at
+    // every focus, and in the chamber and the foe room,
+    // whose foci sit higher, it reads as the vault's deep
+    // architrave.
     spawn_box(
         commands,
         world,
@@ -1524,7 +1592,7 @@ fn build_stage_hub_room(
     stage_box: Entity,
 ) {
     let world = build_stage_world(commands, stage_box, pal);
-    build_stage_base(commands, world, pal, art);
+    build_stage_base(commands, world, pal);
     for door in &spec.doors {
         build_doorway(commands, world, door, pal, fonts);
     }
@@ -1648,7 +1716,7 @@ pub(crate) fn build_stage_chamber_room(
     stage_box: Entity,
 ) {
     let world = build_stage_world(commands, stage_box, pal);
-    build_stage_base(commands, world, pal, art);
+    build_stage_base(commands, world, pal);
     build_stage_mechanism(commands, world, pal, fonts, spec);
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
     build_figure(
@@ -1702,7 +1770,7 @@ pub(crate) fn build_stage_foe_room(
     stage_box: Entity,
 ) {
     let world = build_stage_world(commands, stage_box, pal);
-    build_stage_base(commands, world, pal, art);
+    build_stage_base(commands, world, pal);
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
     // The audit chamber is the same vault (R3-S4): the
     // Hoard stands in the stone alcove, on the shared step.
