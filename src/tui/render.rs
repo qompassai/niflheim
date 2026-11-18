@@ -589,6 +589,9 @@ fn draw_room_panel(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal, wide:
             meta.room.to_string(),
             Style::default().fg(pal.dim),
         )));
+        if let Some(line) = case_line(game, floor, index) {
+            lines.push(Line::from(Span::styled(line, Style::default().fg(pal.dim))));
+        }
     } else if is_foe(game.screen) {
         lines.push(Line::from(Span::styled(
             foe_name(floor),
@@ -693,6 +696,30 @@ fn keeper_name(floor: usize) -> String {
 }
 
 /// The current FOE's state, in words.
+/// A converted chamber's case line (chamber battle
+/// programme): the fight's tracks in Dynamic, the proof's
+/// standing in Judged — where the chamber has a case at all.
+fn case_line(game: &Game, floor: usize, chamber: usize) -> Option<String> {
+    let (satisfied, total) = game.expedition.case_elements(floor, chamber)?;
+    if game.expedition.settings.combat_mode == crate::core::CombatMode::Dynamic {
+        let snap = game.case_snapshot(floor, chamber)?;
+        if snap.broken {
+            Some(format!(
+                "The case is broken — {satisfied}/{total} elements stand."
+            ))
+        } else {
+            Some(format!(
+                "The case: ward {}/{} · advance {} · poise {} — {}/{} elements stand.",
+                snap.ward, snap.ward_max, snap.advance, snap.poise, satisfied, total
+            ))
+        }
+    } else {
+        Some(format!(
+            "The case stands: {satisfied}/{total} elements satisfied."
+        ))
+    }
+}
+
 fn foe_state_line(game: &Game) -> String {
     let exp = &game.expedition;
     let state = foe_state_of(exp, floor_of(game.screen));

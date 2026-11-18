@@ -4086,6 +4086,41 @@ pub const FOE_BEHAVIOURS: [FoeBehaviour; 12] = [
     },
 ];
 
+/// Floor 1 Chamber 1's case row — the Issue Desk's flawed
+/// plan, personified (chamber battle programme, Owner ruling
+/// 2026-11-18; PROGRAMME.md §9). Nine elements — eight packing
+/// items and the toll — at ten ward apiece. The case presses
+/// gentler than its floor's FOE, per the programme's bound: one
+/// advance per beat, a twelve-point surge on a wrong act, ten
+/// poise per full advance. `foe_damage` is the case's strike
+/// when its advance fills; `reseal_on_surge` is 0 because a
+/// case's ward is derived from its proof's standing, which
+/// subsumes resealing (PROGRAMME.md §3.3).
+const CASE_BEHAVIOUR_F1C1: FoeBehaviour = FoeBehaviour {
+    posture: Posture::Examiner,
+    ward_max: 90,
+    advance_per_beat: 1,
+    advance_per_beat_phase2: 1,
+    surge: 12,
+    surge_phase2: 12,
+    foe_damage: 10,
+    case_strike: 10,
+    embolden_step: 1,
+    reseal_on_surge: 0,
+};
+
+/// A chamber's case row (chamber battle programme): the fight
+/// the chamber's proof is performed as, or `None` until the
+/// chamber's rung authors its row. Floors and chambers are
+/// addressed as the state layer addresses them — floor
+/// 1-based, chamber 0-based.
+pub fn case_behaviour(floor: usize, chamber: usize) -> Option<&'static FoeBehaviour> {
+    match (floor, chamber) {
+        (1, 0) => Some(&CASE_BEHAVIOUR_F1C1),
+        _ => None,
+    }
+}
+
 /// The staff's issue-rule card, as the repair rewrites it:
 /// three lines, three phrasings each, exactly one checkable
 /// truth per line.

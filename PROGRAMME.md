@@ -187,6 +187,10 @@ The case seams (`state.rs`, mirroring `combat_beat` /
   proof's state, never of the player's click history.
 - **Engagement** begins at the first judged act — not on entry, not
   on reading the desk. A player who only looks has no fight.
+  (`apply_event`'s Beat arm engages a fight by itself — the FOE's
+  design, whose screen is entered to fight — so the case seam
+  refuses beats until the case stands engaged; engagement itself is
+  set by the first referee event.)
 - **Beats** (`case_beat_update` in `game.rs`, paralleling
   `combat_beat_update`): Dynamic mode, the chamber's screen, the case
   engaged and unbroken, no modal overlay — the case presses: advance
@@ -290,12 +294,23 @@ Per chamber, at its rung:
   `grep -rn "pal.panel\|rects::PANEL" src/` returns only the palette
   definition's removal commit — i.e., no uses remain.
 
-**Stage hit map:** the pilot does **not** add stations to
-`stage::hit_map`. The hit map names world mechanisms (Desk, Stone)
-that pointer-walk and scene picking consult; the stations are
-layout-space widgets, exactly as the panel widgets were — they were
-never in the hit map. Desk and Stone are unchanged, so the stage
-probe's Chamber(0) section is expected byte-identical (§7).
+**Stage hit map:** the pilot registers its stations in
+`stage::hit_map` (`case_station_hits`). The panel widgets never
+needed this — they stood outside the room, where pointer input
+is not stage-translated — but a chamber's pointer input arrives
+camera-unprojected through `stage_to_core`, and an unregistered
+in-room control is unreachable by mouse: the click falls through
+to the floor mapping and walks the delver. (The first pilot
+design omitted the registration on the panel analogy; the first
+capture convicted it, and the registration is the cure.) Each
+station's hit rect is its design rect carried through the
+chamber camera's inverse — the stations are drawn in design
+space, so the hit region tracks the drawn region under the
+input transform, the same law the mechanism's stage-authored
+hit obeys — and its core is the design centre, which the layout
+hit-tests as the station. Desk and Stone are unchanged; the
+stage probe's Chamber(0) section gains exactly the station
+entries (§7).
 
 ## 6. Save format — the byte-shape change
 
@@ -303,15 +318,34 @@ Following the combat landing's precedent exactly:
 
 - `SaveFile` gains one field, after `combat`:
   `cases: CaseRecord`, with
-  `#[serde(default, skip_serializing_if = "case_record_is_pristine")]`.
+  `#[serde(default = "case_record_at_rest", skip_serializing_if =
+  "case_record_is_pristine")]`.
 - **A save with no case progress is byte-for-byte the pre-programme
-  save** (the field is omitted; `CaseRecord::new()` — all 60 fights
-  fresh — is pristine, including after Judged play, where cases never
-  move).
+  save** (the field is omitted). "Pristine" for a case record means
+  **at rest**, not fresh: each authored case rests with its initially
+  satisfied elements already struck (§3.3), so the pristine value is
+  the at-rest record, computed once in the state layer — and the
+  serde default is that same at-rest record, so a pre-programme
+  save's missing field defaults to exactly what a fresh expedition
+  holds. Judged play never moves a case off rest.
 - **Save version stays 12.** No version bump: the field is additive
   with a default, as `combat` was.
 - **Old saves load:** a v12 save written before this programme has
-  no `cases` key; serde's default supplies a pristine record.
+  no `cases` key; serde's default supplies the at-rest record, and
+  at rest it stays. A load never invents fight state: the shipped
+  round trip (save → load → save) is byte-identical for every
+  save, Judged saves included, and that invariant outranks a
+  derived first impression. A chamber part-solved before the
+  programme therefore meets its case at the canonical rest; the
+  ward re-derives exactly at the player's first judged act in
+  the chamber, and the elements the face shows are read live
+  from the work at all times, so the pips are never stale —
+  only the pressure number waits for the first act. A programme
+  save's record is trusted verbatim (suspend-and-resume, DP-5).
+  (The pilot's first implementation derived wards at load; the
+  shipped `save_round_trips_byte_identically` gate convicted
+  it, and the migration was corrected to this shape before the
+  rung landed.)
 - **A save carrying case progress** serializes as
   `"cases":{"fights":[<FightState> × 60]}` with `FightState`'s
   existing field shape (the same object the `combat` field already
@@ -332,15 +366,26 @@ stage (`zz_stage_probe`, baseline
 hub-clicks (baseline
 `6597f81975779e97831681e91c232fdfd9ef2409fc2024480f6be4c84d591fe5`).
 
-**Pilot expectation: all three byte-identical.** The probe script
-enters Chamber 1, clicks the room (400,300 — no station stands
-there), and idles: no judged act occurs, the case never engages, the
-record stays pristine and is omitted from the save. The ruling
-*permits* two deltas — the pilot chamber's stage hit map, and the
-save migration — and the pilot is designed to need neither: stations
-are layout-space (§5), and engagement requires a judged act (§3.3).
-Each non-delta is recorded with its reason, per the ruling's
-discipline; a delta that *does* appear is a defect until explained.
+**Pilot expectation: the core and hub-clicks probes
+byte-identical; the stage probe re-baselines once, for the pilot
+chamber's hit registrations.** The core probe script enters
+Chamber 1, clicks the room (400,300 — no station stands there),
+and idles: no judged act occurs, the case never engages, the
+record stays at rest and is omitted from the save — byte-identical,
+as landed. The stage delta is the one the ruling permits, and the
+pilot does need it: a chamber's pointer input arrives
+camera-unprojected through `stage_to_core`, so a control drawn in
+the room is reachable by mouse only if the stage hit map
+registers it (the first pilot capture convicted the
+layout-space-only assumption — clicks on the stations fell
+through to the floor mapping and walked the delver). Rung 1
+therefore registers the pilot's stations in `stage::hit_map`
+(stage rects = the stations' design rects carried through the
+chamber camera's inverse, cores = their design centres), and the
+stage probe's Chamber(0) section gains exactly those entries —
+additions only, recorded in the rung report with old and new
+digests. Every other section, and the save migration's negative
+side, stays byte-identical.
 
 **New evidence, not a re-baseline:** a case probe (scripted Dynamic
 solve of F1C1: toggles + toll + file + seal, dumping `save_json`)
@@ -390,13 +435,19 @@ Room `rects::ROOM` = (16, 76, 760, 588). Stations (`geom::case_*`),
 all inside the room, none covering the core probe's click (400, 300)
 or the Desk (520, 208, 124, 124) / Stone:
 
-- Proof band (the desk's wants; click files the proof): (40, 400, 560, 36).
-- View tabs (packing / toll): (40 + view×148, 452, 140, 30).
-- Packing rows: two columns of four — (40 or 408, 492 + (i%4)×40,
-  328, 36); porter chips inside each row's east end (40×26).
-- Toll candidates: (40 or 408, 492 or 556, 328, 52).
-- Seal disc: (680, 340, 76, 76); confirm (472, 352, 140, 36);
-  cancel (472, 396, 140, 36) — shown only while armed.
+- Proof band (the desk's wants; a statement, not a control —
+  filing is the Prove verb, as on the panel it replaces):
+  (40, 392, 460, 32).
+- Porter legend (packing view, text): (40, 428).
+- View tabs (packing / toll): (40 + view×148, 446, 140, 30).
+- Packing rows: two columns of four — (40 or 408, 488 + (i%4)×40,
+  328, 36); porter chips inside each row's east end at
+  (row.x + 188 + porter×45, row.y + 5, 42, 26).
+- Toll: the keepers' lists as room text at (40, 488), 400 wide;
+  candidates stacked east of them — (472, 488 + i×40, 264, 36).
+- Seal disc: (664, 340, 76, 76); confirm (524, 344, 128, 34);
+  cancel (524, 386, 128, 34) — shown only while armed, west of
+  the seal, clear of the desk above and the proof band below.
 - Reset proof: (620, 88, 140, 30), the room's north-east corner.
 
 The mechanism face (stage space) carries the element pips and, in
@@ -410,8 +461,8 @@ Dynamic, the ward/advance/poise tracks (§5).
   is a tuning question for Rung 2 — the pilot does not invent a
   recovery rule.
 - **Transcript growth:** a long solving session appends per act;
-  the 256 cap already bounds it (oldest kept? — combat's existing
-  behaviour, inherited).
+  combat's existing 256 cap already bounds it (the oldest events
+  fall away past the cap), inherited unchanged.
 - **The keeper's stillness:** the apparition does not yet react to
   the fight (§5). The chamber may read quieter than the FOE screen
   until a later rung teaches it — accepted for the pilot, named so

@@ -969,6 +969,10 @@ pub struct Game {
     /// integer ticks it produces are state, and those live in
     /// the combat record, never here.
     beat_timer: f32,
+    /// The case beat timer (chamber battle programme):
+    /// transient, like `beat_timer`; the ticks it produces
+    /// live in the case record.
+    case_beat_timer: f32,
     /// The element the pointer went down on.
     pointer_hit: Option<El>,
     /// Whether the pointer is currently down.
@@ -1024,6 +1028,7 @@ impl Game {
             walk_dest: None,
             step_timer: 0.0,
             beat_timer: 0.0,
+            case_beat_timer: 0.0,
             pointer_hit: None,
             pointer_down: false,
             focus: None,
@@ -1344,6 +1349,17 @@ impl Game {
     /// module. Rung 1 exposes the state; Rung 2 renders it.
     pub fn fight_snapshot(&self, floor: usize) -> Option<crate::combat::FightSnapshot> {
         self.expedition.fight_snapshot(floor)
+    }
+
+    /// The case snapshot for `floor` (1-based) and `chamber`
+    /// (0-based): everything a shell may draw about the case,
+    /// computed in the combat module.
+    pub fn case_snapshot(
+        &self,
+        floor: usize,
+        chamber: usize,
+    ) -> Option<crate::combat::FightSnapshot> {
+        self.expedition.case_snapshot(floor, chamber)
     }
 
     /// Place the token at the current room's spawn.
@@ -2144,6 +2160,73 @@ pub mod geom {
         Rect::new(808.0 + view as f32 * 148.0, 196.0, 140.0, 30.0)
     }
 
+    /// Case stations (chamber battle programme, PROGRAMME.md
+    /// §9): Floor 1 Chamber 1's proof performed in the room,
+    /// where the cream panel stood aside. All inside
+    /// `rects::ROOM`, none covering the Desk, the Stone, or
+    /// the core probe's click point (400, 300).
+    ///
+    /// The case's proof band: the desk's wants, on the room's
+    /// south wall. A statement, not a control — the Prove
+    /// verb files, as on the panel it replaces.
+    pub fn case_slot() -> Rect {
+        Rect::new(40.0, 392.0, 460.0, 32.0)
+    }
+
+    /// A case view tab (0 packing, 1 toll), under the band.
+    pub fn case_tab(view: usize) -> Rect {
+        Rect::new(40.0 + view as f32 * 148.0, 446.0, 140.0, 30.0)
+    }
+
+    /// A packing row at the case stations: two columns of
+    /// four along the room's south floor.
+    pub fn case_row(index: usize) -> Rect {
+        Rect::new(
+            40.0 + (index / 4) as f32 * 368.0,
+            488.0 + (index % 4) as f32 * 40.0,
+            328.0,
+            36.0,
+        )
+    }
+
+    /// A porter chip within a case row's east end.
+    pub fn case_holder_btn(item: usize, porter: usize) -> Rect {
+        let row = case_row(item);
+        Rect::new(
+            row.x + 188.0 + porter as f32 * 45.0,
+            row.y + 5.0,
+            42.0,
+            26.0,
+        )
+    }
+
+    /// A toll candidate at the case stations: a stack east of
+    /// the keepers' lists.
+    pub fn case_toll_btn(index: usize) -> Rect {
+        Rect::new(472.0, 488.0 + index as f32 * 40.0, 264.0, 36.0)
+    }
+
+    /// The case's strike seal: a wax disc on the room's floor,
+    /// east of the desk.
+    pub fn case_seal() -> Rect {
+        Rect::new(664.0, 340.0, 76.0, 76.0)
+    }
+
+    /// Confirm the case's strike, west of the seal.
+    pub fn case_seal_confirm() -> Rect {
+        Rect::new(524.0, 344.0, 128.0, 34.0)
+    }
+
+    /// Stand the case's strike down, west of the seal.
+    pub fn case_seal_cancel() -> Rect {
+        Rect::new(524.0, 386.0, 128.0, 34.0)
+    }
+
+    /// Reset the case's proof, at the room's north-east corner.
+    pub fn case_reset() -> Rect {
+        Rect::new(620.0, 88.0, 140.0, 30.0)
+    }
+
     /// C1: a toll candidate button.
     pub fn toll_btn(index: usize) -> Rect {
         let (x, y) = match index {
@@ -2334,9 +2417,44 @@ impl Game {
         }
     }
 
+    /// Advance the case beat clock (chamber battle
+    /// programme): one beat per [`BEAT_SECONDS`] of display
+    /// time, only in Dynamic mode, only on a converted
+    /// chamber's screen, only while no freezing overlay
+    /// stands. The beat itself is the core's to refuse — a
+    /// case the player has not engaged by a judged act does
+    /// not tick. This timer is transient and is never saved.
+    fn case_beat_update(&mut self, dt: f32) {
+        if self.expedition.settings.combat_mode != crate::core::CombatMode::Dynamic {
+            self.case_beat_timer = 0.0;
+            return;
+        }
+        // The pilot's converted chamber; later rungs extend
+        // the match as their chambers convert.
+        let target = match self.screen {
+            Screen::Chamber(0) => Some((1, 0)),
+            _ => None,
+        };
+        let clock_runs =
+            target.is_some() && matches!(self.overlay, Overlay::None | Overlay::Editor);
+        if !clock_runs {
+            self.case_beat_timer = 0.0;
+            return;
+        }
+        self.case_beat_timer += dt;
+        while self.case_beat_timer >= BEAT_SECONDS {
+            self.case_beat_timer -= BEAT_SECONDS;
+            let (floor, chamber) = target.expect("clock runs only with a target");
+            if self.expedition.case_beat(floor, chamber) {
+                self.changed();
+            }
+        }
+    }
+
     /// Advance the token.
     pub fn update(&mut self, dt: f32) {
         self.combat_beat_update(dt);
+        self.case_beat_update(dt);
         if self.overlay != Overlay::None {
             return;
         }
@@ -7549,6 +7667,10 @@ impl Game {
                 self.say(StatusKind::Info, "The seal is stood down.");
             }
             El::HolderToggle(item, porter) => {
+                // The pilot case's judged act (chamber battle
+                // programme): a flip of the item's satisfaction,
+                // either way, is a referee event on the case.
+                let was_satisfied = self.expedition.c1_item_satisfied(item as usize);
                 let work = &mut self.expedition.chambers[0].work;
                 if let Some(mask) = work.assignments.get_mut(item as usize) {
                     *mask ^= 1 << porter;
@@ -7557,6 +7679,10 @@ impl Game {
                     work.packing_ok = false;
                     self.unfile(0);
                 }
+                let now_satisfied = self.expedition.c1_item_satisfied(item as usize);
+                if was_satisfied != now_satisfied {
+                    self.expedition.case_judged_act(1, 0, now_satisfied);
+                }
                 self.changed();
             }
             El::PanelTab(view) => {
@@ -7564,10 +7690,15 @@ impl Game {
                 self.bump();
             }
             El::TollChoice(choice) => {
+                let was_satisfied = self.expedition.c1_toll_satisfied();
                 self.expedition.chambers[0].work.toll_choice = Some(choice as usize);
                 if self.expedition.chambers[0].work.toll_ok {
                     self.expedition.chambers[0].work.toll_ok = false;
                     self.unfile(0);
+                }
+                let now_satisfied = self.expedition.c1_toll_satisfied();
+                if was_satisfied != now_satisfied {
+                    self.expedition.case_judged_act(1, 0, now_satisfied);
                 }
                 let count = content::TOLL_CANDIDATES[choice as usize];
                 self.say(
@@ -9773,9 +9904,18 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         Screen::Chamber(index) => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
-            els.push((El::ResetChamber, rects::RESET_BTN));
-            layout_chamber_panel(&mut els, game, index);
-            layout_seal(&mut els, game);
+            if index == 0 {
+                // The pilot case (chamber battle programme):
+                // every control stands in the room; the cream
+                // panel's geometry is not emitted at all.
+                els.push((El::ResetChamber, geom::case_reset()));
+                layout_case_panel(&mut els, game);
+                layout_case_seal(&mut els, game);
+            } else {
+                els.push((El::ResetChamber, rects::RESET_BTN));
+                layout_chamber_panel(&mut els, game, index);
+                layout_seal(&mut els, game);
+            }
         }
         Screen::Floor4Chamber(index) => {
             els.push((El::Desk, geom::desk()));
@@ -10096,6 +10236,40 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         }
     }
     over
+}
+
+/// The pilot case's stations (chamber battle programme):
+/// Floor 1 Chamber 1's panel elements, at room geometry —
+/// the same elements the panel carried, stood in the room.
+fn layout_case_panel(els: &mut Vec<(El, Rect)>, game: &Game) {
+    // The proof band itself carries no element — as on the
+    // panel it replaces, the band states and the Prove verb
+    // (its chip in the verb bar) files.
+    els.push((El::PanelTab(0), geom::case_tab(0)));
+    els.push((El::PanelTab(1), geom::case_tab(1)));
+    if game.c1_view == 0 {
+        for item in 0..content::PACK_ITEMS.len() {
+            for porter in 0..content::PORTERS.len() {
+                els.push((
+                    El::HolderToggle(item as u8, porter as u8),
+                    geom::case_holder_btn(item, porter),
+                ));
+            }
+        }
+    } else {
+        for choice in 0..content::TOLL_CANDIDATES.len() {
+            els.push((El::TollChoice(choice as u8), geom::case_toll_btn(choice)));
+        }
+    }
+}
+
+/// The pilot case's seal elements, at room geometry.
+fn layout_case_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
+    els.push((El::Seal, geom::case_seal()));
+    if game.armed == Some(ArmedFor::Chamber(0)) {
+        els.push((El::SealConfirm, geom::case_seal_confirm()));
+        els.push((El::SealCancel, geom::case_seal_cancel()));
+    }
 }
 
 /// The seal elements for the current screen, when relevant.
@@ -18528,5 +18702,109 @@ mod menu_tests {
         click(&mut game, El::TabMenu);
         click(&mut game, El::OverlayClose);
         assert_eq!(game.expedition.save_json().expect("save"), before);
+    }
+
+    /// A game standing in Floor 1 Chamber 1.
+    fn chamber_one() -> Game {
+        let mut game = Game::new();
+        game.activate(El::Begin);
+        game.activate(El::DoorChamber(0));
+        assert_eq!(game.screen, Screen::Chamber(0));
+        game
+    }
+
+    /// Validation (chamber battle programme): the pilot
+    /// chamber's layout stands wholly in the room — no element
+    /// reaches the cream panel's ground — while Chamber 2's
+    /// layout still stands on the panel, unconverted.
+    #[test]
+    fn case_layout_stands_in_the_room() {
+        let game = chamber_one();
+        let els = layout(&game);
+        for (el, rect) in &els {
+            assert!(
+                rect.x + rect.w <= rects::ROOM.x + rects::ROOM.w,
+                "{el:?} at {rect:?} reaches past the room's east wall"
+            );
+        }
+        assert!(
+            els.iter().all(|(_, rect)| *rect != geom::case_slot()),
+            "the proof band states; it is not an element"
+        );
+        assert!(els.contains(&(El::Seal, geom::case_seal())));
+        assert!(els.contains(&(El::ResetChamber, geom::case_reset())));
+        assert!(els.contains(&(El::HolderToggle(0, 0), geom::case_holder_btn(0, 0))));
+        // Chamber 2, unconverted: the panel geometry stands.
+        // (The chambers teach in order: the door bars until
+        // Chamber 1 stands repaired.)
+        let mut game = Game::new();
+        game.activate(El::Begin);
+        game.expedition.chambers[0].state = ChamberState::Repaired;
+        game.activate(El::DoorChamber(1));
+        let els = layout(&game);
+        assert!(els.contains(&(El::PickToggle(0), geom::pick_btn(0))));
+        assert!(els.contains(&(El::ResetChamber, rects::RESET_BTN)));
+    }
+
+    /// Validation (chamber battle programme): the whole pilot
+    /// arc through the stations — toggles strike the case,
+    /// the toll completes it, the proof files, the room seal
+    /// repairs the chamber.
+    #[test]
+    fn case_arc_through_the_stations() {
+        let mut game = chamber_one();
+        // Solve the packing by toggling porters, as a player.
+        for item in 0..content::PACK_ITEMS.len() {
+            for _ in 0..4 {
+                if game.expedition.c1_item_satisfied(item) {
+                    break;
+                }
+                let mask = game.expedition.chambers[0].work.assignments[item];
+                let porter = if mask == 0 {
+                    0
+                } else {
+                    (0..3)
+                        .rev()
+                        .find(|p| mask & (1 << p) != 0)
+                        .expect("a set porter")
+                };
+                game.activate(El::HolderToggle(item as u8, porter as u8));
+            }
+            assert!(
+                game.expedition.c1_item_satisfied(item),
+                "item {item} solved"
+            );
+        }
+        // The toll: candidate 1 is the reconciled count.
+        game.activate(El::PanelTab(1));
+        game.activate(El::TollChoice(1));
+        let snap = game.case_snapshot(1, 0).expect("case snapshot");
+        assert_eq!(snap.ward, 0);
+        assert!(snap.broken, "the case breaks on the completed proof");
+        // File, arm, confirm — all at room geometry.
+        game.activate(El::Chip(Verb::Prove));
+        assert_eq!(game.expedition.chambers[0].state, ChamberState::Diagnosed);
+        game.activate(El::Seal);
+        let els = layout(&game);
+        assert!(els.contains(&(El::SealConfirm, geom::case_seal_confirm())));
+        game.activate(El::SealConfirm);
+        assert_eq!(game.expedition.chambers[0].state, ChamberState::Repaired);
+    }
+
+    /// Adversarial (chamber battle programme): the case clock
+    /// does not tick for a player who only looks — beats begin
+    /// only once a judged act has engaged the case.
+    #[test]
+    fn case_clock_waits_for_engagement() {
+        let mut game = chamber_one();
+        game.update(2.0);
+        assert_eq!(game.case_snapshot(1, 0).expect("snapshot").tick, 0);
+        // Satisfy the Saw (clear its second porter): engaged.
+        game.activate(El::HolderToggle(0, 1));
+        assert!(game.expedition.c1_item_satisfied(0));
+        game.update(1.0);
+        let snap = game.case_snapshot(1, 0).expect("snapshot");
+        assert_eq!(snap.tick, 2, "two beats at BEAT_SECONDS");
+        assert_eq!(snap.advance, 2, "one advance per beat");
     }
 }

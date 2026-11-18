@@ -217,6 +217,127 @@ impl Default for CombatRecord {
     }
 }
 
+/// A fight that does not exist: the state a chamber case holds
+/// until its rung authors a behaviour row. Zero ward, full
+/// poise, nothing recorded — inert by construction, since no
+/// seam ever applies an event to a chamber without a row.
+impl FightState {
+    pub fn dormant() -> Self {
+        Self {
+            ward: 0,
+            poise: POISE_MAX,
+            advance: 0,
+            tick: 0,
+            broken: false,
+            engaged: false,
+            gate_in_flight: false,
+            emboldened: 0,
+            driven_back: 0,
+            verdicts_this_attempt: 0,
+            clean_forfeited: false,
+            transcript: Vec::new(),
+        }
+    }
+}
+
+/// Every chamber case in the campaign, indexed by
+/// `(floor − 1) * 5 + chamber` (chamber 0-based). The chamber
+/// battle programme's record (Owner ruling 2026-11-18): a case
+/// is a fight whose opponent is the chamber's own proof, struck
+/// element by element through [`FightEvent::RefereeCase`].
+/// Chambers without an authored row
+/// ([`crate::content::case_behaviour`]) hold a dormant fight
+/// forever; their rungs wake them one floor at a time.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CaseRecord {
+    /// The sixty chambers' cases, in floor-then-chamber order.
+    /// Serde's own array impls stop at 32 elements, so the
+    /// field rides a slice/vec helper that checks the length
+    /// on the way back in.
+    #[serde(with = "case_fights")]
+    pub fights: [FightState; 60],
+}
+
+/// Serde plumbing for the sixty-case array (see
+/// [`CaseRecord::fights`]): out as a sequence, in through a
+/// vec whose length must be exactly sixty.
+mod case_fights {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::FightState;
+
+    pub fn serialize<S: Serializer>(
+        fights: &[FightState; 60],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        fights.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<[FightState; 60], D::Error> {
+        let fights = Vec::<FightState>::deserialize(deserializer)?;
+        fights.try_into().map_err(|fights: Vec<FightState>| {
+            serde::de::Error::invalid_length(fights.len(), &"the sixty chamber cases")
+        })
+    }
+}
+
+impl CaseRecord {
+    /// A fresh record: rowed cases at their authored start
+    /// (full ward — the state layer's pre-strike derivation,
+    /// not this constructor, is what a case *rests* at), the
+    /// rest dormant.
+    pub fn new() -> Self {
+        Self {
+            fights: std::array::from_fn(|index| {
+                match crate::content::case_behaviour(index / 5 + 1, index % 5) {
+                    Some(behaviour) => FightState::fresh(behaviour),
+                    None => FightState::dormant(),
+                }
+            }),
+        }
+    }
+
+    /// The case for `floor` (1-based) and `chamber` (0-based).
+    pub fn case(&self, floor: usize, chamber: usize) -> Option<&FightState> {
+        let index = floor.checked_sub(1)?.checked_mul(5)?.checked_add(chamber)?;
+        self.fights.get(index)
+    }
+
+    /// The case for `floor` (1-based) and `chamber` (0-based),
+    /// writable.
+    pub fn case_mut(&mut self, floor: usize, chamber: usize) -> Option<&mut FightState> {
+        let index = floor.checked_sub(1)?.checked_mul(5)?.checked_add(chamber)?;
+        self.fights.get_mut(index)
+    }
+}
+
+impl Default for CaseRecord {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Derive a case's ward from its proof's standing: the ward is
+/// `case_strike` per unsatisfied element, never a bookkeeping
+/// of clicks — so strikes cannot be farmed by toggling an
+/// element off and on, and a Driven Back (which re-arms the
+/// fight at full ward inside [`apply_event`]) costs pressure
+/// and pride, never solving progress. A positive ward clears
+/// `broken`: a case whose proof has come undone stands again.
+/// (Setting `broken` remains the strike's own work, in
+/// `apply_event`.)
+pub fn sync_case_ward(fight: &mut FightState, behaviour: &FoeBehaviour, unsatisfied: usize) {
+    let derived = behaviour
+        .case_strike
+        .saturating_mul(u16::try_from(unsatisfied).unwrap_or(u16::MAX));
+    fight.ward = derived.min(behaviour.ward_max);
+    if fight.ward > 0 {
+        fight.broken = false;
+    }
+}
+
 /// One discrete thing that can happen to a fight. The closed
 /// set the transition function consumes; nothing else — no
 /// duration, no float, no string — ever enters the math.
@@ -944,5 +1065,44 @@ mod tests {
             apply_event(&mut fight, &behaviour, FightEvent::Beat);
         }
         assert_eq!(fight.transcript.len(), TRANSCRIPT_CAP);
+    }
+
+    /// The case record: sixty fights, rowed cases fresh, the
+    /// rest dormant, indexed (floor − 1) * 5 + chamber.
+    #[test]
+    fn case_record_shape() {
+        let record = CaseRecord::new();
+        assert_eq!(record.fights.len(), 60);
+        let pilot = record.case(1, 0).expect("the pilot case exists");
+        assert_eq!(pilot.ward, 90, "the pilot case starts at full ward");
+        assert!(!pilot.engaged);
+        let unrowed = record.case(1, 1).expect("every slot exists");
+        assert_eq!(*unrowed, FightState::dormant());
+        assert!(record.case(13, 0).is_none(), "there is no thirteenth floor");
+        assert!(record.case(0, 0).is_none(), "floors are 1-based");
+    }
+
+    /// The ward derivation: ward tracks unsatisfied elements,
+    /// a re-satisfied element cannot be farmed, and a positive
+    /// derived ward un-breaks the case.
+    #[test]
+    fn sync_case_ward_derives() {
+        let behaviour = crate::content::case_behaviour(1, 0).expect("pilot row");
+        let mut fight = FightState::fresh(behaviour);
+        sync_case_ward(&mut fight, behaviour, 9);
+        assert_eq!(fight.ward, 90);
+        sync_case_ward(&mut fight, behaviour, 4);
+        assert_eq!(fight.ward, 40);
+        // Farming check: the derivation is a function of the
+        // proof's state, so re-deriving the same count is a
+        // no-op, however many clicks happened in between.
+        sync_case_ward(&mut fight, behaviour, 4);
+        assert_eq!(fight.ward, 40);
+        sync_case_ward(&mut fight, behaviour, 0);
+        assert_eq!(fight.ward, 0);
+        fight.broken = true;
+        sync_case_ward(&mut fight, behaviour, 1);
+        assert_eq!(fight.ward, 10);
+        assert!(!fight.broken, "a case whose proof came undone stands again");
     }
 }

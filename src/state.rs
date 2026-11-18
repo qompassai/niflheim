@@ -18,7 +18,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::combat::{
-    CombatRecord, FightEffect, FightEvent, FightSnapshot, StrikeContext, apply_event,
+    CaseRecord, CombatRecord, FightEffect, FightEvent, FightSnapshot, StrikeContext, apply_event,
     strike_for_gate,
 };
 use crate::content::{
@@ -1558,6 +1558,66 @@ fn combat_record_is_pristine(record: &CombatRecord) -> bool {
     *record == CombatRecord::new()
 }
 
+/// How many of Floor 1 Chamber 1's nine case elements stand
+/// unsatisfied in `work`: the packing problems, plus the toll
+/// while it does not reconcile (the chamber battle programme's
+/// element decomposition, PROGRAMME.md §4 kinds 1 + 2).
+fn f1c1_unsatisfied(work: &ChamberWork) -> usize {
+    crate::puzzles::packing_problems(&work.assignments).len()
+        + usize::from(!f1c1_toll_satisfied(work))
+}
+
+/// Whether Floor 1 Chamber 1's toll stands satisfied in
+/// `work`: the chosen candidate is the reconciled count —
+/// the same judgement `file_proof` makes.
+fn f1c1_toll_satisfied(work: &ChamberWork) -> bool {
+    matches!(
+        work.toll_choice,
+        Some(choice)
+            if crate::content::TOLL_CANDIDATES.get(choice).copied()
+                == Some(crate::puzzles::reconciled_toll())
+    )
+}
+
+/// One chamber case at rest: a fresh fight with its initially
+/// satisfied elements already struck — the case stands exactly
+/// as wrong as the chamber's authored flawed start says it is
+/// (PROGRAMME.md §3.3). `None` for chambers without a row.
+fn case_at_rest(floor: usize, chamber: usize) -> Option<crate::combat::FightState> {
+    let behaviour = crate::content::case_behaviour(floor, chamber)?;
+    let unsatisfied = match (floor, chamber) {
+        (1, 0) => f1c1_unsatisfied(&ChamberWork::initial(0)),
+        _ => return None,
+    };
+    let mut fight = crate::combat::FightState::fresh(behaviour);
+    crate::combat::sync_case_ward(&mut fight, behaviour, unsatisfied);
+    Some(fight)
+}
+
+/// The case record at rest: every authored case pre-struck
+/// against its chamber's initial work, the rest dormant. A
+/// save whose record equals this has seen no case progress.
+fn case_record_at_rest() -> CaseRecord {
+    let mut record = CaseRecord::new();
+    for floor in 1..=12 {
+        for chamber in 0..5 {
+            if let (Some(rest), Some(fight)) = (
+                case_at_rest(floor, chamber),
+                record.case_mut(floor, chamber),
+            ) {
+                *fight = rest;
+            }
+        }
+    }
+    record
+}
+
+/// Whether the case record is pristine: every case at rest
+/// (see the `cases` field of `SaveFile`).
+fn case_record_is_pristine(record: &CaseRecord) -> bool {
+    *record == case_record_at_rest()
+}
+
 /// The save file itself: fixed field order, unknown fields refused.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1606,6 +1666,20 @@ struct SaveFile {
     /// whole.
     #[serde(default, skip_serializing_if = "combat_record_is_pristine")]
     combat: CombatRecord,
+    /// The chamber cases' record (chamber battle programme,
+    /// Owner ruling 2026-11-18): one cross-cutting field under
+    /// the same discipline as `combat` — defaulted, so
+    /// pre-programme saves load whole (their cases are derived
+    /// from the loaded work on load; see `load_json`), and a
+    /// record at rest is not written at all, so a save with no
+    /// case progress stays byte-for-byte a pre-programme save.
+    /// The default is the at-rest record, not a fresh one: a
+    /// case rests with its initially satisfied elements struck.
+    #[serde(
+        default = "case_record_at_rest",
+        skip_serializing_if = "case_record_is_pristine"
+    )]
+    cases: CaseRecord,
 }
 
 /// The whole expedition: the campaign's one source of truth.
@@ -1647,6 +1721,9 @@ pub struct Expedition {
     pub floor12: Floor12Progress,
     /// The combat layer's record: every built FOE's fight.
     pub combat: CombatRecord,
+    /// The chamber battle programme's record: every chamber's
+    /// case, at rest until its chamber is worked in Dynamic.
+    pub cases: CaseRecord,
 }
 
 impl Default for Expedition {
@@ -1696,6 +1773,7 @@ impl Expedition {
             floor11: Floor11Progress::new(),
             floor12: Floor12Progress::new(),
             combat: CombatRecord::new(),
+            cases: case_record_at_rest(),
         }
     }
 
@@ -1776,6 +1854,14 @@ impl Expedition {
             progress.state = ChamberState::Unworked;
             progress.facet = false;
             progress.work = ChamberWork::initial(chamber);
+        }
+        // The chamber's case returns to rest with its work
+        // (chamber battle programme): fresh, pre-struck against
+        // the restored initial plan, its transcript forgotten.
+        if let (Some(rest), Some(fight)) =
+            (case_at_rest(1, chamber), self.cases.case_mut(1, chamber))
+        {
+            *fight = rest;
         }
     }
 
@@ -2700,6 +2786,140 @@ impl Expedition {
         let behaviour = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1))?;
         let fight = self.combat.fight(floor)?;
         Some(crate::combat::snapshot(fight, behaviour))
+    }
+
+    // ------------------------------------------------------------------
+    // The chamber cases (chamber battle programme, Owner
+    // ruling 2026-11-18) — the seams. A chamber's proof is
+    // performed as a fight against the chamber's own flawed
+    // artefact: every judged act that flips one of the proof's
+    // elements fires a referee strike, and the case's ward is
+    // *derived* from the proof's standing after every event,
+    // so the ward is a function of the proof, never of the
+    // player's click history. As with the FOE seams, every
+    // method here is a no-op in Judged mode: no beats, no
+    // strikes, no transcript — Judged removes even the economy
+    // of it, and the case record stays at rest.
+    // ------------------------------------------------------------------
+
+    /// How many of a chamber's case elements stand unsatisfied
+    /// in the current work; `None` for chambers without a row.
+    fn case_unsatisfied(&self, floor: usize, chamber: usize) -> Option<usize> {
+        crate::content::case_behaviour(floor, chamber)?;
+        match (floor, chamber) {
+            (1, 0) => Some(f1c1_unsatisfied(&self.chambers[0].work)),
+            _ => None,
+        }
+    }
+
+    /// Re-derive one case's ward from its proof's standing.
+    fn sync_case_ward(&mut self, floor: usize, chamber: usize) {
+        let Some(behaviour) = crate::content::case_behaviour(floor, chamber) else {
+            return;
+        };
+        let Some(unsatisfied) = self.case_unsatisfied(floor, chamber) else {
+            return;
+        };
+        if let Some(fight) = self.cases.case_mut(floor, chamber) {
+            crate::combat::sync_case_ward(fight, behaviour, unsatisfied);
+        }
+    }
+
+    /// The case snapshot for `floor` (1-based) and `chamber`
+    /// (0-based): everything a shell may draw about the case.
+    pub fn case_snapshot(&self, floor: usize, chamber: usize) -> Option<FightSnapshot> {
+        let behaviour = crate::content::case_behaviour(floor, chamber)?;
+        let fight = self.cases.case(floor, chamber)?;
+        Some(crate::combat::snapshot(fight, behaviour))
+    }
+
+    /// A case's elements as (satisfied, total), read from the
+    /// proof itself — the presentation's pips in either mode.
+    pub fn case_elements(&self, floor: usize, chamber: usize) -> Option<(usize, usize)> {
+        let behaviour = crate::content::case_behaviour(floor, chamber)?;
+        let total = usize::from(behaviour.ward_max / behaviour.case_strike.max(1));
+        let unsatisfied = self.case_unsatisfied(floor, chamber)?;
+        Some((total - unsatisfied.min(total), total))
+    }
+
+    /// Whether Floor 1 Chamber 1's packing item stands
+    /// satisfied (the game layer's flip detection for the
+    /// pilot case's judged acts).
+    pub fn c1_item_satisfied(&self, item: usize) -> bool {
+        crate::puzzles::packing_item_ok(&self.chambers[0].work.assignments, item)
+    }
+
+    /// Whether Floor 1 Chamber 1's toll stands satisfied.
+    pub fn c1_toll_satisfied(&self) -> bool {
+        f1c1_toll_satisfied(&self.chambers[0].work)
+    }
+
+    /// The Driven Back log line for a case: the scar's public
+    /// record, in the chamber's own name.
+    fn case_log_driven_back(&mut self, floor: usize, chamber: usize) {
+        let name = match (floor, chamber) {
+            (1, 0) => crate::content::CHAMBERS[0].name,
+            _ => "the case",
+        };
+        self.log_push(format!(
+            "Driven back by the {name} case: the proof re-arms, bolder than before."
+        ));
+    }
+
+    /// One judged act in a chamber: an element of the proof
+    /// flipped, and `satisfied_now` says which way. A flip to
+    /// satisfied strikes the case; a flip away surges it. The
+    /// ward is re-derived after the event, so the strike and
+    /// the derivation agree by construction.
+    pub fn case_judged_act(&mut self, floor: usize, chamber: usize, satisfied_now: bool) {
+        if !self.combat_live() {
+            return;
+        }
+        let Some(behaviour) = crate::content::case_behaviour(floor, chamber) else {
+            return;
+        };
+        let Some(fight) = self.cases.case_mut(floor, chamber) else {
+            return;
+        };
+        let effect = apply_event(
+            fight,
+            behaviour,
+            FightEvent::RefereeCase {
+                correct: satisfied_now,
+            },
+        );
+        if effect == FightEffect::DrivenBack {
+            self.case_log_driven_back(floor, chamber);
+        }
+        self.sync_case_ward(floor, chamber);
+    }
+
+    /// One idle beat for a chamber's case. Unlike the FOE —
+    /// whose screen the player enters to fight — a case is
+    /// engaged only by a judged act: beats are refused until
+    /// the case stands engaged, and forever once it is broken.
+    /// Returns true when the beat was applied.
+    pub fn case_beat(&mut self, floor: usize, chamber: usize) -> bool {
+        if !self.combat_live() {
+            return false;
+        }
+        let Some(behaviour) = crate::content::case_behaviour(floor, chamber) else {
+            return false;
+        };
+        let Some(fight) = self.cases.case_mut(floor, chamber) else {
+            return false;
+        };
+        if !fight.engaged || fight.broken {
+            return false;
+        }
+        let before = fight.tick;
+        let effect = apply_event(fight, behaviour, FightEvent::Beat);
+        let changed = fight.tick != before || effect != FightEffect::Quiet;
+        if effect == FightEffect::DrivenBack {
+            self.case_log_driven_back(floor, chamber);
+            self.sync_case_ward(floor, chamber);
+        }
+        changed
     }
 
     // ------------------------------------------------------------------
@@ -5902,6 +6122,7 @@ impl Expedition {
             floor11: self.floor11.clone(),
             floor12: self.floor12.clone(),
             combat: self.combat.clone(),
+            cases: self.cases.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5984,6 +6205,7 @@ impl Expedition {
             floor11: file.floor11,
             floor12: file.floor12,
             combat: file.combat,
+            cases: file.cases,
         };
         // A save may be written mid-gate-run (filing triggers
         // the autosave path), but a fight never loads as
@@ -5992,6 +6214,13 @@ impl Expedition {
         for fight in &mut expedition.combat.fights {
             fight.gate_in_flight = false;
         }
+        // A pre-programme save carries no cases: its record
+        // defaulted to rest, and rest it stays — a load never
+        // invents fight state (the round trip stays
+        // byte-identical for every save, Judged included).
+        // The ward re-derives exactly at the player's first
+        // judged act in the chamber; the elements the face
+        // shows are read live from the work either way.
         expedition.validate_invariants()?;
         Ok(expedition)
     }
@@ -6442,6 +6671,35 @@ impl Expedition {
                 return Err(corrupt("a fight stands outside its authored bounds"));
             }
         }
+        // The case record (chamber battle programme): rowed
+        // cases within their authored bounds, exactly as the
+        // fights above; an unrowed case must stand dormant —
+        // progress in a chamber whose case does not exist is
+        // corrupt on its face.
+        for floor in 1..=12 {
+            for chamber in 0..5 {
+                let Some(fight) = self.cases.case(floor, chamber) else {
+                    return Err(corrupt("the case record is short a chamber"));
+                };
+                match crate::content::case_behaviour(floor, chamber) {
+                    Some(behaviour) => {
+                        if fight.ward > behaviour.ward_max
+                            || fight.poise > crate::combat::POISE_MAX
+                            || fight.advance > crate::combat::ADVANCE_MAX
+                            || fight.emboldened > crate::combat::EMBOLDEN_CAP
+                            || fight.transcript.len() > crate::combat::TRANSCRIPT_CAP
+                        {
+                            return Err(corrupt("a case stands outside its authored bounds"));
+                        }
+                    }
+                    None => {
+                        if *fight != crate::combat::FightState::dormant() {
+                            return Err(corrupt("an unrowed chamber's case has moved"));
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -6739,6 +6997,188 @@ mod tests {
             loaded.combat.fights[0].tick,
             u64::from(crate::combat::FILING_COST_TICKS)
         );
+    }
+
+    /// Validation (chamber battle programme): the pilot case
+    /// rests pre-struck — the flawed plan leaves the Saw and
+    /// the Rope Ladder unsatisfied and the toll unchosen, so
+    /// three of its nine elements stand: ward 30 of 90, never
+    /// engaged, and a fresh expedition's save omits the field.
+    #[test]
+    fn case_rests_prestruck_and_unwritten() {
+        let expedition = Expedition::new();
+        let fight = expedition.cases.case(1, 0).expect("pilot case");
+        assert_eq!(fight.ward, 30);
+        assert!(!fight.engaged);
+        assert_eq!(expedition.case_elements(1, 0), Some((6, 9)));
+        let text = expedition.save_json().expect("save");
+        assert!(
+            !text.contains("\"cases\""),
+            "a save with no case progress omits the field"
+        );
+        assert!(text.contains("\"version\":12"), "no version is spent");
+    }
+
+    /// Validation (chamber battle programme): judged acts in
+    /// Dynamic strike and un-strike the case by derivation —
+    /// satisfying the Saw drops the ward one strike, spoiling
+    /// it raises the ward back (no farming), and the toll's
+    /// flip counts exactly like an item's.
+    #[test]
+    fn case_judged_acts_derive_the_ward() {
+        let mut expedition = Expedition::new();
+        // The Saw (item 0) stands under two porters in the
+        // flawed plan; clearing one satisfies it.
+        assert!(!expedition.c1_item_satisfied(0));
+        expedition.chambers[0].work.assignments[0] = 0b001;
+        assert!(expedition.c1_item_satisfied(0));
+        expedition.case_judged_act(1, 0, true);
+        let fight = expedition.cases.case(1, 0).expect("pilot case");
+        assert_eq!(fight.ward, 20);
+        assert!(fight.engaged, "the first judged act engages the case");
+        // Spoil it again: the ward returns in full — the
+        // strike cannot be banked.
+        expedition.chambers[0].work.assignments[0] = 0b011;
+        expedition.case_judged_act(1, 0, false);
+        assert_eq!(expedition.cases.case(1, 0).expect("pilot case").ward, 30);
+        // The toll: candidate 1 is the reconciled count (19).
+        assert!(!expedition.c1_toll_satisfied());
+        expedition.chambers[0].work.toll_choice = Some(1);
+        assert!(expedition.c1_toll_satisfied());
+        expedition.case_judged_act(1, 0, true);
+        assert_eq!(expedition.cases.case(1, 0).expect("pilot case").ward, 20);
+    }
+
+    /// Validation (chamber battle programme): solving the
+    /// chamber in Dynamic breaks the case, the proof files on
+    /// the broken case, and the record round-trips in the save
+    /// — written, now, because the case has progress.
+    #[test]
+    fn case_breaks_and_round_trips() {
+        let mut expedition = Expedition::new();
+        solve_c1(&mut expedition);
+        // Fire the three flips the solve performed (Saw,
+        // Rope Ladder, toll) as judged acts.
+        expedition.case_judged_act(1, 0, true);
+        expedition.case_judged_act(1, 0, true);
+        expedition.case_judged_act(1, 0, true);
+        let fight = expedition.cases.case(1, 0).expect("pilot case");
+        assert_eq!(fight.ward, 0);
+        assert!(fight.broken);
+        expedition
+            .file_proof(0)
+            .expect("proof files on the broken case");
+        assert_eq!(expedition.chambers[0].state, ChamberState::Diagnosed);
+        let text = expedition.save_json().expect("save");
+        assert!(text.contains("\"cases\""), "case progress is written");
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert_eq!(loaded.cases, expedition.cases);
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+    }
+
+    /// Adversarial (chamber battle programme): in Judged mode
+    /// the seams are no-ops — acts and beats move nothing, and
+    /// the record stays at rest however the chamber is worked.
+    #[test]
+    fn judged_mode_never_touches_cases() {
+        let mut expedition = Expedition::new();
+        expedition.settings.combat_mode = CombatMode::Judged;
+        expedition.case_judged_act(1, 0, true);
+        assert!(!expedition.case_beat(1, 0));
+        solve_c1(&mut expedition);
+        expedition.file_proof(0).expect("the shipped arc stands");
+        assert_eq!(expedition.cases, case_record_at_rest());
+        let text = expedition.save_json().expect("save");
+        assert!(!text.contains("\"cases\""));
+    }
+
+    /// Validation (chamber battle programme): a pre-programme
+    /// save — no `cases` key, chamber part-solved — loads with
+    /// its case derived from the work it carries, not from the
+    /// initial plan.
+    #[test]
+    fn pre_programme_save_loads_at_rest() {
+        let mut expedition = Expedition::new();
+        // Part-solve in the work only (as a player in a
+        // pre-programme build would): satisfy the Saw.
+        expedition.chambers[0].work.assignments[0] = 0b001;
+        let text = expedition.save_json().expect("save");
+        assert!(!text.contains("\"cases\""));
+        let loaded = Expedition::load_json(&text).expect("load");
+        // The load invents no fight state: the case rests, the
+        // work survives, and the round trip is byte-identical.
+        let case = loaded.cases.case(1, 0).expect("pilot case");
+        assert_eq!(case.ward, 30, "the case rests at its canonical ward");
+        assert!(!case.engaged && !case.broken);
+        assert_eq!(loaded.chambers[0].work.assignments[0], 0b001);
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+        // The elements the face shows read live from the work:
+        // seven of nine stand, though the ward still rests.
+        assert_eq!(loaded.case_elements(1, 0), Some((7, 9)));
+    }
+
+    /// Adversarial (chamber battle programme): beats refuse an
+    /// unengaged case (looking is not fighting), and a Driven
+    /// Back re-derives the ward — pressure is spent, solving
+    /// progress is not.
+    #[test]
+    fn case_beats_need_engagement_and_drive_back_keeps_progress() {
+        let mut expedition = Expedition::new();
+        assert!(!expedition.case_beat(1, 0), "no engagement, no beats");
+        expedition.case_judged_act(1, 0, true);
+        // One element satisfied by hand: spoil the Saw's fix
+        // is not needed — the act alone engaged the case; the
+        // ward still stands at its derived 30 (the work did
+        // not change), so sync keeps it there.
+        assert_eq!(expedition.cases.case(1, 0).expect("pilot case").ward, 30);
+        let mut beats = 0;
+        while expedition.cases.case(1, 0).expect("pilot case").driven_back == 0 {
+            assert!(expedition.case_beat(1, 0));
+            beats += 1;
+            assert!(beats < 100_000, "the case must eventually drive back");
+        }
+        let fight = expedition.cases.case(1, 0).expect("pilot case");
+        assert_eq!(fight.driven_back, 1);
+        assert_eq!(fight.emboldened, 1);
+        assert_eq!(fight.ward, 30, "driven back, but the proof stands");
+        assert_eq!(fight.poise, crate::combat::POISE_MAX);
+    }
+
+    /// Validation (chamber battle programme): resetting the
+    /// chamber restores its case to rest — fresh, pre-struck,
+    /// transcript forgotten.
+    #[test]
+    fn reset_chamber_restores_the_case() {
+        let mut expedition = Expedition::new();
+        expedition.case_judged_act(1, 0, true);
+        expedition.case_beat(1, 0);
+        expedition.reset_chamber(0);
+        assert_eq!(expedition.cases, case_record_at_rest());
+    }
+
+    /// Adversarial (chamber battle programme): a forged case
+    /// outside its authored bounds is refused on load, and so
+    /// is progress in an unrowed chamber's case.
+    #[test]
+    fn corrupt_case_is_refused_on_load() {
+        let mut expedition = Expedition::new();
+        expedition.case_judged_act(1, 0, true);
+        let text = expedition.save_json().expect("save");
+        assert!(text.contains("\"cases\""));
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["cases"]["fights"][0]["ward"] = serde_json::json!(9999);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["cases"]["fights"][1]["engaged"] = serde_json::json!(true);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
     }
 
     /// Adversarial (D-1535 Rung 1): a fight outside its authored

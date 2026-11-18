@@ -1002,6 +1002,32 @@ const SUBJECTS: [&str; 5] = [
     "THE YARD GATE",
 ];
 
+/// A chamber case's face, as the mechanism wears it
+/// (chamber battle programme): the proof's elements as pips,
+/// and — in Dynamic mode only — the fight's tracks. Judged
+/// carries pips alone: no ward, no poise, no advance, per
+/// Judged's own definition.
+#[derive(Clone, Debug)]
+pub struct CaseFace {
+    /// Elements standing satisfied, of the case's total.
+    pub satisfied: u32,
+    pub total: u32,
+    /// The fight's tracks (Dynamic only).
+    pub tracks: Option<CaseTracks>,
+}
+
+/// A case's fight tracks, from its snapshot.
+#[derive(Clone, Debug)]
+pub struct CaseTracks {
+    pub ward: u16,
+    pub ward_max: u16,
+    pub advance: u16,
+    pub advance_max: u16,
+    pub poise: u16,
+    pub strike_imminent: bool,
+    pub broken: bool,
+}
+
 /// Everything the drawing half needs for one chamber room.
 #[derive(Clone, Debug)]
 pub struct ChamberSpec {
@@ -1016,11 +1042,38 @@ pub struct ChamberSpec {
     /// The inscription stone, from `game::geom`.
     pub stone: Rect,
     pub caption: String,
+    /// The chamber's case face, when the chamber's rung has
+    /// converted it (the pilot: Floor 1 Chamber 1).
+    pub case: Option<CaseFace>,
 }
 
 /// Compose one Floor 1 chamber room from core data.
 pub(crate) fn compose_chamber(game: &Game, index: usize) -> ChamberSpec {
     let meta = &content::CHAMBERS[index];
+    let case = game
+        .expedition
+        .case_elements(1, index)
+        .map(|(satisfied, total)| {
+            let tracks = if game.expedition.settings.combat_mode == crate::core::CombatMode::Dynamic
+            {
+                game.case_snapshot(1, index).map(|snap| CaseTracks {
+                    ward: snap.ward,
+                    ward_max: snap.ward_max,
+                    advance: snap.advance,
+                    advance_max: snap.advance_max,
+                    poise: snap.poise,
+                    strike_imminent: snap.strike_imminent,
+                    broken: snap.broken,
+                })
+            } else {
+                None
+            };
+            CaseFace {
+                satisfied: u32::try_from(satisfied).unwrap_or(0),
+                total: u32::try_from(total).unwrap_or(0),
+                tracks,
+            }
+        });
     ChamberSpec {
         index,
         subject: SUBJECTS[index],
@@ -1029,6 +1082,7 @@ pub(crate) fn compose_chamber(game: &Game, index: usize) -> ChamberSpec {
         ground: game::geom::desk(),
         stone: game::geom::stone(),
         caption: format!("Chamber {} — {} · {}", index + 1, meta.name, meta.room),
+        case,
     }
 }
 
@@ -2644,11 +2698,20 @@ fn build_stage_mechanism(
     // The housing stands in the vault's stone alcove (R3-S4).
     build_alcove(commands, world, mx, my);
     let housing = Rect::new(mx - 190.0, my - 300.0, 380.0, 300.0);
+    // A converted chamber's mechanism wears the case's dark
+    // face (chamber battle programme): the cream plate is
+    // gone, and the housing's card tone with it. Unconverted
+    // chambers keep the plate until their rungs.
+    let case_face = spec.case.as_ref();
     spawn_box(
         commands,
         world,
         housing,
-        Some(pal.card),
+        Some(if case_face.is_some() {
+            pal.plate
+        } else {
+            pal.card
+        }),
         Some((2.5, pal.edge)),
         6.0,
     );
@@ -2662,7 +2725,11 @@ fn build_stage_mechanism(
         commands,
         world,
         inner,
-        Some(pal.panel),
+        Some(if case_face.is_some() {
+            pal.bg
+        } else {
+            pal.panel
+        }),
         Some((1.5, pal.edge)),
         4.0,
     );
@@ -2681,6 +2748,16 @@ fn build_stage_mechanism(
             color: pal.accent,
         });
     }
+    let face_ink = if case_face.is_some() {
+        pal.paper_ink
+    } else {
+        pal.ink
+    };
+    let face_dim = if case_face.is_some() {
+        pal.paper_dim
+    } else {
+        pal.ink_dim
+    };
     spawn_text_centered(
         commands,
         world,
@@ -2690,7 +2767,7 @@ fn build_stage_mechanism(
         spec.subject,
         15.0,
         true,
-        pal.ink,
+        face_ink,
         fonts,
     );
     spawn_text_centered(
@@ -2702,11 +2779,181 @@ fn build_stage_mechanism(
         "the demonstration",
         11.0,
         false,
-        pal.ink_dim,
+        face_dim,
         fonts,
     );
+    if let Some(face) = case_face {
+        build_case_face(commands, world, pal, fonts, &housing, face);
+    }
     // The housing's stone step (R3-S4).
     build_plinth(commands, world, mx, my);
+}
+
+/// The case's face on a converted chamber's mechanism
+/// (chamber battle programme): one pip per proof element —
+/// struck gold as the element satisfies, dark as it stands —
+/// and, in Dynamic mode, the fight's three tracks under
+/// them, each carrying its number in text (never colour
+/// alone). In Judged the face carries the pips and the
+/// standing count, and nothing else: no ward, no poise.
+fn build_case_face(
+    commands: &mut Commands,
+    world: Entity,
+    pal: &Pal,
+    fonts: &Fonts,
+    housing: &Rect,
+    face: &CaseFace,
+) {
+    let pip = 24.0;
+    let gap = 8.0;
+    let total_w = face.total as f32 * pip + face.total.saturating_sub(1) as f32 * gap;
+    let start_x = housing.cx() - total_w / 2.0;
+    for i in 0..face.total {
+        let struck = i < face.satisfied;
+        spawn_box(
+            commands,
+            world,
+            Rect::new(
+                start_x + i as f32 * (pip + gap),
+                housing.y + 112.0,
+                pip,
+                pip,
+            ),
+            Some(if struck { pal.accent } else { pal.plate }),
+            Some((1.5, pal.plate_edge)),
+            6.0,
+        );
+    }
+    match &face.tracks {
+        Some(tracks) => {
+            let label = if tracks.broken {
+                "THE CASE IS BROKEN — file the proof".to_string()
+            } else {
+                format!(
+                    "Ward {} of {} · Advance {} · Poise {}",
+                    tracks.ward, tracks.ward_max, tracks.advance, tracks.poise
+                )
+            };
+            spawn_text_centered(
+                commands,
+                world,
+                housing.cx(),
+                housing.y + 152.0,
+                housing.w - 16.0,
+                &label,
+                12.5,
+                true,
+                if tracks.broken {
+                    pal.paper_good
+                } else {
+                    pal.paper_ink
+                },
+                fonts,
+            );
+            case_track(
+                commands,
+                world,
+                pal,
+                housing,
+                CaseTrack {
+                    dy: 182.0,
+                    value: tracks.ward,
+                    max: tracks.ward_max,
+                    fill: pal.accent,
+                },
+            );
+            case_track(
+                commands,
+                world,
+                pal,
+                housing,
+                CaseTrack {
+                    dy: 208.0,
+                    value: tracks.advance,
+                    max: tracks.advance_max,
+                    fill: pal.bad,
+                },
+            );
+            case_track(
+                commands,
+                world,
+                pal,
+                housing,
+                CaseTrack {
+                    dy: 234.0,
+                    value: tracks.poise,
+                    max: crate::combat::POISE_MAX,
+                    fill: pal.good,
+                },
+            );
+            if tracks.strike_imminent && !tracks.broken {
+                spawn_text_centered(
+                    commands,
+                    world,
+                    housing.cx(),
+                    housing.y + 258.0,
+                    housing.w - 16.0,
+                    "the case strikes next",
+                    11.0,
+                    false,
+                    pal.paper_bad,
+                    fonts,
+                );
+            }
+        }
+        None => {
+            spawn_text_centered(
+                commands,
+                world,
+                housing.cx(),
+                housing.y + 152.0,
+                housing.w - 16.0,
+                &format!(
+                    "The case stands: {} of {} elements satisfied.",
+                    face.satisfied, face.total
+                ),
+                12.5,
+                false,
+                pal.paper_dim,
+                fonts,
+            );
+        }
+    }
+}
+
+/// One fight track's drawing facts: its drop below the
+/// housing's top, its value of its maximum, its fill.
+struct CaseTrack {
+    dy: f32,
+    value: u16,
+    max: u16,
+    fill: Color,
+}
+
+/// One fight track on the case's face: a dark runnel, filled
+/// to the value's share of its maximum.
+fn case_track(commands: &mut Commands, world: Entity, pal: &Pal, housing: &Rect, track: CaseTrack) {
+    let width = 280.0;
+    let x = housing.cx() - width / 2.0;
+    spawn_box(
+        commands,
+        world,
+        Rect::new(x, housing.y + track.dy, width, 10.0),
+        Some(pal.plate),
+        Some((1.0, pal.plate_edge)),
+        4.0,
+    );
+    if track.value > 0 && track.max > 0 {
+        let share = f32::from(track.value) / f32::from(track.max);
+        spawn_box(
+            commands,
+            world,
+            Rect::new(x, housing.y + track.dy, width * share, 10.0),
+            Some(track.fill),
+            None,
+            4.0,
+        );
+    }
 }
 
 /// One Floor 1 chamber as a stage: the mechanism, the keeper

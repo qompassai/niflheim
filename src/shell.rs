@@ -2189,6 +2189,54 @@ pub(crate) fn spawn_button(
     );
 }
 
+/// How a room-standing button presents: whether its face
+/// marks the standing choice, and its label's size.
+pub(crate) struct CaseBtn {
+    pub active: bool,
+    pub size: f32,
+}
+
+/// A button that stands in the room (chamber battle
+/// programme): a dark plate face and paper inks, where the
+/// panel's buttons wear the cream card. The accent face marks
+/// the standing choice, as on the panel.
+pub(crate) fn spawn_case_button(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    label: &str,
+    pal: &Pal,
+    face: CaseBtn,
+    fonts: &Fonts,
+) {
+    let fill = if face.active { pal.accent } else { pal.plate };
+    spawn_box(
+        commands,
+        parent,
+        rect,
+        Some(fill),
+        Some((2.0, pal.plate_edge)),
+        0.0,
+    );
+    let ink = if face.active {
+        Color::srgb_u8(24, 18, 8)
+    } else {
+        pal.paper_ink
+    };
+    spawn_text_centered(
+        commands,
+        parent,
+        rect.cx(),
+        rect.y + 9.0,
+        rect.w,
+        label,
+        face.size,
+        true,
+        ink,
+        fonts,
+    );
+}
+
 /// A filled circle given by centre and radius.
 fn spawn_circle(
     commands: &mut Commands,
@@ -3921,6 +3969,12 @@ fn build_chamber(
     stage: Entity,
     index: usize,
 ) {
+    if index == 0 {
+        // The pilot case (chamber battle programme): this
+        // chamber is performed in the room, not on the panel.
+        build_case_chamber(commands, game, pal, fonts, art, stage);
+        return;
+    }
     let meta = &CHAMBERS[index];
     build_menu_trigger(commands, game, pal, fonts, stage);
     // The room as a scene (scene R2): mechanism, keeper,
@@ -6669,6 +6723,389 @@ fn build_f2c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
     }
 }
 /// C1 — the packing list and the Toll of Tallies (two sub-views).
+/// Floor 1 Chamber 1 as a case (chamber battle programme,
+/// Owner ruling 2026-11-18): the room as a scene, then the
+/// proof performed at stations in the room — the proof band,
+/// the packing rows and toll stack, the wax seal on the
+/// floor. No panel is drawn, and the mechanism's plate is
+/// dark (see `scene::build_stage_mechanism`).
+fn build_case_chamber(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    stage: Entity,
+) {
+    let meta = &CHAMBERS[0];
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    let chamber_spec = crate::scene::compose_chamber(game, 0);
+    crate::scene::build_stage_chamber_room(commands, game, pal, fonts, art, &chamber_spec, stage);
+    // The chamber's name stands on the room's north wall,
+    // where the panel's title block used to announce it.
+    spawn_text(
+        commands,
+        stage,
+        40.0,
+        96.0,
+        None,
+        meta.name,
+        19.0,
+        true,
+        pal.paper_ink,
+        Justify::Left,
+        fonts,
+    );
+    spawn_text(
+        commands,
+        stage,
+        40.0,
+        124.0,
+        None,
+        meta.room,
+        12.5,
+        false,
+        pal.paper_dim,
+        Justify::Left,
+        fonts,
+    );
+    spawn_case_button(
+        commands,
+        stage,
+        geom::case_reset(),
+        "Reset proof",
+        pal,
+        CaseBtn {
+            active: false,
+            size: 15.0,
+        },
+        fonts,
+    );
+    let progress = &game.expedition.chambers[0];
+    build_case_slot(
+        commands,
+        pal,
+        fonts,
+        stage,
+        progress.state,
+        meta.slot_wants,
+        progress.facet,
+    );
+    build_case_c1(commands, game, pal, fonts, stage);
+    let (active, caption) = match progress.state {
+        ChamberState::Diagnosed => (true, "The seal wakes — press it to repair."),
+        ChamberState::Repaired => (false, "Repaired. This chamber's square fills."),
+        ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
+    };
+    build_case_seal(commands, game, pal, fonts, stage, active, caption);
+    build_status_line(commands, game, pal, fonts, stage);
+}
+
+/// The case's proof band: the desk's wants on the room's
+/// south wall, in the proof slot's own three states.
+fn build_case_slot(
+    commands: &mut Commands,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    state: ChamberState,
+    wants: &str,
+    facet: bool,
+) {
+    let band = geom::case_slot();
+    spawn_box(
+        commands,
+        stage,
+        band,
+        Some(pal.plate),
+        Some((2.0, pal.plate_edge)),
+        0.0,
+    );
+    match state {
+        ChamberState::Unworked => {
+            spawn_text(
+                commands,
+                stage,
+                band.x + 12.0,
+                band.y + 9.0,
+                Some(band.w - 24.0),
+                &format!("The slot wants: {wants}."),
+                12.0,
+                false,
+                pal.paper_dim,
+                Justify::Left,
+                fonts,
+            );
+        }
+        ChamberState::Diagnosed => {
+            spawn_text_centered(
+                commands,
+                stage,
+                band.cx(),
+                band.y + 9.0,
+                band.w,
+                "The proof stands filed — the seal wakes.",
+                13.0,
+                true,
+                pal.paper_good,
+                fonts,
+            );
+        }
+        ChamberState::Repaired => {
+            spawn_text_centered(
+                commands,
+                stage,
+                band.cx(),
+                band.y + 9.0,
+                band.w,
+                if facet {
+                    "Repaired at full standard — a facet earned."
+                } else {
+                    "Repaired."
+                },
+                13.0,
+                true,
+                pal.paper_good,
+                fonts,
+            );
+        }
+    }
+}
+
+/// C1 as a case: the packing rows and the toll stack at the
+/// room's south floor — build_c1's content, stood in the room.
+fn build_case_c1(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+    let work = &game.expedition.chambers[0].work;
+    spawn_case_button(
+        commands,
+        stage,
+        geom::case_tab(0),
+        "The packing",
+        pal,
+        CaseBtn {
+            active: game.c1_view() == 0,
+            size: 15.0,
+        },
+        fonts,
+    );
+    spawn_case_button(
+        commands,
+        stage,
+        geom::case_tab(1),
+        "The toll",
+        pal,
+        CaseBtn {
+            active: game.c1_view() == 1,
+            size: 15.0,
+        },
+        fonts,
+    );
+    if game.c1_view() == 0 {
+        spawn_text(
+            commands,
+            stage,
+            40.0,
+            428.0,
+            None,
+            "Porters: A = Anke · B = Boro · C = Cato — toggle who carries each thing.",
+            11.0,
+            false,
+            pal.paper_dim,
+            Justify::Left,
+            fonts,
+        );
+        for (index, item) in content::PACK_ITEMS.iter().enumerate() {
+            let row = geom::case_row(index);
+            let mask = work.assignments.get(index).copied().unwrap_or(0);
+            spawn_box(
+                commands,
+                stage,
+                row,
+                Some(pal.plate),
+                Some((1.5, pal.plate_edge)),
+                4.0,
+            );
+            spawn_text(
+                commands,
+                stage,
+                row.x + 8.0,
+                row.y + 11.0,
+                None,
+                item.name,
+                13.5,
+                true,
+                pal.paper_ink,
+                Justify::Left,
+                fonts,
+            );
+            spawn_text_right(
+                commands,
+                stage,
+                row.x + 182.0,
+                row.y + 12.0,
+                110.0,
+                if item.copiable { "copiable" } else { "unique" },
+                10.5,
+                false,
+                pal.paper_dim,
+                fonts,
+            );
+            for porter in 0..3 {
+                let held = mask & (1 << porter) != 0;
+                let label = if held {
+                    format!("[{}]", content::PORTERS[porter])
+                } else {
+                    content::PORTERS[porter].to_string()
+                };
+                spawn_case_button(
+                    commands,
+                    stage,
+                    geom::case_holder_btn(index, porter),
+                    &label,
+                    pal,
+                    CaseBtn {
+                        active: held,
+                        size: 13.0,
+                    },
+                    fonts,
+                );
+            }
+        }
+    } else {
+        let overlap = puzzles::toll_overlap();
+        let body = format!(
+            "Two tally-keepers counted the vault's crates by name, and their counts \
+             disagree.\n\nAnsel counted {}: {}.\n\nBrin counted {}: {}.\n\nSix names \
+             stand on both lists: {}. A name counted twice is still one crate. \
+             Reconcile the toll by name, then file it.",
+            content::TOLL_KEEPER_A.len(),
+            content::TOLL_KEEPER_A.join(", "),
+            content::TOLL_KEEPER_B.len(),
+            content::TOLL_KEEPER_B.join(", "),
+            overlap.join(", ")
+        );
+        spawn_text(
+            commands,
+            stage,
+            40.0,
+            488.0,
+            Some(400.0),
+            &body,
+            12.5,
+            false,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+        for (index, count) in content::TOLL_CANDIDATES.iter().enumerate() {
+            let chosen = work.toll_choice == Some(index);
+            spawn_case_button(
+                commands,
+                stage,
+                geom::case_toll_btn(index),
+                &format!("{count} crates"),
+                pal,
+                CaseBtn {
+                    active: chosen,
+                    size: 15.0,
+                },
+                fonts,
+            );
+        }
+    }
+    spawn_text(
+        commands,
+        stage,
+        40.0,
+        650.0,
+        None,
+        &format!(
+            "Packing: {} · Toll: {}",
+            if work.packing_ok { "filed" } else { "unfiled" },
+            if work.toll_ok { "filed" } else { "unfiled" }
+        ),
+        11.5,
+        false,
+        pal.paper_dim,
+        Justify::Left,
+        fonts,
+    );
+}
+
+/// The case's strike seal: build_seal's wax, stood on the
+/// room's floor east of the desk, its confirmations beside it.
+fn build_case_seal(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    active: bool,
+    caption: &str,
+) {
+    let seal = geom::case_seal();
+    let armed = game.seal_armed();
+    let seal_color = if active || armed {
+        pal.wax
+    } else {
+        pal.ink_dim.with_alpha(0.5)
+    };
+    spawn_circle(commands, stage, seal.cx(), seal.cy(), 38.0, seal_color);
+    spawn_circle(commands, stage, seal.cx(), seal.cy(), 31.0, pal.plate);
+    spawn_circle(commands, stage, seal.cx(), seal.cy(), 28.0, seal_color);
+    spawn_text_centered(
+        commands,
+        stage,
+        seal.cx(),
+        seal.cy() - 8.0,
+        76.0,
+        "STRIKE",
+        11.0,
+        true,
+        pal.paper_ink,
+        fonts,
+    );
+    if armed {
+        spawn_case_button(
+            commands,
+            stage,
+            geom::case_seal_confirm(),
+            "Confirm the strike",
+            pal,
+            CaseBtn {
+                active: true,
+                size: 15.0,
+            },
+            fonts,
+        );
+        spawn_case_button(
+            commands,
+            stage,
+            geom::case_seal_cancel(),
+            "Stand down",
+            pal,
+            CaseBtn {
+                active: false,
+                size: 15.0,
+            },
+            fonts,
+        );
+    } else {
+        spawn_text_centered(
+            commands,
+            stage,
+            seal.cx(),
+            seal.y + 84.0,
+            150.0,
+            caption,
+            11.5,
+            false,
+            pal.paper_dim,
+            fonts,
+        );
+    }
+}
+
 fn build_c1(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
     let work = &game.expedition.chambers[0].work;
     spawn_button(
