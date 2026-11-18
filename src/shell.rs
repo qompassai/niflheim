@@ -31,6 +31,7 @@ use crate::core::SaveError;
 use crate::game::{DESIGN_H, DESIGN_W, Game, IoRequest, Key as GameKey, Overlay, Screen};
 use crate::gate::GateReport;
 use crate::platform;
+use crate::scene::Boundary;
 use crate::sprites;
 use crate::state::Expedition;
 
@@ -180,6 +181,15 @@ pub fn run_app() {
                     primary_window: Some(Window {
                         title: "Niflheim — Floor 1 · The Lending Vaults".to_string(),
                         resolution: (1280u32, 800u32).into(),
+                        // Borderless (boundaries rung, Owner
+                        // 2026-11-18): no window-manager title bar
+                        // is drawn over the game — the blue bar in
+                        // every capture was the capture display's
+                        // WM decoration, and the shipped game must
+                        // not grow one either. The title metadata
+                        // stays, so the window is still named for
+                        // taskbars and the harness's focus search.
+                        decorations: false,
                         ..default()
                     }),
                     ..default()
@@ -2754,6 +2764,395 @@ fn build_block(
     }
 }
 
+/// The stairs_23 gate as a seal boundary: FOE 4's seal, FOE 5's
+/// seal, and the tally seal for the FOE 6/7/8 group (two of
+/// three must fall), its ticks filled per fallen group member.
+fn stairs23_boundary(exp: &Expedition) -> Boundary {
+    use crate::state::FoeState;
+    let fallen = [
+        exp.floor6.foe.state,
+        exp.floor7.foe.state,
+        exp.floor8.foe.state,
+    ]
+    .iter()
+    .filter(|s| **s == FoeState::Fallen)
+    .count() as u8;
+    Boundary::Seals {
+        lit: vec![
+            exp.floor4.foe.state == FoeState::Fallen,
+            exp.floor5.foe.state == FoeState::Fallen,
+            fallen >= 2,
+        ],
+        tally: Some((fallen, 2)),
+    }
+}
+
+/// A barred floor door's boundary, composed from the same gate
+/// data its `floorN_reachable` reads (boundaries rung): the
+/// boundary kind is the bar's reason, never invented state.
+/// Call only for a door known barred.
+fn floor_boundary(exp: &Expedition, floor: usize) -> Vec<Boundary> {
+    use crate::state::{ChamberState, FoeState};
+    let standing = |state: FoeState| state != FoeState::Fallen;
+    match floor {
+        2 => vec![Boundary::Ward(1)],
+        3 => {
+            let n = [exp.foe.state, exp.floor2.foe.state]
+                .iter()
+                .filter(|s| standing(**s))
+                .count() as u8;
+            vec![Boundary::Ward(n)]
+        }
+        4 => vec![Boundary::Seals {
+            lit: exp.stairs_clauses().iter().map(|(lit, _)| *lit).collect(),
+            tally: None,
+        }],
+        // The gauze door: gauze hangings over Floor 4's slab.
+        5 => vec![Boundary::Gauze, Boundary::Slab(4)],
+        // The heart door: the wax heart and Floor 5's first
+        // three chambers as ticks.
+        6 => vec![Boundary::Heart([
+            exp.floor5.chambers[0].state == ChamberState::Repaired,
+            exp.floor5.chambers[1].state == ChamberState::Repaired,
+            exp.floor5.chambers[2].state == ChamberState::Repaired,
+        ])],
+        // The loom door: warp threads over Floor 5's slab.
+        7 => vec![Boundary::LoomWarp, Boundary::Slab(5)],
+        8 => {
+            let mut v = Vec::new();
+            if standing(exp.floor2.foe.state) {
+                v.push(Boundary::Ward(1));
+            }
+            v.push(Boundary::Slab(6));
+            v
+        }
+        9 => vec![Boundary::Slab(5)],
+        10 => vec![stairs23_boundary(exp)],
+        11 => {
+            let mut v = vec![stairs23_boundary(exp)];
+            if standing(exp.floor2.foe.state) {
+                v.push(Boundary::Ward(1));
+            }
+            v
+        }
+        12 => vec![stairs23_boundary(exp), Boundary::Slab(5)],
+        _ => Vec::new(),
+    }
+}
+
+/// The chain a locked chamber door wears on a panel hub: the
+/// same `Boundary::Chain` the scene hub draws.
+fn chamber_boundary(index: usize) -> Vec<Boundary> {
+    vec![Boundary::Chain(index as u8)]
+}
+
+/// Draw a barred way's boundary over a door block (boundaries
+/// rung): each kind in its own form, in the block's field below
+/// its label. Composite bars wear their marks together — seals
+/// and wards ride above a slab when both are worn.
+fn draw_boundary(
+    commands: &mut Commands,
+    stage: Entity,
+    rect: Rect,
+    pal: &Pal,
+    fonts: &Fonts,
+    boundary: &[Boundary],
+) {
+    const IRON: Color = Color::srgb_u8(100, 106, 116);
+    const STONE: Color = Color::srgb_u8(140, 140, 148);
+    let inner = Rect::new(rect.x + 6.0, rect.y + 36.0, rect.w - 12.0, rect.h - 42.0);
+    let has_slab = boundary.iter().any(|b| matches!(b, Boundary::Slab(_)));
+    // The marks' field: above the slab when one is worn.
+    let marks = if has_slab {
+        Rect::new(inner.x, inner.y, inner.w, inner.h - 30.0)
+    } else {
+        inner
+    };
+    let medallion = |commands: &mut Commands, cx: f32, cy: f32, size: f32, numeral: u8| {
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(cx - size / 2.0, cy - size / 2.0, size, size),
+            Some(pal.plate),
+            Some((1.0, pal.plate_edge)),
+            2.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            cx,
+            cy - size * 0.32,
+            size,
+            &numeral.to_string(),
+            size * 0.62,
+            true,
+            pal.paper_ink,
+            fonts,
+        );
+    };
+    for b in boundary {
+        match b {
+            Boundary::Chain(predecessor) => {
+                let cy = marks.cy();
+                let mut x = marks.x + 2.0;
+                let mut tall = true;
+                while x + 13.0 <= marks.x + marks.w - 2.0 {
+                    let h = if tall { 11.0 } else { 7.0 };
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(x, cy - h / 2.0, 13.0, h),
+                        Some(IRON),
+                        Some((1.0, pal.ink_dim)),
+                        3.0,
+                    );
+                    x += 15.0;
+                    tall = !tall;
+                }
+                medallion(
+                    commands,
+                    marks.cx(),
+                    cy,
+                    (marks.h + 4.0).min(22.0),
+                    *predecessor,
+                );
+            }
+            Boundary::Ward(count) => {
+                let cy = marks.cy();
+                let n = (*count).max(1);
+                let r = (marks.w / (2.6 * n as f32)).min(15.0);
+                for k in 0..n {
+                    let cx = marks.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * (2.6 * r);
+                    spawn_circle(commands, stage, cx, cy, r, pal.wax);
+                    spawn_circle(commands, stage, cx, cy, r * 0.55, pal.plate);
+                    spawn_circle(commands, stage, cx, cy, r * 0.2, pal.wax);
+                }
+            }
+            Boundary::Seals { lit, tally } => {
+                let cy = marks.cy();
+                let n = lit.len().max(1) as f32;
+                let s = 24.0_f32.min(marks.w / n - 6.0);
+                let total = n * s + (n - 1.0) * 6.0;
+                let mut x = marks.cx() - total / 2.0;
+                for (k, is_lit) in lit.iter().enumerate() {
+                    if *is_lit {
+                        // Split in two, with a gap.
+                        let half = (s - 3.0) / 2.0;
+                        for dy in [cy - s / 2.0, cy + 1.5] {
+                            spawn_box(
+                                commands,
+                                stage,
+                                Rect::new(x, dy, s, half),
+                                Some(STONE),
+                                Some((1.0, pal.ink_dim)),
+                                0.0,
+                            );
+                        }
+                    } else {
+                        spawn_box(
+                            commands,
+                            stage,
+                            Rect::new(x, cy - s / 2.0, s, s),
+                            Some(STONE),
+                            Some((1.0, pal.ink_dim)),
+                            0.0,
+                        );
+                        spawn_circle(commands, stage, x + s / 2.0, cy, 2.5, pal.wax);
+                    }
+                    if let Some((fallen, _)) = tally
+                        && k == lit.len() - 1
+                    {
+                        // The tally clause's ticks, under its
+                        // seal: one per group member.
+                        let ty = cy + s / 2.0 + 5.0;
+                        for t in 0..3 {
+                            let tx = x + s / 2.0 - 13.0 + t as f32 * 9.0;
+                            let filled = (t as u8) < *fallen;
+                            spawn_box(
+                                commands,
+                                stage,
+                                Rect::new(tx, ty, 7.0, 4.0),
+                                if filled { Some(STONE) } else { None },
+                                Some((1.0, pal.ink_dim)),
+                                0.0,
+                            );
+                        }
+                    }
+                    x += s + 6.0;
+                }
+            }
+            Boundary::Slab(floor) => {
+                let band = Rect::new(rect.x + 5.0, rect.y + rect.h - 32.0, rect.w - 10.0, 25.0);
+                spawn_box(
+                    commands,
+                    stage,
+                    band,
+                    Some(STONE),
+                    Some((1.5, pal.ink_dim)),
+                    0.0,
+                );
+                medallion(commands, band.cx(), band.cy(), 19.0, *floor);
+            }
+            Boundary::Gauze => {
+                // Three gauze hangings draped across the field.
+                for i in 0..3 {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(inner.x, inner.y + 2.0 + i as f32 * 10.0, inner.w, 6.5),
+                        Some(Color::srgb(0.93, 0.95, 0.97).with_alpha(0.35)),
+                        None,
+                        0.0,
+                    );
+                }
+                spawn_box(
+                    commands,
+                    stage,
+                    Rect::new(inner.x, inner.y + 32.0, inner.w, 3.0),
+                    Some(Color::srgb(0.93, 0.95, 0.97).with_alpha(0.5)),
+                    None,
+                    0.0,
+                );
+            }
+            Boundary::Heart(ticks) => {
+                let cx = marks.cx();
+                let cy = marks.cy() - 6.0;
+                spawn_circle(commands, stage, cx - 9.5, cy - 5.0, 10.5, pal.wax);
+                spawn_circle(commands, stage, cx + 9.5, cy - 5.0, 10.5, pal.wax);
+                for (i, w) in [26.0, 17.0, 8.0].iter().enumerate() {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(cx - w / 2.0, cy + 1.0 + i as f32 * 6.5, *w, 6.5),
+                        Some(pal.wax),
+                        None,
+                        0.0,
+                    );
+                }
+                // The gating chambers as ticks under the heart.
+                for (i, repaired) in ticks.iter().enumerate() {
+                    let tx = cx - 15.0 + i as f32 * 12.0;
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(tx, cy + 24.0, 9.0, 9.0),
+                        if *repaired { Some(pal.good) } else { None },
+                        Some((1.0, pal.ink_dim)),
+                        0.0,
+                    );
+                }
+            }
+            Boundary::LoomWarp => {
+                // Warp threads strung across the field, and a
+                // shuttle bar through them.
+                let mut x = inner.x + 4.0;
+                let mut stone = false;
+                while x < inner.x + inner.w - 4.0 {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(x, inner.y + 2.0, 2.0, inner.h - 4.0),
+                        Some(if stone { STONE } else { IRON }),
+                        None,
+                        0.0,
+                    );
+                    x += 8.0;
+                    stone = !stone;
+                }
+                spawn_box(
+                    commands,
+                    stage,
+                    Rect::new(inner.x + 2.0, marks.cy() - 3.0, inner.w - 4.0, 6.0),
+                    Some(Color::srgb_u8(120, 90, 60)),
+                    None,
+                    0.0,
+                );
+            }
+        }
+    }
+}
+
+/// The chain across a locked chamber's threshold on the
+/// small-block hubs (Floors 8–12): their blocks carry name and
+/// state inside a 58-high card, so the chain rides the strip
+/// under the block, where the other hubs put their tags.
+fn draw_chain_strip(
+    commands: &mut Commands,
+    stage: Entity,
+    rect: Rect,
+    pal: &Pal,
+    fonts: &Fonts,
+    predecessor: u8,
+) {
+    const IRON: Color = Color::srgb_u8(100, 106, 116);
+    let cy = rect.y + rect.h + 9.0;
+    let mut x = rect.x + 4.0;
+    let mut tall = true;
+    while x + 11.0 <= rect.x + rect.w - 4.0 {
+        let h = if tall { 9.0 } else { 6.0 };
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(x, cy - h / 2.0, 11.0, h),
+            Some(IRON),
+            Some((1.0, pal.ink_dim)),
+            3.0,
+        );
+        x += 13.0;
+        tall = !tall;
+    }
+    spawn_box(
+        commands,
+        stage,
+        Rect::new(rect.cx() - 8.0, cy - 8.0, 16.0, 16.0),
+        Some(pal.plate),
+        Some((1.0, pal.plate_edge)),
+        2.0,
+    );
+    spawn_text_centered(
+        commands,
+        stage,
+        rect.cx(),
+        cy - 5.0,
+        16.0,
+        &predecessor.to_string(),
+        10.0,
+        true,
+        pal.paper_ink,
+        fonts,
+    );
+}
+
+/// A floor door's block that wears its boundary when barred:
+/// the label keeps the place name, the sub-line keeps OPEN,
+/// and a barred door shows its boundary instead of the word.
+#[allow(clippy::too_many_arguments)]
+fn build_block_bounded(
+    commands: &mut Commands,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    rect: Rect,
+    fill: Color,
+    label: &str,
+    open: bool,
+    boundary: &[Boundary],
+) {
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        rect,
+        fill,
+        label,
+        if open { "OPEN" } else { "" },
+    );
+    if !open {
+        draw_boundary(commands, stage, rect, pal, fonts, boundary);
+    }
+}
+
 /// The status line's glyph and ink on a dark ground — the
 /// standing line below the room and the menu's head line.
 /// The status carries a glyph as well as a colour — never
@@ -3058,6 +3457,11 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
                 fonts,
             );
         }
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor2.chambers[index - 1].state != ChamberState::Repaired {
+            draw_boundary(commands, stage, rect, pal, fonts, &chamber_boundary(index));
+        }
     }
 
     let stone = geom::camp_stone();
@@ -3184,7 +3588,7 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         );
     }
 
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -3192,11 +3596,8 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor11(),
         pal.card,
         "FLOOR 11 · Second Tongue",
-        if game.expedition.floor11_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor11_reachable(),
+        &floor_boundary(&game.expedition, 11),
     );
 
     // The Gatehouse's door, drawn on the grounds: the way down
@@ -3234,23 +3635,31 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         pal.ink,
         fonts,
     );
-    let (door3_tag, door3_color) = if game.expedition.floor3_reachable() {
-        ("OPEN", pal.good)
+    if game.expedition.floor3_reachable() {
+        spawn_text_centered(
+            commands,
+            stage,
+            floor3_door.cx(),
+            floor3_door.y + 76.0,
+            floor3_door.w,
+            "OPEN",
+            11.0,
+            true,
+            pal.good,
+            fonts,
+        );
     } else {
-        ("BARRED", pal.ink_dim)
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        floor3_door.cx(),
-        floor3_door.y + 76.0,
-        floor3_door.w,
-        door3_tag,
-        11.0,
-        true,
-        door3_color,
-        fonts,
-    );
+        // The ward of the two standing FOEs, pressed across
+        // the door in place of the word.
+        draw_boundary(
+            commands,
+            stage,
+            Rect::new(floor3_door.x, floor3_door.y + 24.0, floor3_door.w, 100.0),
+            pal,
+            fonts,
+            &floor_boundary(&game.expedition, 3),
+        );
+    }
 
     spawn_text(
         commands,
@@ -9086,7 +9495,7 @@ fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         Justify::Left,
         fonts,
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -9094,11 +9503,8 @@ fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor8(),
         pal.card,
         content::FLOOR8_NAME,
-        if game.expedition.floor8_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor8_reachable(),
+        &floor_boundary(&game.expedition, 8),
     );
 }
 
@@ -10412,6 +10818,11 @@ fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor8.chambers[index - 1].state != ChamberState::Repaired {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -10482,6 +10893,11 @@ fn build_floor9_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor9.chambers[index - 1].state != ChamberState::Repaired {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -10558,6 +10974,12 @@ fn build_floor10_hub(
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor10.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -11330,7 +11752,7 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         Justify::Left,
         fonts,
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -11338,13 +11760,10 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor9(),
         pal.card,
         content::FLOOR9_NAME,
-        if game.expedition.floor9_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor9_reachable(),
+        &floor_boundary(&game.expedition, 9),
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -11352,13 +11771,10 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor10(),
         pal.card,
         content::FLOOR10_NAME,
-        if game.expedition.floor10_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor10_reachable(),
+        &floor_boundary(&game.expedition, 10),
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -11366,11 +11782,35 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor12(),
         pal.card,
         "FLOOR 12 · The Cell Without Windows",
-        if game.expedition.floor12_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor12_reachable(),
+        &floor_boundary(&game.expedition, 12),
+    );
+    // The heart and loom doors stand on this hub too — until
+    // this rung they had hit targets and handlers but no drawn
+    // door at all (found gap, boundaries census). They are
+    // drawn now, as blocks like their siblings, wearing their
+    // named-material boundaries.
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor6(),
+        pal.card,
+        content::FLOOR6_NAME,
+        game.expedition.floor6_reachable(),
+        &floor_boundary(&game.expedition, 6),
+    );
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor7(),
+        pal.card,
+        content::FLOOR7_NAME,
+        game.expedition.floor7_reachable(),
+        &floor_boundary(&game.expedition, 7),
     );
 }
 
@@ -11621,6 +12061,22 @@ fn build_floor4_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         pal.ink,
         Justify::Left,
         fonts,
+    );
+    // The gauze door stands on this hub — until this rung it
+    // had a hit target and a handler but no drawn door at all
+    // (found gap, boundaries census). Drawn now, wearing its
+    // gauze and Floor 4's slab while the Foundation stands
+    // incomplete.
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor5(),
+        pal.card,
+        content::FLOOR5_NAME,
+        game.expedition.floor5_reachable(),
+        &floor_boundary(&game.expedition, 5),
     );
 }
 
@@ -12114,6 +12570,7 @@ fn build_square(
     class: &str,
     status: &str,
     filled: bool,
+    boundary: &[Boundary],
 ) {
     spawn_box(
         commands,
@@ -12185,6 +12642,18 @@ fn build_square(
         Justify::Left,
         fonts,
     );
+    // A barred floor's square wears its boundary in miniature
+    // where the status word stood (boundaries rung). When the
+    // square carries other news (its own FOE fallen), that line
+    // keeps the strip and the boundary waits on the door.
+    if status.is_empty() && !boundary.is_empty() {
+        crate::scene::draw_boundary_mini(
+            commands,
+            stage,
+            Rect::new(rect.x + 12.0, rect.y + rect.h - 24.0, rect.w - 24.0, 16.0),
+            boundary,
+        );
+    }
 }
 
 /// The map overlay: the Ferronia chart. A cell fills only on a
@@ -12283,6 +12752,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor1_status,
                     game.expedition.foe.state == FoeState::Fallen,
+                    &[],
                 );
             } else if index == 1 {
                 let repaired2 = game.expedition.floor2_chambers_repaired();
@@ -12296,7 +12766,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor2_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor2_reachable() => String::new(),
                     _ if repaired2 > 0
                         || game
                             .expedition
@@ -12320,6 +12790,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor2_status,
                     game.expedition.floor2.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor2_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 2)
+                    },
                 );
             } else if index == 2 {
                 let repaired3 = game.expedition.floor3_chambers_repaired();
@@ -12333,7 +12808,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor3_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor3_reachable() => String::new(),
                     _ if repaired3 > 0
                         || game
                             .expedition
@@ -12357,6 +12832,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor3_status,
                     game.expedition.floor3.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor3_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 3)
+                    },
                 );
             } else if index == 3 {
                 let repaired4 = game.expedition.floor4_chambers_repaired();
@@ -12370,7 +12850,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor4_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor4_reachable() => String::new(),
                     _ if repaired4 > 0
                         || game
                             .expedition
@@ -12394,6 +12874,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor4_status,
                     game.expedition.floor4.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor4_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 4)
+                    },
                 );
             } else if index == 4 {
                 let repaired5 = game.expedition.floor5_chambers_repaired();
@@ -12407,7 +12892,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor5_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor5_reachable() => String::new(),
                     _ if repaired5 > 0
                         || game
                             .expedition
@@ -12431,6 +12916,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor5_status,
                     game.expedition.floor5.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor5_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 5)
+                    },
                 );
             } else if index == 5 {
                 let repaired6 = game.expedition.floor6_chambers_repaired();
@@ -12444,7 +12934,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor6_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor6_reachable() => String::new(),
                     _ if repaired6 > 0
                         || game
                             .expedition
@@ -12468,6 +12958,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor6_status,
                     game.expedition.floor6.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor6_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 6)
+                    },
                 );
             } else if index == 6 {
                 let repaired7 = game.expedition.floor7_chambers_repaired();
@@ -12481,7 +12976,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor7_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor7_reachable() => String::new(),
                     _ if repaired7 > 0
                         || game
                             .expedition
@@ -12505,6 +13000,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor7_status,
                     game.expedition.floor7.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor7_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 7)
+                    },
                 );
             } else if index == 7 {
                 let repaired8 = game.expedition.floor8_chambers_repaired();
@@ -12518,7 +13018,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor8_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor8_reachable() => String::new(),
                     _ if repaired8 > 0
                         || game
                             .expedition
@@ -12542,6 +13042,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor8_status,
                     game.expedition.floor8.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor8_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 8)
+                    },
                 );
             } else if index == 8 {
                 let repaired9 = game.expedition.floor9_chambers_repaired();
@@ -12555,7 +13060,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor9_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor9_reachable() => String::new(),
                     _ if repaired9 > 0
                         || game
                             .expedition
@@ -12579,6 +13084,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor9_status,
                     game.expedition.floor9.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor9_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 9)
+                    },
                 );
             } else if index == 9 {
                 let repaired10 = game.expedition.floor10_chambers_repaired();
@@ -12592,7 +13102,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor10_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor10_reachable() => String::new(),
                     _ if repaired10 > 0
                         || game
                             .expedition
@@ -12616,11 +13126,16 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor10_status,
                     game.expedition.floor10.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor10_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 10)
+                    },
                 );
             } else if index == 10 {
                 let repaired = game.expedition.floor11_chambers_repaired();
                 let status = if !game.expedition.floor11_reachable() {
-                    "BARRED".into()
+                    "".into()
                 } else if repaired > 0 {
                     format!("CHARTING ({repaired}/5)")
                 } else {
@@ -12637,11 +13152,16 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &status,
                     game.expedition.floor11_complete(),
+                    &if game.expedition.floor11_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 11)
+                    },
                 );
             } else if index == 11 {
                 let repaired = game.expedition.floor12_chambers_repaired();
                 let status = if !game.expedition.floor12_reachable() {
-                    "BARRED".into()
+                    "".into()
                 } else if repaired > 0 {
                     format!("CHARTING ({repaired}/5)")
                 } else {
@@ -12658,6 +13178,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &status,
                     game.expedition.floor12_complete(),
+                    &if game.expedition.floor12_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 12)
+                    },
                 );
             } else {
                 build_square(
@@ -12671,6 +13196,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     "UNCHARTED",
                     false,
+                    &[],
                 );
             }
         }
@@ -13585,6 +14111,12 @@ fn build_floor11_hub(
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor11.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -13733,6 +14265,12 @@ fn build_floor12_hub(
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor12.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
