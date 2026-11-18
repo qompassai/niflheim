@@ -1923,27 +1923,212 @@ pub const FRONT_Y: f32 = 512.0;
 pub const DOOR_W: f32 = 96.0;
 pub const DOOR_H: f32 = 168.0;
 
+// ----------------------------------------------------------------
+// The hub's projection (scene R3-S6, D-1671). The R3-S5 hub was
+// drawn in elevation while its cast was staged in depth, and it
+// never read as one volume. The hub is now one projected vault:
+// a single one-point perspective — vanishing point on the room's
+// centre line at HUB_VP_Y — shared by the floor, the walls,
+// every door and every figure. A ground point's lateral scale
+// is s(y) = HUB_S_FRONT * (y - HUB_VP_Y) / (FRONT_Y - HUB_VP_Y);
+// figures and doors draw at s(y) / HUB_S_UNIT. The hub's room
+// takes the full stage width: the Lending Vaults panel has left
+// it (D-1672). Chamber and FOE rooms keep the flat R3-S5
+// mapping, byte for byte.
+// ----------------------------------------------------------------
+
+/// The hub's stage room: the full stage width (16 → 1264).
+pub const HUB_ROOM: Rect = Rect::new(16.0, 76.0, 1248.0, 588.0);
+/// The hub's mote field (UI design units): the room's interior
+/// at the full stage width.
+pub const HUB_MOTE_FIELD: Rect = Rect::new(32.0, 92.0, 1216.0, 542.0);
+/// The vanishing point's room-local y (x is the room's centre).
+pub const HUB_VP_Y: f32 = -42.0;
+/// Lateral scale (room units per core unit) on the front lane.
+pub const HUB_S_FRONT: f32 = 1.45;
+/// The lateral scale at which an authored height is its drawn
+/// height: object scale is s(y) / HUB_S_UNIT.
+pub const HUB_S_UNIT: f32 = 1.30;
+/// The room grid's centre line, in core design x.
+pub const CORE_CX: f32 = game::GRID_X + game::ROOM_COLS as f32 * game::CELL / 2.0;
+/// The hub's half-width in core units: the side walls stand
+/// just beyond the walkable grid (half-width 372).
+pub const HUB_HALF: f32 = 400.0;
+/// A hub door's authored size, in figure units (the delver is
+/// 234 tall, the keeper 248: every door is taller than either).
+pub const HUB_DOOR_W: f32 = 132.0;
+pub const HUB_DOOR_H: f32 = 270.0;
+
+/// The stage room a screen is drawn in: the hub's full-width
+/// room, or the core's room (chambers, the FOE, all others).
+pub fn stage_room(screen: Screen) -> Rect {
+    if screen == Screen::Hub {
+        HUB_ROOM
+    } else {
+        game::rects::ROOM
+    }
+}
+
+/// Whether a room is the hub's projected room.
+pub fn is_hub_room(room: Rect) -> bool {
+    room == HUB_ROOM
+}
+
+/// The hub's lateral scale on ground line `y` (room-local).
+pub fn hub_scale(y: f32) -> f32 {
+    HUB_S_FRONT * (y - HUB_VP_Y) / (FRONT_Y - HUB_VP_Y)
+}
+
+/// A ground point's object scale: figures and doors standing
+/// on ground line `y` draw at this factor of their authored
+/// size. Flat rooms keep 1.0 (the R3-S5 law, unchanged).
+pub fn depth_scale(room: Rect, y: f32) -> f32 {
+    if is_hub_room(room) {
+        hub_scale(y) / HUB_S_UNIT
+    } else {
+        1.0
+    }
+}
+
+/// Project a core design x standing on ground line `y` to a
+/// room-local x. Flat rooms pass x through (R3-S5).
+pub fn project_x(room: Rect, core_x: f32, y: f32) -> f32 {
+    if is_hub_room(room) {
+        room.w / 2.0 + (core_x - CORE_CX) * hub_scale(y)
+    } else {
+        core_x - room.x
+    }
+}
+
+/// The inverse of `project_x` on the same ground line.
+pub fn unproject_x(room: Rect, local_x: f32, y: f32) -> f32 {
+    if is_hub_room(room) {
+        CORE_CX + (local_x - room.w / 2.0) / hub_scale(y)
+    } else {
+        local_x + room.x
+    }
+}
+
+/// A core design y's ground line: the room grid compressed
+/// into the two lanes.
+pub fn lane_y(core_y: f32) -> f32 {
+    let fr = ((core_y - game::GRID_Y) / (game::ROOM_ROWS as f32 * game::CELL)).clamp(0.0, 1.0);
+    lerp(BACK_Y, FRONT_Y, fr)
+}
+
 /// A core design point's stage ground point for the delver:
-/// x passes through, y compresses the room grid into the two
-/// lanes. Returns (room-local ground point, depth scale).
+/// y compresses the room grid into the two lanes; in flat rooms
+/// x passes through, in the hub it is projected. Returns
+/// (room-local ground point, depth scale).
 pub fn delver_ground(player_px: (f32, f32), room: Rect) -> ((f32, f32), f32) {
     let fr = ((player_px.1 - game::GRID_Y) / (game::ROOM_ROWS as f32 * game::CELL)).clamp(0.0, 1.0);
+    if is_hub_room(room) {
+        let y = lerp(BACK_Y, FRONT_Y, fr);
+        return ((project_x(room, player_px.0, y), y), depth_scale(room, y));
+    }
     (
         (player_px.0 - room.x, lerp(BACK_Y, FRONT_Y, fr)),
         lerp(0.94, 1.03, fr),
     )
 }
 
-/// The camp stone's stage ground point (room-local).
+/// The camp stone's stage ground point (room-local). In the
+/// hub it stands at its core depth (row 4 of 9: mid-floor),
+/// not on the wall's foot line (R3-S6, conviction C6).
 pub fn stone_ground(room: Rect) -> (f32, f32) {
     let stone = game::geom::camp_stone();
+    if is_hub_room(room) {
+        let y = lane_y(stone.cy());
+        return (project_x(room, stone.cx(), y), y);
+    }
     (stone.cx() - room.x, BACK_Y + 6.0)
 }
 
-/// The keeper's ground point beside the stone she attends.
+/// The keeper's ground point beside the stone she attends: in
+/// the hub, 110 core units west of it on the same ground line.
 pub fn keeper_ground(room: Rect) -> (f32, f32) {
+    if is_hub_room(room) {
+        let stone = game::geom::camp_stone();
+        let y = lane_y(stone.cy());
+        return (project_x(room, stone.cx() - 110.0, y), y);
+    }
     let (sx, sy) = stone_ground(room);
     (sx - 96.0, sy)
+}
+
+/// Where a hub door stands in the projected room (R3-S6): the
+/// north row on the back wall; the south row's exits each in
+/// the architecture — the stairs as a stairwell cut into the
+/// near floor, Floor 2 in the left wall, the Hoard in the
+/// right wall.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HubPlace {
+    BackWall,
+    Well,
+    LeftWall,
+    RightWall,
+}
+
+/// A hub door's place, from its core rect.
+pub fn hub_place(core_rect: Rect) -> HubPlace {
+    if core_rect.cy() < 300.0 {
+        HubPlace::BackWall
+    } else if core_rect == game::geom::door_stairs() {
+        HubPlace::Well
+    } else if core_rect == game::geom::door_foe() {
+        HubPlace::RightWall
+    } else {
+        HubPlace::LeftWall
+    }
+}
+
+/// A side-wall door's span: (far ground y, near ground y,
+/// authored height). Its foot runs along the wall's floor edge
+/// between the two ground lines.
+pub fn hub_side_span(place: HubPlace) -> (f32, f32, f32) {
+    match place {
+        HubPlace::RightWall => (344.0, 456.0, 300.0),
+        _ => (360.0, 440.0, HUB_DOOR_H),
+    }
+}
+
+/// The room-local x of a side wall's floor edge on ground
+/// line `y`.
+pub fn hub_wall_x(left: bool, y: f32) -> f32 {
+    let side = if left { -HUB_HALF } else { HUB_HALF };
+    project_x(HUB_ROOM, CORE_CX + side, y)
+}
+
+/// The stairwell's ground lines (near floor, running out under
+/// the frame's lower edge) and its core x span.
+pub const WELL_Y0: f32 = 524.0;
+pub const WELL_Y1: f32 = 588.0;
+
+/// A hub door's stage rect (room-local): the back wall's
+/// frontal doorway, or the bounding box of a side door's or the
+/// stairwell's projected quad — the rect drawing and clicking
+/// share.
+fn hub_doorway_rect(core_rect: Rect) -> Rect {
+    match hub_place(core_rect) {
+        HubPlace::BackWall => {
+            let k = depth_scale(HUB_ROOM, BACK_Y);
+            let (w, h) = (HUB_DOOR_W * k, HUB_DOOR_H * k);
+            let cx = project_x(HUB_ROOM, core_rect.cx(), BACK_Y);
+            Rect::new(cx - w / 2.0, BACK_Y - h, w, h + 6.0)
+        }
+        HubPlace::Well => {
+            let x0 = project_x(HUB_ROOM, core_rect.x, WELL_Y1);
+            let x1 = project_x(HUB_ROOM, core_rect.x + core_rect.w, WELL_Y0);
+            Rect::new(x0, WELL_Y0, x1 - x0, WELL_Y1 - WELL_Y0)
+        }
+        place => {
+            let left = place == HubPlace::LeftWall;
+            let (far, near, h) = hub_side_span(place);
+            let (xf, xn) = (hub_wall_x(left, far), hub_wall_x(left, near));
+            let top = near - h * depth_scale(HUB_ROOM, near);
+            Rect::new(xf.min(xn), top, (xf - xn).abs(), near - top)
+        }
+    }
 }
 
 /// The doorway rect (room-local) for a door whose core rect
@@ -1958,8 +2143,12 @@ pub const GATE_H: f32 = 158.0;
 /// north row's doors stand on the back wall, and the doors
 /// the core places along the south (the stairs, Floor 2, the
 /// FOE) stand as foreground gates on the front lane — exits
-/// toward the viewer.
+/// toward the viewer. In the hub's projected room (R3-S6) the
+/// rect comes from `hub_doorway_rect`.
 pub fn doorway_rect(core_rect: Rect, room: Rect) -> Rect {
+    if is_hub_room(room) {
+        return hub_doorway_rect(core_rect);
+    }
     if core_rect.cy() < 300.0 {
         Rect::new(
             core_rect.cx() - room.x - DOOR_W / 2.0,
@@ -2010,6 +2199,15 @@ impl Camera {
         focus: (380.0, 294.0),
         scale: 1.0,
     };
+
+    /// The whole room framed at scale 1 — `FULL` for the
+    /// core's room, the hub's centre for the hub's (R3-S6).
+    pub fn full(room: Rect) -> Self {
+        Self {
+            focus: (room.w / 2.0, room.h / 2.0),
+            scale: 1.0,
+        }
+    }
 }
 
 /// Ease duration for camera moves, in ticks.
@@ -2031,7 +2229,10 @@ impl CameraRig {
 
     pub fn at(&self, tick: u64, reduced_motion: bool) -> Camera {
         if reduced_motion {
-            return Camera::FULL;
+            // The target itself: `desired_camera` already
+            // frames the whole room under reduced motion, and
+            // the hub's room is not the core's (R3-S6).
+            return self.to;
         }
         let elapsed = tick.saturating_sub(self.since) as f32 / CAMERA_TICKS as f32;
         let k = sstep(elapsed);
@@ -2097,7 +2298,7 @@ fn clamp_camera(cam: Camera, room: Rect) -> Camera {
 /// game; the shell eases the rig toward it.
 pub fn desired_camera(game: &Game, room: Rect) -> Camera {
     if game.expedition.settings.reduced_motion {
-        return Camera::FULL;
+        return Camera::full(room);
     }
     let (delver, _) = delver_ground(game.player_px(), room);
     let cam = match game.screen {
@@ -2108,6 +2309,12 @@ pub fn desired_camera(game: &Game, room: Rect) -> Camera {
                     focus: (keeper.0 + 30.0, keeper.1 - 120.0),
                     scale: 1.32,
                 }
+            } else if is_hub_room(room) {
+                // R3-S6 (C2): the projected vault is framed
+                // whole — its corners, side walls and the well
+                // are the volume's evidence, so the rest frame
+                // never crops them.
+                Camera::full(room)
             } else {
                 let stone = stone_ground(room);
                 Camera {
@@ -2160,7 +2367,7 @@ pub fn is_stage_screen(screen: Screen) -> bool {
 
 /// The stage hit map for the current Floor 1 screen.
 pub fn hit_map(game: &Game) -> Vec<StageHit> {
-    let room = game::rects::ROOM;
+    let room = stage_room(game.screen);
     let mut hits = Vec::new();
     let mut door_hit = |el: El, core_rect: Rect| {
         let stage = doorway_rect(core_rect, room);
@@ -2181,9 +2388,15 @@ pub fn hit_map(game: &Game) -> Vec<StageHit> {
             door_hit(El::DoorFloor4, game::geom::door_floor4());
             let stone = game::geom::camp_stone();
             let (sx, sy) = stone_ground(room);
+            let k = depth_scale(room, sy);
             hits.push(StageHit {
                 el: El::CampStone,
-                stage_rect: Rect::new(sx - 52.0 + room.x, sy - 64.0 + room.y, 104.0, 72.0),
+                stage_rect: Rect::new(
+                    sx - 52.0 * k + room.x,
+                    sy - 64.0 * k + room.y,
+                    104.0 * k,
+                    72.0 * k,
+                ),
                 core: (stone.cx(), stone.cy()),
             });
         }
@@ -2216,8 +2429,13 @@ pub fn hit_map(game: &Game) -> Vec<StageHit> {
 /// Translate a rendered pointer position on a stage screen
 /// back to the core design point it means. Returns None when
 /// the point is outside the room (callers pass it through).
-pub fn stage_to_core(hits: &[StageHit], cam: Camera, point: (f32, f32)) -> Option<(f32, f32)> {
-    let room = game::rects::ROOM;
+/// `room` is the screen's stage room (`stage_room`).
+pub fn stage_to_core(
+    hits: &[StageHit],
+    cam: Camera,
+    room: Rect,
+    point: (f32, f32),
+) -> Option<(f32, f32)> {
     if !room.contains(point.0, point.1) {
         return None;
     }
@@ -2233,6 +2451,18 @@ pub fn stage_to_core(hits: &[StageHit], cam: Camera, point: (f32, f32)) -> Optio
     // Floor: invert the delver's lane mapping.
     let local_x = stage.0 - room.x;
     let local_y = stage.1 - room.y;
+    if is_hub_room(room) {
+        // The hub inverts its projection on the clamped lane.
+        let fr = ((local_y - BACK_Y) / (FRONT_Y - BACK_Y)).clamp(0.0, 1.0);
+        let core_x = unproject_x(room, local_x, lerp(BACK_Y, FRONT_Y, fr));
+        let cell_x = ((core_x - game::GRID_X) / game::CELL)
+            .floor()
+            .clamp(0.0, (game::ROOM_COLS - 1) as f32);
+        return Some((
+            game::GRID_X + (cell_x + 0.5) * game::CELL,
+            game::GRID_Y + fr * (game::ROOM_ROWS as f32 * game::CELL) + 20.0,
+        ));
+    }
     let cell_x = (local_x / room.w * game::ROOM_COLS as f32)
         .floor()
         .clamp(0.0, (game::ROOM_COLS - 1) as f32);
@@ -2621,7 +2851,7 @@ mod tests {
 
     #[test]
     fn hit_map_covers_every_hub_door_and_round_trips() {
-        let room = game::rects::ROOM;
+        let room = stage_room(Screen::Hub);
         let mut game = Game::new();
         game.screen = Screen::Hub;
         let hits = hit_map(&game);
@@ -2643,7 +2873,7 @@ mod tests {
                 hit.stage_rect.y + hit.stage_rect.h / 2.0,
             );
             let rendered = camera_apply(cam, room, centre);
-            let back = stage_to_core(&hits, cam, rendered)
+            let back = stage_to_core(&hits, cam, room, rendered)
                 .expect("a rendered doorway centre must map back");
             assert!(
                 close(back.0, hit.core.0, 1.0) && close(back.1, hit.core.1, 1.0),
@@ -3121,5 +3351,145 @@ mod tests {
         assert!(raised, "the variation never fires in three blocks");
         // Deterministic: the same tick folds to the same env.
         assert_eq!(idle_variation_env(777), idle_variation_env(777));
+    }
+
+    // ------------------------------------------------------------
+    // R3-S6: the hub's projection.
+    // ------------------------------------------------------------
+
+    fn hub_game() -> Game {
+        let mut game = Game::new();
+        game.screen = Screen::Hub;
+        game
+    }
+
+    /// Validation: the projection and its inverse agree at
+    /// every lane, and the room centre line maps to the core
+    /// grid's centre line.
+    #[test]
+    fn hub_projection_round_trips() {
+        let room = HUB_ROOM;
+        for y in [BACK_Y, 380.0, 415.0, 470.0, FRONT_Y] {
+            for core_x in [game::GRID_X, 200.0, CORE_CX, 600.0, 768.0] {
+                let local = project_x(room, core_x, y);
+                assert!(close(unproject_x(room, local, y), core_x, 1e-3));
+            }
+            assert!(close(project_x(room, CORE_CX, y), room.w / 2.0, 1e-4));
+        }
+    }
+
+    /// Validation: one scale law — nearer is larger, every hub
+    /// door is taller than the delver and the keeper standing
+    /// on its ground line, and the back lane's doors are drawn
+    /// at that lane's scale (the R3-S5 contradictions C3).
+    #[test]
+    fn hub_has_one_scale_law() {
+        let room = HUB_ROOM;
+        let (kb, kf) = (depth_scale(room, BACK_Y), depth_scale(room, FRONT_Y));
+        assert!(kf > kb * 1.4, "near must be clearly larger: {kb} -> {kf}");
+        let door = doorway_rect(game::geom::door_chamber(2), room);
+        assert!(close(door.h - 6.0, HUB_DOOR_H * kb, 1e-3));
+        assert!(door.h - 6.0 > KEEPER_SHEET_H * kb);
+        assert!(door.h - 6.0 > DELVER_SHEET_H * kb);
+        let ((_, _), depth) = delver_ground((CORE_CX, game::GRID_Y), room);
+        assert!(close(depth, kb, 1e-4), "the delver obeys the same law");
+    }
+
+    /// Adversarial: every hub doorway stands inside the hub's
+    /// room and no two overlap — a side door may not collide
+    /// with the back wall's, nor the well with Floor 2's.
+    #[test]
+    fn hub_doorways_are_inside_and_disjoint() {
+        let room = HUB_ROOM;
+        let game = hub_game();
+        let rects: Vec<(El, Rect)> = hit_map(&game)
+            .into_iter()
+            .filter(|h| h.el != El::CampStone)
+            .map(|h| (h.el, h.stage_rect))
+            .collect();
+        assert_eq!(rects.len(), 9);
+        for (el, r) in &rects {
+            assert!(
+                r.x >= room.x && r.x + r.w <= room.x + room.w,
+                "{el:?} escapes x"
+            );
+            assert!(
+                r.y >= room.y && r.y + r.h <= room.y + room.h + 0.01,
+                "{el:?} escapes y"
+            );
+        }
+        for (i, (ea, a)) in rects.iter().enumerate() {
+            for (eb, b) in rects.iter().skip(i + 1) {
+                let apart =
+                    a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+                assert!(apart, "{ea:?} overlaps {eb:?}");
+            }
+        }
+    }
+
+    /// Adversarial: the walkable grid's extremes stay between
+    /// the side walls at both lanes — the delver can never
+    /// stand inside a wall.
+    #[test]
+    fn hub_walkable_floor_is_inside_the_walls() {
+        let room = HUB_ROOM;
+        let left = game::GRID_X;
+        let right = game::GRID_X + game::ROOM_COLS as f32 * game::CELL;
+        for y in [BACK_Y, FRONT_Y] {
+            assert!(project_x(room, left, y) > hub_wall_x(true, y));
+            assert!(project_x(room, right, y) < hub_wall_x(false, y));
+        }
+    }
+
+    /// Adversarial: a click on any bare floor cell of the hub,
+    /// rendered through the hub's camera, maps back to that
+    /// cell — the projection's inverse, not the flat formula.
+    #[test]
+    fn hub_floor_clicks_invert_the_projection() {
+        let room = HUB_ROOM;
+        let game = hub_game();
+        let hits = hit_map(&game);
+        let cam = desired_camera(&game, room);
+        let mut checked = 0;
+        for row in 0..game::ROOM_ROWS {
+            for col in 0..game::ROOM_COLS {
+                let core = (
+                    game::GRID_X + (col as f32 + 0.5) * game::CELL,
+                    game::GRID_Y + (row as f32 + 0.5) * game::CELL,
+                );
+                let y = lane_y(core.1);
+                let stage = (project_x(room, core.0, y) + room.x, y + room.y);
+                if hits.iter().any(|h| h.stage_rect.contains(stage.0, stage.1)) {
+                    continue;
+                }
+                let rendered = camera_apply(cam, room, stage);
+                let back = stage_to_core(&hits, cam, room, rendered).expect("inside the room");
+                assert!(close(back.0, core.0, 0.01), "col {col} row {row}: {back:?}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 60, "too few bare cells checked: {checked}");
+    }
+
+    /// Validation: flat rooms keep the R3-S5 mapping byte for
+    /// byte — the core's room, scale 1, x passed through.
+    #[test]
+    fn flat_rooms_keep_the_r3s5_mapping() {
+        let room = game::rects::ROOM;
+        assert_eq!(stage_room(Screen::Chamber(0)), room);
+        assert_eq!(stage_room(Screen::Foe), room);
+        assert_eq!(depth_scale(room, FRONT_Y), 1.0);
+        let px = (300.0, 400.0);
+        let fr = ((px.1 - game::GRID_Y) / (game::ROOM_ROWS as f32 * game::CELL)).clamp(0.0, 1.0);
+        let want = (
+            (px.0 - room.x, lerp(BACK_Y, FRONT_Y, fr)),
+            lerp(0.94, 1.03, fr),
+        );
+        assert_eq!(delver_ground(px, room), want);
+        assert_eq!(
+            stone_ground(room),
+            (game::geom::camp_stone().cx() - room.x, BACK_Y + 6.0)
+        );
+        assert_eq!(Camera::full(room), Camera::FULL);
     }
 }

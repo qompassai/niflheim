@@ -80,6 +80,11 @@ pub(crate) struct ArtAssets {
     /// drawn registered to the delver's sheet cell and swung
     /// about the hand pivot by the sheet system.
     pub(crate) lantern: Handle<Image>,
+    /// The Floor 1 hub's projected vault (scene R3-S6): the
+    /// room's set, rasterised once at setup from the hub's
+    /// projection and the core's door geometry — code-drawn,
+    /// deterministic, no image generator.
+    pub(crate) hub_backdrop: Handle<Image>,
     pub(crate) cue_click: Handle<AudioSource>,
     pub(crate) cue_step: Handle<AudioSource>,
     pub(crate) cue_proof: Handle<AudioSource>,
@@ -236,6 +241,7 @@ fn setup(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     commands.spawn(Camera2d);
     let regular: Handle<Font> = asset_server.load("fonts/LiberationSans-Regular.ttf");
@@ -287,6 +293,7 @@ fn setup(
             sprites::OATH_ROWS,
         )),
         lantern: asset_server.load("art/delver-lantern.png"),
+        hub_backdrop: images.add(crate::scene::hub_backdrop_image()),
         cue_click: asset_server.load("audio/click.wav"),
         cue_step: asset_server.load("audio/step.wav"),
         cue_proof: asset_server.load("audio/proof.wav"),
@@ -442,6 +449,9 @@ fn keyboard_input(
     }
     if keys.just_pressed(KeyCode::KeyC) {
         game.key(GameKey::Codex);
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        game.key(GameKey::Guide);
     }
     if keys.just_pressed(KeyCode::Tab) {
         game.key(GameKey::Tab);
@@ -827,7 +837,8 @@ fn stage_translate(game: &Game, anim: &AnimState, x: f32, y: f32) -> (f32, f32) 
         return (x, y);
     }
     let cam = anim.stage.camera.at(anim.tick, anim.reduced_motion);
-    crate::stage::stage_to_core(&anim.stage.hits, cam, (x, y)).unwrap_or((x, y))
+    let room = crate::stage::stage_room(game.screen);
+    crate::stage::stage_to_core(&anim.stage.hits, cam, room, (x, y)).unwrap_or((x, y))
 }
 
 /// Scene R3-S tracking: the stage's discrete edges, stamped
@@ -848,9 +859,9 @@ fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
         // acknowledges the delver from wherever he stands.
         st.foe_looked = false;
         if game.screen == Screen::Hub {
-            let keeper_ground = crate::stage::keeper_ground(crate::game::rects::ROOM);
-            let (delver_stage, _) =
-                crate::stage::delver_ground(game.player_px(), crate::game::rects::ROOM);
+            let room = crate::stage::stage_room(game.screen);
+            let keeper_ground = crate::stage::keeper_ground(room);
+            let (delver_stage, _) = crate::stage::delver_ground(game.player_px(), room);
             let dx = delver_stage.0 - keeper_ground.0;
             st.ack_side = if dx < 0.0 { -1.0 } else { 1.0 };
             st.ack = Some((tick, st.ack_side));
@@ -885,9 +896,9 @@ fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
     // does not retrigger), she turns to his new side.
     if game.screen == Screen::Hub {
         let st = &mut anim.stage;
-        let keeper_ground = crate::stage::keeper_ground(crate::game::rects::ROOM);
-        let (delver_stage, _) =
-            crate::stage::delver_ground(st.glide.at(tick), crate::game::rects::ROOM);
+        let room = crate::stage::stage_room(game.screen);
+        let keeper_ground = crate::stage::keeper_ground(room);
+        let (delver_stage, _) = crate::stage::delver_ground(st.glide.at(tick), room);
         let dx = delver_stage.0 - keeper_ground.0;
         if dx.abs() > 4.0 {
             let side = if dx < 0.0 { -1.0 } else { 1.0 };
@@ -1019,11 +1030,22 @@ fn stage_camera_system(
     mut anim: ResMut<AnimState>,
     mut worlds: Query<&mut UiTransform, With<crate::stage::WorldNode>>,
     mut vistas: Query<&mut Node, With<crate::stage::VistaNode>>,
+    mut camera_room: Local<Option<Rect>>,
 ) {
-    let room = crate::game::rects::ROOM;
+    let room = crate::stage::stage_room(game.0.screen);
     let target = crate::stage::desired_camera(&game.0, room);
     let (tick, reduced) = (anim.tick, anim.reduced_motion);
     let st = &mut anim.stage;
+    // R3-S6: crossing between the hub's full-width room and the
+    // core's room is a cut under the room veil, not a move — the
+    // rig snaps to the new room's framing instead of easing a
+    // focus across two coordinate frames.
+    if *camera_room != Some(room) {
+        *camera_room = Some(room);
+        st.camera.from = target;
+        st.camera.to = target;
+        st.camera.since = tick;
+    }
     let drifted = (target.focus.0 - st.camera.to.focus.0).abs() > 16.0
         || (target.focus.1 - st.camera.to.focus.1).abs() > 16.0
         || (target.scale - st.camera.to.scale).abs() > 0.02;
@@ -1139,7 +1161,7 @@ fn stage_figures_system(
     for (root, children, mut node, mut transform) in &mut roots {
         let pose = evaluate_root(game, &anim, root);
         let (ground, depth) = if root.slot == crate::stage::FigureSlot::Delver {
-            crate::stage::delver_ground(game.player_px(), crate::game::rects::ROOM)
+            crate::stage::delver_ground(game.player_px(), crate::stage::stage_room(game.screen))
         } else {
             (root.ground, 1.0)
         };
@@ -1217,7 +1239,7 @@ fn stage_sheet_figures_system(
             FigureSlot::Delver => {
                 let glide_px = st.glide.at(anim.tick);
                 let (ground, depth) =
-                    crate::stage::delver_ground(glide_px, crate::game::rects::ROOM);
+                    crate::stage::delver_ground(glide_px, crate::stage::stage_room(game.screen));
                 let input = Perform {
                     tick: etick,
                     gait_permille: (st.glide.progress(anim.tick) * 1000.0) as u32,
@@ -1245,7 +1267,9 @@ fn stage_sheet_figures_system(
                     ..Perform::idle(etick)
                 }),
                 root.ground,
-                1.0,
+                // R3-S6: the keeper obeys the room's one scale
+                // law (1.0 in flat rooms, as before).
+                crate::stage::depth_scale(crate::stage::stage_room(game.screen), root.ground.1),
             ),
             FigureSlot::ChamberKeeper => {
                 let index = match game.screen {
@@ -1334,14 +1358,18 @@ fn anim_tick_system(time: Res<Time>, game: Res<GameRes>, mut anim: ResMut<AnimSt
 
 /// Dust motes drift in the mural light (hub rooms).
 fn anim_motes_system(
+    game: Res<GameRes>,
     anim: Res<AnimState>,
     mut motes_q: Query<(&MoteNode, &mut Node, &mut BackgroundColor)>,
 ) {
-    let field = crate::anim::motes(
-        anim.etick(),
-        crate::anim::MOTE_FIELD,
-        crate::anim::MOTE_COUNT,
-    );
+    // R3-S6: the hub's room is the full stage width; its dust
+    // fills it.
+    let field_rect = if game.0.screen == Screen::Hub {
+        crate::stage::HUB_MOTE_FIELD
+    } else {
+        crate::anim::MOTE_FIELD
+    };
+    let field = crate::anim::motes(anim.etick(), field_rect, crate::anim::MOTE_COUNT);
     for (mote, mut node, mut bg) in &mut motes_q {
         if let Some(m) = field.get(mote.0) {
             node.left = Val::Px(m.x);
@@ -2194,6 +2222,7 @@ fn rebuild_now(
         Overlay::Codex => build_codex(commands, game, &pal, fonts, stage),
         Overlay::Editor => build_editor(commands, game, &pal, fonts, stage),
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
+        Overlay::Guide => crate::scene::build_guide(commands, game, &pal, fonts, stage),
     }
     let stage_ring_drawn = crate::stage::is_stage_screen(game.screen)
         && game.overlay == Overlay::None
@@ -2501,6 +2530,19 @@ pub(crate) fn build_header(
         game.overlay == Overlay::Pause,
         fonts,
     );
+    if game.screen == Screen::Hub {
+        // R3-S6 (D-1672): the Lending Vaults' guide stands as a
+        // header tab; its content appears only on demand.
+        spawn_button(
+            commands,
+            stage,
+            TAB_GUIDE,
+            "Guide",
+            pal,
+            game.overlay == Overlay::Guide,
+            fonts,
+        );
+    }
 }
 
 /// The room: floor checker and caption. Dressing is per screen.

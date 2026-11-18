@@ -84,14 +84,14 @@ use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MOTE_FAR_COUNT, 
 use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
-    ArtAssets, Fonts, Pal, build_bottom, build_header, build_panel_header, spawn_box, spawn_button,
-    spawn_plate, spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
+    ArtAssets, Fonts, Pal, build_bottom, build_header, spawn_box, spawn_button, spawn_plate,
+    spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
 };
 use crate::stage::{
     self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, SheetFigure, SheetNode,
     SheetRole, WorldNode,
 };
-use crate::state::{ChamberState, FoeState};
+use crate::state::{ChamberState, Expedition, FoeState};
 
 // ---------------------------------------------------------------------------
 // The dressing table: shell-side presentation data, keyed by floor.
@@ -237,6 +237,49 @@ fn floor_door(el: El, rect: Rect, number: u8, name: &str, reachable: bool) -> Do
     }
 }
 
+/// The stairs' spec. The panel drew SHUT unconditionally; the
+/// scene reads the gate's own clauses — all lit is open.
+fn stairs_door(rect: Rect, exp: &Expedition) -> DoorSpec {
+    let open = exp.stairs_clauses().iter().all(|(lit, _)| *lit);
+    DoorSpec {
+        el: El::DoorStairs,
+        key: DoorKey::Stairs,
+        rect,
+        title: "STAIRS".to_string(),
+        sub: "to Stratum II".to_string(),
+        tag: Some(if open {
+            ("OPEN".to_string(), Tone::Good)
+        } else {
+            ("SHUT".to_string(), Tone::Bad)
+        }),
+        wax_edge: false,
+    }
+}
+
+/// The hub's three ways on (stairs, Floor 2, Floor 4), from the
+/// core's own door geometry — not from `game::layout`, which
+/// while an overlay stands returns only the overlay's elements
+/// (R3-S6: the Guide reads these while it is open).
+fn hub_exits(exp: &Expedition) -> [DoorSpec; 3] {
+    [
+        stairs_door(game::geom::door_stairs(), exp),
+        floor_door(
+            El::DoorFloor2,
+            game::geom::door_floor2(),
+            2,
+            content::FLOOR2_NAME,
+            exp.floor2_reachable(),
+        ),
+        floor_door(
+            El::DoorFloor4,
+            game::geom::door_floor4(),
+            4,
+            content::FLOOR4_NAME,
+            exp.floor4_reachable(),
+        ),
+    ]
+}
+
 /// Compose the Floor 1 hub scene from core data.
 pub(crate) fn compose(game: &Game) -> SceneSpec {
     let exp = &game.expedition;
@@ -281,24 +324,7 @@ pub(crate) fn compose(game: &Game) -> SceneSpec {
                     wax_edge: true,
                 });
             }
-            El::DoorStairs => {
-                // The panel drew SHUT unconditionally; the scene
-                // reads the gate's own clauses — all lit is open.
-                let open = exp.stairs_clauses().iter().all(|(lit, _)| *lit);
-                doors.push(DoorSpec {
-                    el,
-                    key: DoorKey::Stairs,
-                    rect,
-                    title: "STAIRS".to_string(),
-                    sub: "to Stratum II".to_string(),
-                    tag: Some(if open {
-                        ("OPEN".to_string(), Tone::Good)
-                    } else {
-                        ("SHUT".to_string(), Tone::Bad)
-                    }),
-                    wax_edge: false,
-                });
-            }
+            El::DoorStairs => doors.push(stairs_door(rect, exp)),
             El::DoorFloor2 => doors.push(floor_door(
                 el,
                 rect,
@@ -415,8 +441,10 @@ fn spawn_motes(commands: &mut Commands, stage: Entity) {
     }
 }
 
-/// The Floor 1 hub as a scene: header, the room, the margin
-/// (floor progress and the chart dock), the bottom bar.
+/// The Floor 1 hub as a scene: header, the room, the bottom
+/// bar. R3-S6 (D-1672): the Lending Vaults' standing margin
+/// has left the room; its content is the Guide overlay
+/// (`build_guide`), opened from the header's Guide tab or G.
 pub(crate) fn build_scene_hub(
     commands: &mut Commands,
     game: &Game,
@@ -428,152 +456,322 @@ pub(crate) fn build_scene_hub(
     let spec = compose(game);
     build_header(commands, game, pal, fonts, stage);
     build_stage_hub_room(commands, game, pal, fonts, art, &spec, stage);
-    build_margin(commands, game, pal, fonts, &spec, stage);
     build_bottom(commands, game, pal, fonts, stage);
 }
 
-/// The margin: the floor's header, its chamber and FOE lines,
-/// the stairs gate's clauses, and the chart dock — the full
-/// chart's companion view, one square per chamber plus the
-/// FOE, filled by proof state.
-fn build_margin(
-    commands: &mut Commands,
-    game: &Game,
-    pal: &Pal,
-    fonts: &Fonts,
-    spec: &SceneSpec,
-    stage: Entity,
-) {
-    build_panel_header(
-        commands,
-        pal,
-        fonts,
-        stage,
-        spec.dressing.floor_title,
-        spec.dressing.keeper_line,
-    );
+/// The guide's plate column x positions (design units).
+const GUIDE_L: f32 = 254.0;
+const GUIDE_R: f32 = 664.0;
+
+/// A guide line's ink, resolved to the palette at draw time.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuideInk {
+    Ink,
+    Dim,
+    Good,
+    Accent,
+    Tone(Tone),
+}
+
+/// One line the guide writes: where, what, how.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GuideText {
+    pub x: f32,
+    pub y: f32,
+    pub width: Option<f32>,
+    pub text: String,
+    pub size: f32,
+    pub bold: bool,
+    pub ink: GuideInk,
+    /// Right-aligned in a 80-unit box ending at `x`.
+    pub right: bool,
+}
+
+/// The chart dock's top edge on the guide plate.
+fn guide_chart_y(game: &Game) -> f32 {
+    196.0 + 24.0 + 44.0 * game.expedition.stairs_clauses().len() as f32 + 18.0 + 22.0
+}
+
+/// Every line the Guide overlay writes (R3-S6, D-1672), pure in
+/// the game: the Lending Vaults' standing panel in its new
+/// medium — the floor's title and keeper line, each chamber
+/// with its state mark and facet tag, the Hoard, the stairs
+/// gate's clauses, the chart dock's status and completion line
+/// — plus the words that left the room's surfaces: the floor
+/// caption, the doors' names, the ways on and their states.
+pub(crate) fn guide_texts(game: &Game) -> Vec<GuideText> {
+    let spec = compose(game);
     let exp = &game.expedition;
-    let mut y = 150.0;
+    let mut out = Vec::new();
+    let mut put =
+        |x: f32, y: f32, width: Option<f32>, text: &str, size: f32, bold: bool, ink: GuideInk| {
+            out.push(GuideText {
+                x,
+                y,
+                width,
+                text: text.to_string(),
+                size,
+                bold,
+                ink,
+                right: false,
+            });
+        };
+    put(
+        GUIDE_L,
+        104.0,
+        None,
+        spec.dressing.floor_title,
+        22.0,
+        true,
+        GuideInk::Ink,
+    );
+    put(
+        GUIDE_L,
+        136.0,
+        None,
+        spec.dressing.keeper_line,
+        13.0,
+        false,
+        GuideInk::Dim,
+    );
+    put(
+        GUIDE_L,
+        158.0,
+        Some(780.0),
+        spec.dressing.caption,
+        12.5,
+        false,
+        GuideInk::Dim,
+    );
+    // Left column: the chambers, the Hoard, the ways on.
+    let mut y = 196.0;
+    put(GUIDE_L, y, None, "THE CHAMBERS", 12.0, true, GuideInk::Dim);
+    y += 24.0;
+    let mut facets = Vec::new();
     for (index, meta) in content::CHAMBERS.iter().enumerate() {
         let chamber = &exp.chambers[index];
-        let (mark, color) = match chamber.state {
-            ChamberState::Repaired => ("■", pal.good),
-            ChamberState::Diagnosed => ("●", pal.accent),
-            ChamberState::Unworked => ("○", pal.ink_dim),
+        let (mark, ink) = match chamber.state {
+            ChamberState::Repaired => ("■", GuideInk::Good),
+            ChamberState::Diagnosed => ("●", GuideInk::Accent),
+            ChamberState::Unworked => ("○", GuideInk::Dim),
         };
-        spawn_text(
-            commands,
-            stage,
-            808.0,
+        put(GUIDE_L, y, None, mark, 14.0, true, ink);
+        put(
+            GUIDE_L + 24.0,
             y,
-            None,
-            mark,
-            14.0,
-            true,
-            color,
-            Justify::Left,
-            fonts,
-        );
-        spawn_text(
-            commands,
-            stage,
-            834.0,
-            y,
-            None,
+            Some(330.0),
             &format!("Chamber {} — {}", index + 1, meta.name),
             13.5,
             false,
-            pal.ink,
-            Justify::Left,
-            fonts,
+            GuideInk::Ink,
         );
         if chamber.facet {
-            spawn_text_right(
-                commands, stage, 1240.0, y, 120.0, "facet", 12.0, true, pal.accent, fonts,
-            );
+            facets.push(y);
         }
-        y += 30.0;
+        y += 28.0;
     }
-    let (foe_mark, foe_color) = match exp.foe.state {
-        FoeState::Fallen => ("■", pal.good),
-        FoeState::Exposed => ("●", pal.accent),
-        FoeState::Standing => ("○", pal.ink_dim),
+    let (foe_mark, foe_ink) = match exp.foe.state {
+        FoeState::Fallen => ("■", GuideInk::Good),
+        FoeState::Exposed => ("●", GuideInk::Accent),
+        FoeState::Standing => ("○", GuideInk::Dim),
     };
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        None,
-        foe_mark,
-        14.0,
-        true,
-        foe_color,
-        Justify::Left,
-        fonts,
-    );
-    spawn_text(
-        commands,
-        stage,
-        834.0,
+    put(GUIDE_L, y, None, foe_mark, 14.0, true, foe_ink);
+    put(
+        GUIDE_L + 24.0,
         y,
         None,
         "The Borrowed Hoard — FOE",
         13.5,
         true,
-        pal.ink,
-        Justify::Left,
-        fonts,
+        GuideInk::Ink,
     );
     y += 44.0;
-    spawn_text(
-        commands,
-        stage,
-        808.0,
+    put(GUIDE_L, y, None, "THE WAYS ON", 12.0, true, GuideInk::Dim);
+    y += 24.0;
+    let mut tags = Vec::new();
+    for door in &hub_exits(exp) {
+        let name = if door.el == El::DoorStairs {
+            format!("The Stairs — {}", door.sub)
+        } else {
+            format!("{} — {}", title_case(&door.title), door.sub)
+        };
+        put(GUIDE_L, y, Some(300.0), &name, 13.0, false, GuideInk::Ink);
+        if let Some((tag, tone)) = &door.tag {
+            tags.push((y, tag.clone(), *tone));
+        }
+        y += 26.0;
+    }
+    // Right column: the stairs gate and the chart dock.
+    let mut y = 196.0;
+    put(
+        GUIDE_R,
         y,
         None,
         "THE STAIRS GATE",
         12.0,
         true,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
+        GuideInk::Dim,
     );
     y += 24.0;
-    for (lit, text) in exp.stairs_clauses() {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
+    for (lit, clause) in exp.stairs_clauses() {
+        put(
+            GUIDE_R,
             y,
-            Some(432.0),
-            &format!("{} {}", if lit { "[lit]" } else { "[unlit]" }, text),
+            Some(360.0),
+            &format!("{} {}", if lit { "[lit]" } else { "[unlit]" }, clause),
             11.5,
             false,
-            if lit { pal.good } else { pal.ink_dim },
-            Justify::Left,
-            fonts,
+            if lit { GuideInk::Good } else { GuideInk::Dim },
         );
-        y += 34.0;
+        y += 44.0;
     }
-    // The chart dock.
-    y += 26.0;
-    spawn_text(
-        commands,
-        stage,
-        808.0,
+    y += 18.0;
+    put(
+        GUIDE_R,
         y,
         None,
         "THE FERRONIA CHART — FLOOR 1",
         11.0,
         true,
-        pal.ink_dim,
-        Justify::Left,
+        GuideInk::Dim,
+    );
+    let y = guide_chart_y(game) + 62.0;
+    put(
+        GUIDE_R,
+        y,
+        Some(360.0),
+        &spec.chart.status,
+        12.0,
+        false,
+        GuideInk::Ink,
+    );
+    if let Some(complete) = &spec.chart.complete {
+        put(
+            GUIDE_R,
+            y + 22.0,
+            Some(360.0),
+            complete,
+            12.5,
+            true,
+            GuideInk::Good,
+        );
+    }
+    put(
+        GUIDE_L,
+        684.0,
+        None,
+        "Guide · G — the floor at a glance. Esc or Close returns to the vault.",
+        11.5,
+        false,
+        GuideInk::Dim,
+    );
+    for fy in facets {
+        out.push(GuideText {
+            x: GUIDE_R - 16.0,
+            y: fy,
+            width: Some(80.0),
+            text: "facet".to_string(),
+            size: 12.0,
+            bold: true,
+            ink: GuideInk::Accent,
+            right: true,
+        });
+    }
+    for (ty, tag, tone) in tags {
+        out.push(GuideText {
+            x: GUIDE_R - 16.0,
+            y: ty,
+            width: Some(80.0),
+            text: tag,
+            size: 12.0,
+            bold: true,
+            ink: GuideInk::Tone(tone),
+            right: true,
+        });
+    }
+    out
+}
+
+/// The Guide overlay (R3-S6, D-1672): a pop-up plate over the
+/// dimmed room on the reading overlay's geometry (its Close
+/// button is `rects::OVERLAY_CLOSE`, so the core's hit-testing
+/// is the reading overlay's), writing `guide_texts` and the
+/// chart dock's squares.
+pub(crate) fn build_guide(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    use game::rects;
+    let spec = compose(game);
+    spawn_box(
+        commands,
+        stage,
+        Rect::new(0.0, 0.0, game::DESIGN_W, game::DESIGN_H),
+        Some(pal.dim),
+        None,
+        0.0,
+    );
+    spawn_box(
+        commands,
+        stage,
+        rects::READING,
+        Some(pal.panel),
+        Some((3.0, pal.edge)),
+        0.0,
+    );
+    spawn_button(
+        commands,
+        stage,
+        rects::OVERLAY_CLOSE,
+        "Close",
+        pal,
+        false,
         fonts,
     );
-    y += 22.0;
+    for line in guide_texts(game) {
+        let color = match line.ink {
+            GuideInk::Ink => pal.ink,
+            GuideInk::Dim => pal.ink_dim,
+            GuideInk::Good => pal.good,
+            GuideInk::Accent => pal.accent,
+            GuideInk::Tone(tone) => tone.color(pal),
+        };
+        if line.right {
+            spawn_text_right(
+                commands,
+                stage,
+                line.x,
+                line.y,
+                line.width.unwrap_or(80.0),
+                &line.text,
+                line.size,
+                line.bold,
+                color,
+                fonts,
+            );
+        } else {
+            spawn_text(
+                commands,
+                stage,
+                line.x,
+                line.y,
+                line.width,
+                &line.text,
+                line.size,
+                line.bold,
+                color,
+                Justify::Left,
+                fonts,
+            );
+        }
+    }
+    // The chart dock's squares.
+    let y = guide_chart_y(game);
     for (i, (label, mark)) in spec.chart.squares.iter().enumerate() {
-        let x = 808.0 + i as f32 * 48.0;
+        let x = GUIDE_R + i as f32 * 48.0;
         spawn_box(
             commands,
             stage,
@@ -618,35 +816,22 @@ fn build_margin(
             fonts,
         );
     }
-    y += 62.0;
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        Some(432.0),
-        &spec.chart.status,
-        12.0,
-        false,
-        pal.ink,
-        Justify::Left,
-        fonts,
-    );
-    if let Some(complete) = &spec.chart.complete {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            y + 22.0,
-            Some(432.0),
-            complete,
-            12.5,
-            true,
-            pal.good,
-            Justify::Left,
-            fonts,
-        );
-    }
+}
+
+/// "FLOOR 2" -> "Floor 2": a door's carved title in running
+/// text.
+fn title_case(title: &str) -> String {
+    title
+        .split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + &c.as_str().to_lowercase(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ---------------------------------------------------------------------------
@@ -902,8 +1087,7 @@ fn role_color(role: PartRole, pal: &Pal) -> Color {
 /// wrapper, whose transform is identity, so the camera can
 /// scale and drift the world without ever painting over the
 /// margin: the room's frame is the proscenium.
-fn build_stage_world(commands: &mut Commands, stage_box: Entity, pal: &Pal) -> Entity {
-    let room = game::rects::ROOM;
+fn build_stage_world(commands: &mut Commands, stage_box: Entity, pal: &Pal, room: Rect) -> Entity {
     let clip = spawn_box(
         commands,
         stage_box,
@@ -958,11 +1142,17 @@ fn shade(color: Color, factor: f32) -> Color {
 /// the floor at its ground point, so the figure stands IN
 /// the room instead of floating over it. Spawned in the
 /// world before the figure's root is placed on it.
-fn spawn_ground_shadow(commands: &mut Commands, world: Entity, ground: (f32, f32), width: f32) {
+fn spawn_ground_shadow(
+    commands: &mut Commands,
+    world: Entity,
+    ground: (f32, f32),
+    width: f32,
+    k: f32,
+) {
     spawn_box(
         commands,
         world,
-        Rect::new(ground.0 - width / 2.0, ground.1 - 5.0, width, 11.0),
+        Rect::new(ground.0 - width / 2.0, ground.1 - 5.0 * k, width, 11.0 * k),
         Some(Color::srgba_u8(26, 20, 14, 84)),
         None,
         5.0,
@@ -1200,9 +1390,11 @@ fn build_stage_base(commands: &mut Commands, world: Entity, pal: &Pal) {
 /// authored part set as boxes in figure space. The shell's
 /// stage system performs it from the folded tick; the builders
 /// only place the rest pose.
+#[allow(clippy::too_many_arguments)]
 fn build_figure(
     commands: &mut Commands,
     world: Entity,
+    room: Rect,
     kind: FigureKind,
     slot: FigureSlot,
     ground: (f32, f32),
@@ -1213,8 +1405,11 @@ fn build_figure(
         // The Hoard stands on its plate; the sheet figures
         // get a contact shadow at their ground point, so
         // they stand in the room (R3-S4).
+        // R3-S6: the shadow obeys the room's scale law (1.0
+        // in flat rooms, as before).
         let (cell_w, _) = stage::sheet_cell_size(kind);
-        spawn_ground_shadow(commands, world, ground, cell_w * 0.92);
+        let k = stage::depth_scale(room, ground.1);
+        spawn_ground_shadow(commands, world, ground, cell_w * 0.92 * k, k);
     }
     let root = spawn_box(
         commands,
@@ -1319,165 +1514,6 @@ fn build_sheet_figure(
     }
 }
 
-/// One doorway on the back wall: a framed opening with its
-/// leaf (the animation layer still runs the leaves from core
-/// door truth), its title and its state tag on the leaf's
-/// face. The doorway's rect is `stage::doorway_rect` — the
-/// same rect the hit map inverts.
-fn build_doorway(
-    commands: &mut Commands,
-    world: Entity,
-    door: &DoorSpec,
-    pal: &Pal,
-    fonts: &Fonts,
-) {
-    let frame = stage::doorway_rect(door.rect, game::rects::ROOM);
-    let edge = if door.wax_edge {
-        (2.5, pal.wax)
-    } else {
-        (2.0, pal.edge)
-    };
-    // R3-S4: the doorway is a vault door set in the wall —
-    // a stone surround with its lintel, the leaf recessed
-    // deeper behind it, and a stone threshold at its foot.
-    spawn_box(commands, world, frame, Some(STONE), Some(edge), 0.0);
-    spawn_box(
-        commands,
-        world,
-        Rect::new(frame.x + 5.0, frame.y + 5.0, frame.w - 10.0, 9.0),
-        Some(shade(STONE, 0.78)),
-        None,
-        0.0,
-    );
-    let recess = Rect::new(
-        frame.x + 11.0,
-        frame.y + 11.0,
-        frame.w - 22.0,
-        frame.h - 22.0,
-    );
-    spawn_box(commands, world, recess, Some(pal.floor_b), None, 0.0);
-    let leaf = spawn_box(commands, world, recess, Some(pal.panel), None, 0.0);
-    commands.entity(leaf).insert(DoorLeafNode {
-        key: door.key,
-        base: recess,
-    });
-    spawn_box(
-        commands,
-        world,
-        Rect::new(frame.x - 3.0, frame.y + frame.h - 5.0, frame.w + 6.0, 7.0),
-        Some(shade(STONE, 0.8)),
-        None,
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        world,
-        frame.cx(),
-        frame.y + 28.0,
-        frame.w - 8.0,
-        &door.title,
-        12.5,
-        true,
-        pal.ink,
-        fonts,
-    );
-    if !door.sub.is_empty() {
-        spawn_text_centered(
-            commands,
-            world,
-            frame.cx(),
-            frame.y + 50.0,
-            frame.w - 10.0,
-            &door.sub,
-            10.0,
-            false,
-            pal.ink,
-            fonts,
-        );
-    }
-    if let Some((tag, tone)) = &door.tag {
-        spawn_text_centered(
-            commands,
-            world,
-            frame.cx(),
-            frame.y + 84.0,
-            frame.w,
-            tag,
-            11.0,
-            true,
-            tone.color(pal),
-            fonts,
-        );
-    }
-}
-
-/// The camp stone on the stage: its pulsing halo, the keeper
-/// performing her job west of it, and the dais she stands
-/// behind.
-fn build_stage_camp(
-    commands: &mut Commands,
-    world: Entity,
-    spec: &SceneSpec,
-    pal: &Pal,
-    fonts: &Fonts,
-    art: &ArtAssets,
-) {
-    let room = game::rects::ROOM;
-    let (sx, sy) = stage::stone_ground(room);
-    let halo = spawn_box(
-        commands,
-        world,
-        Rect::new(sx - 62.0, sy - 26.0, 124.0, 40.0),
-        Some(pal.wax),
-        None,
-        10.0,
-    );
-    commands.entity(halo).insert(GlowPulse {
-        phase: 0,
-        color: pal.wax,
-    });
-    build_figure(
-        commands,
-        world,
-        FigureKind::Keeper,
-        FigureSlot::Keeper,
-        stage::keeper_ground(room),
-        pal,
-        art,
-    );
-    // The dais's stone apron: the step the camp stands on
-    // (R3-S4), wider than the dais so the stone meets the
-    // boards as a step, not a slab dropped on them.
-    spawn_box(
-        commands,
-        world,
-        Rect::new(sx - 70.0, sy + 12.0, 140.0, 10.0),
-        Some(shade(STONE, 0.85)),
-        None,
-        0.0,
-    );
-    spawn_box(
-        commands,
-        world,
-        Rect::new(sx - 55.0, sy - 14.0, 110.0, 28.0),
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        13.0,
-    );
-    spawn_text_centered(
-        commands,
-        world,
-        sx,
-        sy + 24.0,
-        160.0,
-        spec.dressing.keeper_name,
-        10.0,
-        true,
-        pal.ink_dim,
-        fonts,
-    );
-}
-
 /// The inscription stone as stage architecture: a standing
 /// stone at figure scale with the rule's title beneath.
 fn build_inscription_stage(
@@ -1562,7 +1598,7 @@ fn build_stage_focus(commands: &mut Commands, world: Entity, game: &Game, pal: &
     let Some(focused) = game.focused_element() else {
         return;
     };
-    let room = game::rects::ROOM;
+    let room = stage::stage_room(game.screen);
     for hit in stage::hit_map(game) {
         if hit.el == focused {
             let r = hit.stage_rect;
@@ -1579,9 +1615,12 @@ fn build_stage_focus(commands: &mut Commands, world: Entity, game: &Game, pal: &
     }
 }
 
-/// The hub as a stage: world, doorways, the camp, the keeper
-/// at her job, the delver, motes in the stage-box air, the
-/// caption on the boards.
+/// The hub as a stage (R3-S6): one projected vault — the
+/// rasterised set (floor, walls, door surrounds, the well),
+/// then what moves or changes over it: door leaves, the
+/// carved plaques, the camp at its true depth with the keeper
+/// at her post, the delver, the dust. No UI text and no
+/// parchment stand inside the room; the guide carries them.
 fn build_stage_hub_room(
     commands: &mut Commands,
     game: &Game,
@@ -1591,36 +1630,589 @@ fn build_stage_hub_room(
     spec: &SceneSpec,
     stage_box: Entity,
 ) {
-    let world = build_stage_world(commands, stage_box, pal);
-    build_stage_base(commands, world, pal);
+    let room = stage::HUB_ROOM;
+    let world = build_stage_world(commands, stage_box, pal, room);
+    spawn_sheet_image(
+        commands,
+        world,
+        Rect::new(0.0, 0.0, room.w, room.h),
+        art.hub_backdrop.clone(),
+        None,
+        pal,
+    );
     for door in &spec.doors {
-        build_doorway(commands, world, door, pal, fonts);
+        build_hub_door(commands, world, door, fonts);
     }
-    build_stage_camp(commands, world, spec, pal, fonts, art);
+    build_hub_camp(commands, world, pal, art);
     build_figure(
         commands,
         world,
+        room,
         FigureKind::Delver,
         FigureSlot::Delver,
-        stage::delver_ground(game.player_px(), game::rects::ROOM).0,
+        stage::delver_ground(game.player_px(), room).0,
         pal,
         art,
     );
     spawn_motes(commands, stage_box);
-    spawn_text(
+    build_stage_focus(commands, world, game, pal);
+}
+
+// ---------------------------------------------------------------------------
+// The hub's vault (R3-S6): one projection, one light. The set
+// is rasterised once at setup — a pure function of the
+// projection constants and the core's door geometry, so it is
+// identical on every run — and the builders above it shade
+// their boxes by the same light, so leaf, plaque and stone
+// agree with the wall they stand in.
+// ---------------------------------------------------------------------------
+
+/// World depth Z = HUB_FOCAL / s(y), in core units: the room
+/// grid's 558 units of depth span the two lanes.
+const HUB_FOCAL: f32 = 1500.0;
+/// The light: one warm source at the camp stone, at its core
+/// position, a little above the floor (core units).
+const LAMP_X: f32 = 365.0;
+const LAMP_GROUND_Y: f32 = 415.0;
+const LAMP_H: f32 = 32.0;
+/// The light's reach (core units) and strength, and the
+/// ambient that lets the dark keep its shapes.
+const LAMP_REACH: f32 = 230.0;
+const LAMP_GAIN: f32 = 1.25;
+const AMBIENT: f32 = 0.16;
+
+/// Which surface of the vault a room-local point lies on.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Surface {
+    Floor,
+    BackWall,
+    LeftWall,
+    RightWall,
+}
+
+/// A room-local point's surface and its world position:
+/// (core x, depth Z, height above the floor in core units).
+fn hub_point(lx: f32, ly: f32) -> (Surface, f32, f32, f32) {
+    let cx = stage::HUB_ROOM.w / 2.0;
+    let dx = lx - cx;
+    let s_back = stage::hub_scale(stage::BACK_Y);
+    if ly > stage::BACK_Y {
+        let s = stage::hub_scale(ly);
+        if dx.abs() <= stage::HUB_HALF * s {
+            return (Surface::Floor, stage::CORE_CX + dx / s, HUB_FOCAL / s, 0.0);
+        }
+    } else if dx.abs() <= stage::HUB_HALF * s_back {
+        return (
+            Surface::BackWall,
+            stage::CORE_CX + dx / s_back,
+            HUB_FOCAL / s_back,
+            (stage::BACK_Y - ly) / s_back,
+        );
+    }
+    // A side wall: the wall plane x = ±HUB_HALF, seen at the
+    // lateral scale that puts it under this pixel.
+    let s = dx.abs() / stage::HUB_HALF;
+    let floor_y = stage::HUB_VP_Y + s * (stage::FRONT_Y - stage::HUB_VP_Y) / stage::HUB_S_FRONT;
+    let side = if dx < 0.0 {
+        Surface::LeftWall
+    } else {
+        Surface::RightWall
+    };
+    (
+        side,
+        stage::CORE_CX + dx.signum() * stage::HUB_HALF,
+        HUB_FOCAL / s,
+        ((floor_y - ly) / s).max(0.0),
+    )
+}
+
+/// The light at a world point: the lamp's falloff plus an
+/// ambient, both fading with height above the floor, so the
+/// vault rises into dark (D-1658: the figures are valued into
+/// the scene's darkness, not set against a lit wall).
+fn hub_light(x: f32, z: f32, h: f32) -> f32 {
+    let lamp_z = HUB_FOCAL / stage::hub_scale(LAMP_GROUND_Y);
+    let (dx, dz, dh) = (x - LAMP_X, z - lamp_z, h - LAMP_H);
+    let d2 = dx * dx + dz * dz + dh * dh;
+    let lamp = LAMP_GAIN / (1.0 + d2 / (LAMP_REACH * LAMP_REACH));
+    (lamp + AMBIENT) * (0.35 + 0.65 * (-h / 220.0).exp())
+}
+
+/// The light at a room-local point (for shading the boxes the
+/// builders lay over the raster).
+fn hub_light_at(lx: f32, ly: f32) -> f32 {
+    let (_, x, z, h) = hub_point(lx, ly);
+    hub_light(x, z, h)
+}
+
+/// A colour lit by `light`: scaled toward black, warmed by the
+/// lamp's share. Pure arithmetic — identical every run.
+fn lit(rgb: (f32, f32, f32), light: f32) -> (f32, f32, f32) {
+    let warm = (light - AMBIENT).clamp(0.0, 1.0);
+    (
+        (rgb.0 * light * (1.0 + 0.16 * warm)).clamp(0.0, 255.0),
+        (rgb.1 * light * (1.0 + 0.02 * warm)).clamp(0.0, 255.0),
+        (rgb.2 * light * (1.0 - 0.2 * warm)).clamp(0.0, 255.0),
+    )
+}
+
+fn lit_color(rgb: (f32, f32, f32), light: f32) -> Color {
+    let (r, g, b) = lit(rgb, light);
+    Color::srgb_u8(r as u8, g as u8, b as u8)
+}
+
+/// A small fixed hash in [0, 1): the stones' tint and joint
+/// stagger, never random.
+fn hash01(a: i32, b: i32) -> f32 {
+    let mut h = (a as u32).wrapping_mul(0x9E37_79B1) ^ (b as u32).wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h % 1000) as f32 / 1000.0
+}
+
+/// How near a coordinate sits to a seam of period `period`,
+/// in pixels, given `px_per_unit` pixels per world unit.
+fn seam_px(v: f32, period: f32, px_per_unit: f32) -> f32 {
+    let f = v.rem_euclid(period);
+    f.min(period - f) * px_per_unit
+}
+
+/// Darkening for a seam `px` pixels away: a 1-pixel mortar
+/// line.
+fn seam_shade(px: f32) -> f32 {
+    if px < 0.75 { 0.55 } else { 1.0 }
+}
+
+/// Ambient occlusion where two planes meet, `dist` core units
+/// from the corner.
+fn corner_shade(dist: f32) -> f32 {
+    0.55 + 0.45 * (dist / 40.0).clamp(0.0, 1.0)
+}
+
+/// The stone of the vault, before light.
+const WALL_RGB: (f32, f32, f32) = (124.0, 122.0, 128.0);
+const FLAG_RGB: (f32, f32, f32) = (116.0, 106.0, 96.0);
+const DRESSED_RGB: (f32, f32, f32) = (156.0, 150.0, 150.0);
+const OPENING_RGB: (f32, f32, f32) = (22.0, 18.0, 16.0);
+const WAX_RGB: (f32, f32, f32) = (176.0, 64.0, 44.0);
+/// Door leaves: iron-bound timber, not parchment (C4).
+const LEAF_RGB: (f32, f32, f32) = (86.0, 66.0, 50.0);
+/// The camp fire's glow (its alpha is the glow pulse's).
+const EMBER: Color = Color::srgb(0.95, 0.55, 0.22);
+/// The carved plaques' slate and their lettering.
+const PLAQUE_RGB: (f32, f32, f32) = (64.0, 62.0, 66.0);
+const LETTERING: Color = Color::srgb_u8(232, 222, 200);
+
+/// A hub door's frame in wall coordinates: (along, height)
+/// half-width and height, in core units, for the back wall's
+/// x axis or a side wall's z axis.
+struct WallDoor {
+    surface: Surface,
+    /// Centre along the wall (core x on the back wall, depth Z
+    /// on a side wall) and half-extent along it.
+    centre: f32,
+    half: f32,
+    height: f32,
+    wax: bool,
+}
+
+/// The hub's doors as wall openings, from the core's layout
+/// (fixed: the hub's nine doors stand where `game::geom` says).
+fn hub_wall_doors() -> Vec<WallDoor> {
+    let mut doors = Vec::new();
+    let back = |r: Rect| WallDoor {
+        surface: Surface::BackWall,
+        centre: r.cx(),
+        half: stage::HUB_DOOR_W / stage::HUB_S_UNIT / 2.0,
+        height: stage::HUB_DOOR_H / stage::HUB_S_UNIT,
+        wax: false,
+    };
+    for i in 0..5 {
+        doors.push(back(game::geom::door_chamber(i)));
+    }
+    doors.push(back(game::geom::door_floor4()));
+    for (rect, surface) in [
+        (game::geom::door_floor2(), Surface::LeftWall),
+        (game::geom::door_foe(), Surface::RightWall),
+    ] {
+        let place = stage::hub_place(rect);
+        let (far, near, h) = stage::hub_side_span(place);
+        let (zf, zn) = (
+            HUB_FOCAL / stage::hub_scale(far),
+            HUB_FOCAL / stage::hub_scale(near),
+        );
+        doors.push(WallDoor {
+            surface,
+            centre: (zf + zn) / 2.0,
+            half: (zf - zn) / 2.0,
+            height: h / stage::HUB_S_UNIT,
+            wax: surface == Surface::RightWall,
+        });
+    }
+    doors
+}
+
+/// The stairwell's world extent: core x span and depth span.
+fn well_extent() -> (f32, f32, f32, f32) {
+    let r = game::geom::door_stairs();
+    (
+        r.x,
+        r.x + r.w,
+        HUB_FOCAL / stage::hub_scale(stage::WELL_Y1),
+        HUB_FOCAL / stage::hub_scale(stage::WELL_Y0),
+    )
+}
+
+/// One pixel of the vault, before light: its base colour and
+/// any multiplier the architecture adds (mortar, corners,
+/// openings). Openings return a fixed dark that light barely
+/// reaches.
+fn hub_texel(
+    surface: Surface,
+    x: f32,
+    z: f32,
+    h: f32,
+    doors: &[WallDoor],
+) -> ((f32, f32, f32), f32) {
+    let s = HUB_FOCAL / z;
+    let half = stage::HUB_HALF;
+    match surface {
+        Surface::Floor => {
+            let (wx0, wx1, wz0, wz1) = well_extent();
+            if x >= wx0 && x <= wx1 && z >= wz0 && z <= wz1 {
+                // The well: a kerb, then treads and risers
+                // falling away toward the viewer, each step
+                // deeper and darker.
+                let kerb = 8.0;
+                if x - wx0 < kerb || wx1 - x < kerb || wz1 - z < kerb {
+                    return (DRESSED_RGB, 0.95);
+                }
+                let step = ((wz1 - kerb - z) / 13.0).floor();
+                let riser = (wz1 - kerb - z).rem_euclid(13.0) > 9.0;
+                let deep = 0.78_f32.powf(step + 1.0);
+                return (FLAG_RGB, deep * if riser { 0.6 } else { 1.0 });
+            }
+            // Flagstones: rows of 58 along Z, joints every 90
+            // along x with a per-row stagger, a fixed tint per
+            // stone; mortar lines a pixel wide on screen.
+            let row = (z / 58.0).floor() as i32;
+            let off = hash01(row, 7) * 90.0;
+            let col = ((x + off) / 90.0).floor() as i32;
+            let px_per_z =
+                s * s / (HUB_FOCAL * stage::HUB_S_FRONT / (stage::FRONT_Y - stage::HUB_VP_Y));
+            let mortar =
+                seam_shade(seam_px(z, 58.0, px_per_z)) * seam_shade(seam_px(x + off, 90.0, s));
+            let tint = 0.9 + 0.16 * hash01(row, col);
+            let wall_dist = (half - (x - stage::CORE_CX).abs())
+                .min(HUB_FOCAL / stage::hub_scale(stage::BACK_Y) - z);
+            (FLAG_RGB, mortar * tint * corner_shade(wall_dist))
+        }
+        _ => {
+            let along = if surface == Surface::BackWall { x } else { z };
+            let px_along = if surface == Surface::BackWall {
+                s
+            } else {
+                half * s * s / HUB_FOCAL
+            };
+            for door in doors.iter().filter(|d| d.surface == surface) {
+                let d_along = (along - door.centre).abs();
+                if d_along <= door.half && h <= door.height {
+                    let frame = 9.0_f32.min(door.half * 0.3);
+                    let inner = d_along <= door.half - frame && h <= door.height - frame;
+                    if inner {
+                        return (OPENING_RGB, 1.0);
+                    }
+                    if door.wax && (door.half - d_along < 3.0 || door.height - h < 3.0) {
+                        return (WAX_RGB, 1.2);
+                    }
+                    // Dressed stone; the lintel's soffit a
+                    // shade under, the jambs' inner edges too.
+                    let soffit = if h > door.height - frame { 0.82 } else { 1.0 };
+                    return (DRESSED_RGB, soffit);
+                }
+            }
+            // Ashlar: courses of 30, blocks of 72 with a
+            // per-course stagger; corners occluded.
+            let course = (h / 30.0).floor() as i32;
+            let off = hash01(course, 3) * 72.0;
+            let block = ((along + off) / 72.0).floor() as i32;
+            let mortar =
+                seam_shade(seam_px(h, 30.0, s)) * seam_shade(seam_px(along + off, 72.0, px_along));
+            let tint = 0.9 + 0.14 * hash01(course + 101, block);
+            let corner = if surface == Surface::BackWall {
+                half - (x - stage::CORE_CX).abs()
+            } else {
+                HUB_FOCAL / stage::hub_scale(stage::BACK_Y) - z
+            };
+            let side = if surface == Surface::BackWall {
+                1.0
+            } else {
+                0.9
+            };
+            (
+                WALL_RGB,
+                mortar * tint * side * corner_shade(corner) * corner_shade(h),
+            )
+        }
+    }
+}
+
+/// The hub's vault, rasterised: (width, height, sRGB RGBA8).
+/// One pixel per room unit. Pure: the same bytes every run.
+pub(crate) fn hub_backdrop_raster() -> (u32, u32, Vec<u8>) {
+    let (w, h) = (stage::HUB_ROOM.w as u32, stage::HUB_ROOM.h as u32);
+    let doors = hub_wall_doors();
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for py in 0..h {
+        for px in 0..w {
+            let (lx, ly) = (px as f32 + 0.5, py as f32 + 0.5);
+            let (surface, x, z, hh) = hub_point(lx, ly);
+            let (base, mul) = hub_texel(surface, x, z, hh, &doors);
+            let light = if base == OPENING_RGB {
+                0.6 * hub_light(x, z, hh).min(1.0)
+            } else {
+                hub_light(x, z, hh)
+            };
+            let (r, g, b) = lit((base.0 * mul, base.1 * mul, base.2 * mul), light);
+            rgba.extend_from_slice(&[r as u8, g as u8, b as u8, 255]);
+        }
+    }
+    (w, h, rgba)
+}
+
+/// The hub's vault as a Bevy image (built once at setup).
+pub(crate) fn hub_backdrop_image() -> Image {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let (w, h, rgba) = hub_backdrop_raster();
+    Image::new(
+        Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// A plaque's state-tag colour: the seal's tones, lifted for
+/// lettering on dark slate.
+fn plaque_tone(tone: Tone) -> Color {
+    match tone {
+        Tone::Good => Color::srgb_u8(150, 206, 128),
+        Tone::Accent => Color::srgb_u8(232, 184, 96),
+        Tone::Bad => Color::srgb_u8(236, 128, 106),
+        Tone::Wax => Color::srgb_u8(236, 132, 100),
+        Tone::Dim => Color::srgb_u8(176, 170, 162),
+    }
+}
+
+/// A carved plaque: a slate tablet lit where it hangs, the
+/// door's title and its state tag in light lettering.
+fn spawn_plaque(
+    commands: &mut Commands,
+    world: Entity,
+    cx: f32,
+    top: f32,
+    width: f32,
+    door: &DoorSpec,
+    fonts: &Fonts,
+) {
+    let h = if door.tag.is_some() { 34.0 } else { 20.0 };
+    let rect = Rect::new(cx - width / 2.0, top, width, h);
+    let light = hub_light_at(cx, top + h / 2.0).max(0.45);
+    spawn_box(
         commands,
         world,
-        16.0,
-        520.0,
-        None,
-        spec.dressing.caption,
-        12.5,
-        false,
-        pal.ink_dim,
-        Justify::Left,
+        rect,
+        Some(lit_color(PLAQUE_RGB, light)),
+        Some((1.0, lit_color(DRESSED_RGB, light))),
+        2.0,
+    );
+    spawn_text_centered(
+        commands,
+        world,
+        cx,
+        top + 3.0,
+        width - 6.0,
+        &door.title,
+        10.5,
+        true,
+        LETTERING,
         fonts,
     );
-    build_stage_focus(commands, world, game, pal);
+    if let Some((tag, tone)) = &door.tag {
+        spawn_text_centered(
+            commands,
+            world,
+            cx,
+            top + 18.0,
+            width - 6.0,
+            tag,
+            9.5,
+            true,
+            plaque_tone(*tone),
+            fonts,
+        );
+    }
+}
+
+/// One leaf slab: a door-leaf node over `rect`, the animation
+/// layer's portcullis (top pinned, rising as the door opens).
+fn spawn_leaf(commands: &mut Commands, world: Entity, key: DoorKey, rect: Rect) {
+    let light = hub_light_at(rect.cx(), rect.cy());
+    let leaf = spawn_box(
+        commands,
+        world,
+        rect,
+        Some(lit_color(LEAF_RGB, light)),
+        None,
+        0.0,
+    );
+    commands
+        .entity(leaf)
+        .insert(DoorLeafNode { key, base: rect });
+}
+
+/// One hub door over the raster: its leaf (or leaves) and its
+/// plaque, placed by the projection (`stage::doorway_rect`
+/// gives the same rect the hit map inverts).
+fn build_hub_door(commands: &mut Commands, world: Entity, door: &DoorSpec, fonts: &Fonts) {
+    let room = stage::HUB_ROOM;
+    let frame = stage::doorway_rect(door.rect, room);
+    match stage::hub_place(door.rect) {
+        stage::HubPlace::BackWall => {
+            let k = stage::depth_scale(room, stage::BACK_Y);
+            let inset = 9.0 * k * stage::HUB_S_UNIT;
+            let leaf = Rect::new(
+                frame.x + inset,
+                frame.y + inset,
+                frame.w - 2.0 * inset,
+                stage::BACK_Y - frame.y - inset,
+            );
+            spawn_leaf(commands, world, door.key, leaf);
+            spawn_plaque(
+                commands,
+                world,
+                frame.cx(),
+                frame.y - 40.0,
+                frame.w + 18.0,
+                door,
+                fonts,
+            );
+        }
+        stage::HubPlace::Well => {
+            // The hatch over the stairwell: an iron plate on
+            // the well's inner span, sliding back as the way
+            // down opens.
+            let x0 = stage::project_x(room, door.rect.x, stage::WELL_Y0) + 10.0;
+            let x1 = stage::project_x(room, door.rect.x + door.rect.w, stage::WELL_Y1) - 10.0;
+            let hatch = Rect::new(
+                x0,
+                stage::WELL_Y0 + 10.0,
+                x1 - x0,
+                stage::WELL_Y1 - stage::WELL_Y0 - 10.0,
+            );
+            spawn_leaf(commands, world, door.key, hatch);
+            spawn_plaque(
+                commands,
+                world,
+                frame.cx() + 20.0,
+                stage::WELL_Y0 - 40.0,
+                118.0,
+                door,
+                fonts,
+            );
+        }
+        place => {
+            // A side-wall door, foreshortened: its leaf as
+            // vertical slices, each the opening's height at
+            // that depth, so the slab is a true trapezoid and
+            // still rises as one.
+            let left = place == stage::HubPlace::LeftWall;
+            let (far, near, h) = stage::hub_side_span(place);
+            const SLICES: usize = 24;
+            let zf = HUB_FOCAL / stage::hub_scale(far);
+            let zn = HUB_FOCAL / stage::hub_scale(near);
+            let frame_z = 9.0_f32.min((zf - zn) * 0.15);
+            let (za, zb) = (zn + frame_z, zf - frame_z);
+            let height = h / stage::HUB_S_UNIT - 9.0;
+            for i in 0..SLICES {
+                let z0 = za + (zb - za) * i as f32 / SLICES as f32;
+                let z1 = za + (zb - za) * (i + 1) as f32 / SLICES as f32;
+                let (s0, s1) = (HUB_FOCAL / z0, HUB_FOCAL / z1);
+                let x0 = room.w / 2.0 + (if left { -1.0 } else { 1.0 }) * stage::HUB_HALF * s0;
+                let x1 = room.w / 2.0 + (if left { -1.0 } else { 1.0 }) * stage::HUB_HALF * s1;
+                let s_mid = (s0 + s1) / 2.0;
+                let ground = stage::HUB_VP_Y
+                    + s_mid * (stage::FRONT_Y - stage::HUB_VP_Y) / stage::HUB_S_FRONT;
+                let top = ground - height * s_mid;
+                let rect = Rect::new(x0.min(x1), top, (x1 - x0).abs() + 0.6, ground - top);
+                spawn_leaf(commands, world, door.key, rect);
+            }
+            let width = if door.wax_edge { 150.0 } else { 118.0 };
+            let cx = (frame.cx()).clamp(width / 2.0 + 6.0, room.w - width / 2.0 - 6.0);
+            spawn_plaque(commands, world, cx, frame.y - 42.0, width, door, fonts);
+        }
+    }
+}
+
+/// The camp at its true depth (R3-S6, C6): the halo's pulse,
+/// the keeper at her post west of it, the stone on its step —
+/// all at the projection's scale on the stone's ground line,
+/// lit by the light they hold.
+fn build_hub_camp(commands: &mut Commands, world: Entity, pal: &Pal, art: &ArtAssets) {
+    let room = stage::HUB_ROOM;
+    let (sx, sy) = stage::stone_ground(room);
+    let k = stage::depth_scale(room, sy);
+    // The camp's glow is fire, not the UI's wax (C4: no UI
+    // material inside the room — the R3-S6 capture showed
+    // `pal.wax` reading as a pale pill at the lamp's peak).
+    let halo = spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 62.0 * k, sy - 26.0 * k, 124.0 * k, 40.0 * k),
+        Some(EMBER),
+        None,
+        10.0 * k,
+    );
+    commands.entity(halo).insert(GlowPulse {
+        phase: 0,
+        color: EMBER,
+    });
+    build_figure(
+        commands,
+        world,
+        room,
+        FigureKind::Keeper,
+        FigureSlot::Keeper,
+        stage::keeper_ground(room),
+        pal,
+        art,
+    );
+    // Capped below the lamp's peak so the stone sits in the
+    // pool instead of out-shining it.
+    let light = hub_light_at(sx, sy - 4.0).min(0.85);
+    spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 70.0 * k, sy + 12.0 * k, 140.0 * k, 10.0 * k),
+        Some(lit_color(DRESSED_RGB, light * 0.8)),
+        None,
+        0.0,
+    );
+    spawn_box(
+        commands,
+        world,
+        Rect::new(sx - 55.0 * k, sy - 14.0 * k, 110.0 * k, 28.0 * k),
+        Some(lit_color(DRESSED_RGB, light)),
+        Some((2.0, lit_color(WALL_RGB, light * 0.5))),
+        13.0 * k,
+    );
 }
 
 /// A chamber's mechanism at stage scale: a housing the keeper
@@ -1715,13 +2307,14 @@ pub(crate) fn build_stage_chamber_room(
     spec: &ChamberSpec,
     stage_box: Entity,
 ) {
-    let world = build_stage_world(commands, stage_box, pal);
+    let world = build_stage_world(commands, stage_box, pal, game::rects::ROOM);
     build_stage_base(commands, world, pal);
     build_stage_mechanism(commands, world, pal, fonts, spec);
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
     build_figure(
         commands,
         world,
+        game::rects::ROOM,
         FigureKind::Keeper,
         FigureSlot::ChamberKeeper,
         (mx - 218.0, my + 2.0),
@@ -1732,6 +2325,7 @@ pub(crate) fn build_stage_chamber_room(
     build_figure(
         commands,
         world,
+        game::rects::ROOM,
         FigureKind::Delver,
         FigureSlot::Delver,
         stage::delver_ground(game.player_px(), game::rects::ROOM).0,
@@ -1769,7 +2363,7 @@ pub(crate) fn build_stage_foe_room(
     spec: &FoeRoomSpec,
     stage_box: Entity,
 ) {
-    let world = build_stage_world(commands, stage_box, pal);
+    let world = build_stage_world(commands, stage_box, pal, game::rects::ROOM);
     build_stage_base(commands, world, pal);
     let (mx, my) = stage::mechanism_ground(game::rects::ROOM);
     // The audit chamber is the same vault (R3-S4): the
@@ -1788,6 +2382,7 @@ pub(crate) fn build_stage_foe_room(
     build_figure(
         commands,
         world,
+        game::rects::ROOM,
         FigureKind::Hoard,
         FigureSlot::Hoard,
         (mx, my),
@@ -1827,6 +2422,7 @@ pub(crate) fn build_stage_foe_room(
     build_figure(
         commands,
         world,
+        game::rects::ROOM,
         FigureKind::Delver,
         FigureSlot::Delver,
         stage::delver_ground(game.player_px(), game::rects::ROOM).0,
@@ -1996,7 +2592,7 @@ mod tests {
     fn stage_doorways_stand_inside_the_room() {
         let game = hub_game();
         let spec = compose(&game);
-        let room = game::rects::ROOM;
+        let room = stage::stage_room(game.screen);
         for door in &spec.doors {
             let r = stage::doorway_rect(door.rect, room);
             assert!(
@@ -2052,5 +2648,157 @@ mod tests {
         assert_eq!(zero.green, 0.0);
         assert_eq!(zero.blue, 0.0);
         assert!((zero.alpha - 0.25).abs() < 1e-6);
+    }
+
+    // ------------------------------------------------------------
+    // R3-S6: the projected vault and the guide.
+    // ------------------------------------------------------------
+
+    fn luma(rgba: &[u8], w: u32, x: u32, y: u32) -> f32 {
+        let i = ((y * w + x) * 4) as usize;
+        0.2126 * rgba[i] as f32 + 0.7152 * rgba[i + 1] as f32 + 0.0722 * rgba[i + 2] as f32
+    }
+
+    /// Validation: the vault raster is the hub room's size and
+    /// byte-identical across runs (twin-render discipline).
+    #[test]
+    fn hub_raster_is_deterministic_and_room_sized() {
+        let (w, h, a) = hub_backdrop_raster();
+        assert_eq!((w, h), (1248, 588));
+        assert_eq!(a.len(), (w * h * 4) as usize);
+        let (_, _, b) = hub_backdrop_raster();
+        assert!(a == b, "two rasterisations differ");
+    }
+
+    /// Validation: one light lives in the room — the floor by
+    /// the camp stone is brighter than the floor at the far
+    /// corners and the near edge, and the back wall darkens
+    /// upward (the vault rises into dark).
+    #[test]
+    fn hub_light_lives_at_the_camp_stone() {
+        let (w, _, a) = hub_backdrop_raster();
+        let (sx, sy) = stage::stone_ground(stage::HUB_ROOM);
+        let pool = luma(&a, w, sx as u32, sy as u32 + 30);
+        let near_left = luma(&a, w, 40, 586);
+        let far_right = luma(&a, w, 990, 330);
+        assert!(pool > near_left * 1.8, "pool {pool} vs near {near_left}");
+        assert!(pool > far_right * 1.5, "pool {pool} vs far {far_right}");
+        // Mean over back-wall stone only (doorway openings
+        // excluded: the room's centre line is Chamber 3's
+        // opening, which a single pixel sample would read).
+        let doors = hub_wall_doors();
+        let wall_band = |y0: u32, y1: u32| {
+            let (mut sum, mut n) = (0.0_f32, 0_u32);
+            for y in y0..y1 {
+                for x in 0..w {
+                    let (surface, cx, z, hh) = hub_point(x as f32 + 0.5, y as f32 + 0.5);
+                    if surface != Surface::BackWall {
+                        continue;
+                    }
+                    if hub_texel(surface, cx, z, hh, &doors).0 == OPENING_RGB {
+                        continue;
+                    }
+                    sum += luma(&a, w, x, y);
+                    n += 1;
+                }
+            }
+            assert!(n > 500, "band {y0}..{y1} holds only {n} wall pixels");
+            sum / n as f32
+        };
+        let wall_low = wall_band(290, 310);
+        let wall_high = wall_band(4, 24);
+        assert!(
+            wall_low > wall_high * 1.5,
+            "wall {wall_low} vs high {wall_high}"
+        );
+    }
+
+    /// Adversarial (C4/C5): nothing inside the room is the UI's
+    /// parchment value — R3-S5's door leaves sat at L 232.4,
+    /// the panel's value. The vault is low-key everywhere.
+    #[test]
+    fn hub_raster_holds_no_parchment() {
+        let (w, h, a) = hub_backdrop_raster();
+        let mut max = 0.0_f32;
+        for y in 0..h {
+            for x in 0..w {
+                max = max.max(luma(&a, w, x, y));
+            }
+        }
+        assert!(
+            max < 200.0,
+            "brightest vault pixel {max} reads as parchment"
+        );
+    }
+
+    /// Adversarial: every back-wall door's opening is darker
+    /// than its stone surround — an opening, not a card.
+    #[test]
+    fn hub_openings_are_dark() {
+        let (w, _, a) = hub_backdrop_raster();
+        let room = stage::HUB_ROOM;
+        for i in 0..5 {
+            let r = stage::doorway_rect(game::geom::door_chamber(i), room);
+            let inner = luma(&a, w, r.cx() as u32, (r.y + r.h * 0.6) as u32);
+            let jamb = luma(&a, w, (r.x + 2.0) as u32, (r.y + r.h * 0.6) as u32);
+            assert!(
+                inner * 2.0 < jamb,
+                "door {i}: opening {inner} vs jamb {jamb}"
+            );
+        }
+    }
+
+    /// Validation (D-1672): the guide carries everything the
+    /// standing panel said — title, keeper line, all five
+    /// chambers, the Hoard, every stairs clause, the chart
+    /// status — and the words that left the room's surfaces.
+    #[test]
+    fn guide_carries_the_whole_panel() {
+        // Judged with the Guide OPEN, as the player sees it: the
+        // R3-S6 capture showed "THE WAYS ON" empty because the
+        // open overlay hides the hub's doors from `game::layout`.
+        let mut game = hub_game();
+        game.activate(El::TabGuide);
+        assert_eq!(game.overlay, game::Overlay::Guide);
+        let texts: Vec<String> = guide_texts(&game).into_iter().map(|t| t.text).collect();
+        let has = |want: &str| texts.iter().any(|t| t.contains(want));
+        assert!(has("The Lending Vaults"));
+        assert!(has("Keeper: the Oathwarden · Domain 1 — Ownership"));
+        for (i, meta) in content::CHAMBERS.iter().enumerate() {
+            assert!(
+                has(&format!("Chamber {} — {}", i + 1, meta.name)),
+                "chamber {i}"
+            );
+        }
+        assert!(has("The Borrowed Hoard — FOE"));
+        assert!(has("THE STAIRS GATE"));
+        for (_, clause) in game.expedition.stairs_clauses() {
+            assert!(has(&format!("[unlit] {clause}")), "clause {clause}");
+        }
+        assert!(has("THE FERRONIA CHART — FLOOR 1"));
+        assert!(has("UNCHARTED"));
+        assert!(has(dressing(1).caption));
+        assert!(has("The Stairs — to Stratum II"));
+        assert!(has(&format!("Floor 2 — {}", content::FLOOR2_NAME)));
+        assert!(has(&format!("Floor 4 — {}", content::FLOOR4_NAME)));
+    }
+
+    /// Adversarial: the guide follows state, not a frozen face —
+    /// a repaired chamber turns its mark Good, a facet shows its
+    /// tag, a fallen FOE fills its line and the chart's status.
+    #[test]
+    fn guide_follows_state() {
+        let mut game = hub_game();
+        game.expedition.chambers[0].state = ChamberState::Repaired;
+        game.expedition.chambers[1].facet = true;
+        let texts = guide_texts(&game);
+        let mark_row = texts
+            .iter()
+            .find(|t| t.text == "■")
+            .expect("a repaired chamber shows the filled mark");
+        assert_eq!(mark_row.ink, GuideInk::Good);
+        assert!(texts.iter().any(|t| t.text == "facet" && t.right));
+        assert!(texts.iter().any(|t| t.text == "CHARTING (1/5)"));
+        assert!(!texts.iter().any(|t| t.text == "UNCHARTED"));
     }
 }
