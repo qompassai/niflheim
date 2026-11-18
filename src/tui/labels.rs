@@ -53,13 +53,112 @@ fn foe_suffix(state: crate::state::FoeState) -> &'static str {
     }
 }
 
-/// "Floor N — name", with a barred note when the way is shut.
-fn floor_door(n: usize, name: &str, reachable: bool) -> String {
-    if reachable {
-        format!("Floor {n} — {name}")
+/// The glyph boundary a barred way wears in the TUI
+/// (boundaries rung): a bracketed token drawn from the same
+/// gate data the GUI boundary is drawn from — `◆` per standing
+/// warden FOE, `◇` per unlit stairs clause (the tally clause
+/// carries its count), `■{floor}` for a predecessor floor's
+/// slab, `≋` for the gauze, `╪` for the loom's warp, the heart
+/// door's chambers as `●`/`○` ticks, `∞{n}` for a chamber's
+/// predecessor chain. `None` when the way stands open.
+pub fn boundary_token(exp: &crate::state::Expedition, floor: usize) -> Option<String> {
+    use crate::state::{ChamberState, FoeState};
+    let standing = |state: FoeState| state != FoeState::Fallen;
+    let stairs23 = |exp: &crate::state::Expedition| {
+        let fallen = [
+            exp.floor6.foe.state,
+            exp.floor7.foe.state,
+            exp.floor8.foe.state,
+        ]
+        .iter()
+        .filter(|s| **s == FoeState::Fallen)
+        .count();
+        let mut parts = Vec::new();
+        if standing(exp.floor4.foe.state) {
+            parts.push("◇".to_string());
+        }
+        if standing(exp.floor5.foe.state) {
+            parts.push("◇".to_string());
+        }
+        if fallen < 2 {
+            parts.push(format!("◇{fallen}/2"));
+        }
+        parts
+    };
+    let parts: Vec<String> = match floor {
+        2 if !exp.floor2_reachable() => vec!["◆".to_string()],
+        3 if !exp.floor3_reachable() => [exp.foe.state, exp.floor2.foe.state]
+            .iter()
+            .filter(|s| standing(**s))
+            .map(|_| "◆".to_string())
+            .collect(),
+        4 if !exp.floor4_reachable() => exp
+            .stairs_clauses()
+            .iter()
+            .filter(|(lit, _)| !lit)
+            .map(|_| "◇".to_string())
+            .collect(),
+        5 if !exp.floor5_reachable() => vec!["≋".to_string(), "■4".to_string()],
+        6 if !exp.floor6_reachable() => vec![
+            [0, 1, 2]
+                .iter()
+                .map(|i| {
+                    if exp.floor5.chambers[*i].state == ChamberState::Repaired {
+                        "●"
+                    } else {
+                        "○"
+                    }
+                })
+                .collect::<String>(),
+        ],
+        7 if !exp.floor7_reachable() => vec!["╪".to_string(), "■5".to_string()],
+        8 if !exp.floor8_reachable() => {
+            let mut v = Vec::new();
+            if standing(exp.floor2.foe.state) {
+                v.push("◆".to_string());
+            }
+            v.push("■6".to_string());
+            v
+        }
+        9 if !exp.floor9_reachable() => vec!["■5".to_string()],
+        10 if !exp.floor10_reachable() => stairs23(exp),
+        11 if !exp.floor11_reachable() => {
+            let mut v = stairs23(exp);
+            if standing(exp.floor2.foe.state) {
+                v.push("◆".to_string());
+            }
+            v
+        }
+        12 if !exp.floor12_reachable() => {
+            let mut v = stairs23(exp);
+            v.push("■5".to_string());
+            v
+        }
+        _ => return None,
+    };
+    if parts.is_empty() {
+        None
     } else {
-        format!("Floor {n} — {name} (barred)")
+        Some(format!("[{}]", parts.join("·")))
     }
+}
+
+/// "Floor N — name", wearing its glyph boundary when barred.
+fn floor_door(exp: &crate::state::Expedition, n: usize, name: &str) -> String {
+    match boundary_token(exp, n) {
+        Some(token) => format!("Floor {n} — {name} {token}"),
+        None => format!("Floor {n} — {name}"),
+    }
+}
+
+/// Whether a chamber door is chain-locked: the core's own
+/// rule, predecessor unrepaired (chain-locked floors only).
+fn chain_locked<P: ChamberProgress>(chambers: &[P], index: u8) -> bool {
+    let i = usize::from(index);
+    i > 0
+        && chambers
+            .get(i - 1)
+            .is_some_and(|p| p.state() != ChamberState::Repaired)
 }
 
 /// The label for one element, in the player's language.
@@ -103,61 +202,77 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
         El::F3Lantern(_) => "Lantern: lint".to_string(),
         El::DoorStairs => "The stairs".to_string(),
         // Chamber doors, one per floor, named from the tables.
-        El::DoorChamber(i) => door_label(content::CHAMBERS, i, exp.chambers.get(usize::from(i))),
+        El::DoorChamber(i) => door_label(
+            content::CHAMBERS,
+            i,
+            exp.chambers.get(usize::from(i)),
+            chain_locked(&exp.chambers, i),
+        ),
         El::Floor2Door(i) => door_label(
             content::MENAGERIE_CHAMBERS,
             i,
             exp.floor2.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor2.chambers, i),
         ),
         El::Floor3Door(i) => door_label(
             content::GATEHOUSE_CHAMBERS,
             i,
             exp.floor3.chambers.get(usize::from(i)),
+            false,
         ),
         El::Floor4Door(i) => door_label(
             content::FOUNDATION_CHAMBERS,
             i,
             exp.floor4.chambers.get(usize::from(i)),
+            false,
         ),
         El::Floor5Door(i) => door_label(
             content::VEIL_CHAMBERS,
             i,
             exp.floor5.chambers.get(usize::from(i)),
+            false,
         ),
         El::Floor6Door(i) => door_label(
             content::LOCK_CHAMBERS,
             i,
             exp.floor6.chambers.get(usize::from(i)),
+            false,
         ),
         El::Floor7Door(i) => door_label(
             content::LOOM_CHAMBERS,
             i,
             exp.floor7.chambers.get(usize::from(i)),
+            false,
         ),
         El::Floor8Door(i) => door_label(
             content::HOUR_CHAMBERS,
             i,
             exp.floor8.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor8.chambers, i),
         ),
         El::Floor9Door(i) => door_label(
             content::HOARD_CHAMBERS,
             i,
             exp.floor9.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor9.chambers, i),
         ),
         El::Floor10Door(i) => door_label(
             content::TREATY_CHAMBERS,
             i,
             exp.floor10.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor10.chambers, i),
         ),
         El::Floor11Door(i) => door_label(
             content::RUNE_CHAMBERS,
             i,
             exp.floor11.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor11.chambers, i),
         ),
         El::Floor12Door(i) => door_label(
             content::CELL_CHAMBERS,
             i,
             exp.floor12.chambers.get(usize::from(i)),
+            chain_locked(&exp.floor12.chambers, i),
         ),
         // FOE doors, named where the content tables name them.
         El::DoorFoe => format!("{}{}", content::FOE_NAME, foe_suffix(exp.foe.state)),
@@ -188,17 +303,17 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
             )
         }
         // Inter-floor doors.
-        El::DoorFloor2 => floor_door(2, content::FLOOR2_NAME, exp.floor2_reachable()),
-        El::DoorFloor3 => floor_door(3, content::FLOOR3_NAME, exp.floor3_reachable()),
-        El::DoorFloor4 => floor_door(4, content::FLOOR4_NAME, exp.floor4_reachable()),
-        El::DoorFloor5 => floor_door(5, content::FLOOR5_NAME, exp.floor5_reachable()),
-        El::DoorFloor6 => floor_door(6, content::FLOOR6_NAME, exp.floor6_reachable()),
-        El::DoorFloor7 => floor_door(7, content::FLOOR7_NAME, exp.floor7_reachable()),
-        El::DoorFloor8 => floor_door(8, content::FLOOR8_NAME, exp.floor8_reachable()),
-        El::DoorFloor9 => floor_door(9, content::FLOOR9_NAME, exp.floor9_reachable()),
-        El::DoorFloor10 => floor_door(10, content::FLOOR10_NAME, exp.floor10_reachable()),
-        El::DoorFloor11 => floor_door(11, content::FLOOR11_NAME, exp.floor11_reachable()),
-        El::DoorFloor12 => floor_door(12, content::FLOOR12_NAME, exp.floor12_reachable()),
+        El::DoorFloor2 => floor_door(exp, 2, content::FLOOR2_NAME),
+        El::DoorFloor3 => floor_door(exp, 3, content::FLOOR3_NAME),
+        El::DoorFloor4 => floor_door(exp, 4, content::FLOOR4_NAME),
+        El::DoorFloor5 => floor_door(exp, 5, content::FLOOR5_NAME),
+        El::DoorFloor6 => floor_door(exp, 6, content::FLOOR6_NAME),
+        El::DoorFloor7 => floor_door(exp, 7, content::FLOOR7_NAME),
+        El::DoorFloor8 => floor_door(exp, 8, content::FLOOR8_NAME),
+        El::DoorFloor9 => floor_door(exp, 9, content::FLOOR9_NAME),
+        El::DoorFloor10 => floor_door(exp, 10, content::FLOOR10_NAME),
+        El::DoorFloor11 => floor_door(exp, 11, content::FLOOR11_NAME),
+        El::DoorFloor12 => floor_door(exp, 12, content::FLOOR12_NAME),
         // Watches and returns recur on every floor.
         El::F2Watch
         | El::F3Watch
@@ -224,11 +339,19 @@ fn door_label(
     table: [content::ChamberMeta; 5],
     index: u8,
     progress: Option<&impl ChamberProgress>,
+    locked: bool,
 ) -> String {
     let meta = table.get(usize::from(index));
     let name = meta.map_or("Chamber", |m| m.name);
     let suffix = progress.map_or("", |p| chamber_suffix(p.state()));
-    format!("{name}{suffix}")
+    // A chain-locked chamber wears its chain token: the
+    // predecessor's numeral after the link glyph.
+    let chain = if locked {
+        format!(" [∞{index}]")
+    } else {
+        String::new()
+    };
+    format!("{name}{suffix}{chain}")
 }
 
 /// The chamber-progress shapes differ per floor; this trait is
@@ -352,7 +475,13 @@ mod tests {
         let label = el_label(&game, El::DoorChamber(0), &authored);
         assert_eq!(label, content::CHAMBERS[0].name);
         let label2 = el_label(&game, El::Floor2Door(1), &authored);
-        assert_eq!(label2, content::MENAGERIE_CHAMBERS[1].name);
+        // Floor 2's second chamber is chain-locked on a fresh
+        // expedition: the label names its chamber and wears
+        // its predecessor's chain token (boundaries rung).
+        assert_eq!(
+            label2,
+            format!("{} [∞1]", content::MENAGERIE_CHAMBERS[1].name)
+        );
     }
 
     /// Validation: a barred floor door says so.
@@ -361,7 +490,38 @@ mod tests {
         let game = Game::new();
         let authored = Vec::new();
         let label = el_label(&game, El::DoorFloor2, &authored);
-        assert!(label.contains("barred"), "fresh expedition: {label}");
+        // The word is gone; the door wears its warden's seal.
+        assert!(label.contains("[◆]"), "fresh expedition: {label}");
+        assert!(!label.contains("barred"), "fresh expedition: {label}");
+    }
+
+    /// Adversarial: the token follows the gate data — Floor 3
+    /// counts both standing wardens, and a fallen warden's seal
+    /// leaves the token.
+    #[test]
+    fn boundary_tokens_follow_the_wardens() {
+        let mut game = Game::new();
+        let authored = Vec::new();
+        let label = el_label(&game, El::DoorFloor3, &authored);
+        assert!(label.contains("[◆·◆]"), "both standing: {label}");
+        game.expedition.foe.state = crate::state::FoeState::Fallen;
+        let label = el_label(&game, El::DoorFloor3, &authored);
+        assert!(label.contains("[◆]"), "one fallen: {label}");
+        game.expedition.floor2.foe.state = crate::state::FoeState::Fallen;
+        let label = el_label(&game, El::DoorFloor3, &authored);
+        assert!(!label.contains('['), "both fallen, door open: {label}");
+    }
+
+    /// Validation: a chain-locked chamber label carries its
+    /// predecessor's numeral; an unlocked one does not.
+    #[test]
+    fn locked_chamber_labels_carry_the_chain() {
+        let game = Game::new();
+        let authored = Vec::new();
+        let label = el_label(&game, El::DoorChamber(2), &authored);
+        assert!(label.contains("[∞2]"), "chamber 3 fresh: {label}");
+        let label = el_label(&game, El::DoorChamber(0), &authored);
+        assert!(!label.contains('∞'), "chamber 1 is never chained: {label}");
     }
 
     /// Validation: the humanised fallback reads as words and

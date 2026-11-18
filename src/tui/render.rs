@@ -1031,7 +1031,7 @@ fn floor_status(exp: &Expedition, floor: usize) -> String {
     };
     match state {
         FoeState::Fallen => format!("FOE FALLEN — {}", fallen_date.unwrap_or_default()),
-        _ if !reachable => "BARRED".to_string(),
+        _ if !reachable => labels::boundary_token(exp, floor).unwrap_or_default(),
         _ if repaired > 0 || diagnosed => format!("CHARTING ({repaired}/5)"),
         _ => "UNCHARTED".to_string(),
     }
@@ -1073,7 +1073,7 @@ fn draw_map(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
             let mark = if floor == current { "▶" } else { " " };
             let style = if fallen {
                 Style::default().fg(pal.good)
-            } else if status == "BARRED" {
+            } else if status.starts_with('[') {
                 Style::default().fg(pal.refusal)
             } else {
                 Style::default().fg(pal.ink)

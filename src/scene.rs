@@ -170,6 +170,43 @@ impl Tone {
     }
 }
 
+/// A drawn boundary a barred way wears instead of a state word
+/// (boundaries rung, Owner 2026-11-18): its form is the kind of
+/// problem that gates the way, derived from the gate data the
+/// presentation layer already reads — never invented state. A
+/// satisfied clause's mark is drawn broken or absent, so the
+/// boundary thins as its gate is satisfied and vanishes when the
+/// way opens.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Boundary {
+    /// A predecessor chamber stands unrepaired: an iron chain
+    /// whose medallion bears the predecessor's numeral (1-based).
+    Chain(u8),
+    /// Unfallen FOE wardens: one wax seal per standing FOE.
+    Ward(u8),
+    /// Stairs-gate clauses: one stone seal per clause; a lit
+    /// clause's seal is drawn split. The tally clause (the
+    /// stairs_23 third clause: at least `need` of the group
+    /// fallen) carries its count as ticks.
+    Seals {
+        lit: Vec<bool>,
+        tally: Option<(u8, u8)>,
+    },
+    /// A predecessor floor stands incomplete: a foundation slab
+    /// whose medallion bears the required floor's numeral.
+    Slab(u8),
+    /// The gauze door (Floor 5): gauze hangings across the way,
+    /// worn with its `Slab`.
+    Gauze,
+    /// The heart door (Floor 6): a wax heart, with one tick per
+    /// chamber of the gating run (Floor 5 chambers 1–3), filled
+    /// as each is repaired.
+    Heart([bool; 3]),
+    /// The loom door (Floor 7): warp threads strung across the
+    /// way, worn with its `Slab`.
+    LoomWarp,
+}
+
 /// One element standing in the room: its layout rect and the
 /// text the scene inscribes on it and under it.
 #[derive(Clone, Debug)]
@@ -184,8 +221,12 @@ pub struct DoorSpec {
     pub title: String,
     /// The door's name line (may be empty).
     pub sub: String,
-    /// The state tag, when the door has one to show.
+    /// The state tag, when the door has one to show. A barred
+    /// door carries no state word — it wears its `boundary`.
     pub tag: Option<(String, Tone)>,
+    /// The drawn boundary a barred door wears (empty when the
+    /// way stands open).
+    pub boundary: Vec<Boundary>,
     /// The FOE's door carries the wax edge.
     pub wax_edge: bool,
 }
@@ -221,25 +262,45 @@ pub struct SceneSpec {
     pub chart: ChartSpec,
 }
 
+/// The stairs gate's clauses as a seal boundary: one seal per
+/// clause, lit clauses drawn split.
+fn stairs_seals(exp: &Expedition) -> Boundary {
+    Boundary::Seals {
+        lit: exp.stairs_clauses().iter().map(|(lit, _)| *lit).collect(),
+        tally: None,
+    }
+}
+
 /// A floor door's spec (Floors 2 and 4 stand on Floor 1's hub).
-fn floor_door(el: El, rect: Rect, number: u8, name: &str, reachable: bool) -> DoorSpec {
+/// An open door keeps its OPEN tag; a barred door drops the
+/// state word and wears its boundary instead — Floor 2 is held
+/// by the Borrowed Hoard's ward, Floor 4 by the stairs gate's
+/// own seals.
+fn floor_door(el: El, rect: Rect, number: u8, name: &str, exp: &Expedition) -> DoorSpec {
+    let boundary = match number {
+        2 if !exp.floor2_reachable() => vec![Boundary::Ward(1)],
+        4 if !exp.floor4_reachable() => vec![stairs_seals(exp)],
+        _ => Vec::new(),
+    };
     DoorSpec {
         el,
         key: DoorKey::Floor(number),
         rect,
         title: format!("FLOOR {number}"),
         sub: name.to_string(),
-        tag: Some(if reachable {
-            ("OPEN".to_string(), Tone::Good)
+        tag: if boundary.is_empty() {
+            Some(("OPEN".to_string(), Tone::Good))
         } else {
-            ("BARRED".to_string(), Tone::Bad)
-        }),
+            None
+        },
+        boundary,
         wax_edge: false,
     }
 }
 
-/// The stairs' spec. The panel drew SHUT unconditionally; the
-/// scene reads the gate's own clauses — all lit is open.
+/// The stairs' spec. The scene reads the gate's own clauses —
+/// all lit is open; otherwise the hatch wears the clauses as
+/// seals, not the word SHUT.
 fn stairs_door(rect: Rect, exp: &Expedition) -> DoorSpec {
     let open = exp.stairs_clauses().iter().all(|(lit, _)| *lit);
     DoorSpec {
@@ -248,11 +309,16 @@ fn stairs_door(rect: Rect, exp: &Expedition) -> DoorSpec {
         rect,
         title: "STAIRS".to_string(),
         sub: "to Stratum II".to_string(),
-        tag: Some(if open {
-            ("OPEN".to_string(), Tone::Good)
+        tag: if open {
+            Some(("OPEN".to_string(), Tone::Good))
         } else {
-            ("SHUT".to_string(), Tone::Bad)
-        }),
+            None
+        },
+        boundary: if open {
+            Vec::new()
+        } else {
+            vec![stairs_seals(exp)]
+        },
         wax_edge: false,
     }
 }
@@ -269,14 +335,14 @@ fn hub_exits(exp: &Expedition) -> [DoorSpec; 3] {
             game::geom::door_floor2(),
             2,
             content::FLOOR2_NAME,
-            exp.floor2_reachable(),
+            exp,
         ),
         floor_door(
             El::DoorFloor4,
             game::geom::door_floor4(),
             4,
             content::FLOOR4_NAME,
-            exp.floor4_reachable(),
+            exp,
         ),
     ]
 }
@@ -296,7 +362,6 @@ pub(crate) fn compose(game: &Game) -> SceneSpec {
                 let tag = match state {
                     ChamberState::Repaired => Some(("REPAIRED".to_string(), Tone::Good)),
                     ChamberState::Diagnosed => Some(("PROOF FILED".to_string(), Tone::Accent)),
-                    ChamberState::Unworked if locked => Some(("BARRED".to_string(), Tone::Dim)),
                     ChamberState::Unworked => None,
                 };
                 doors.push(DoorSpec {
@@ -306,6 +371,11 @@ pub(crate) fn compose(game: &Game) -> SceneSpec {
                     title: format!("CHAMBER {}", i + 1),
                     sub: content::CHAMBERS[i].name.to_string(),
                     tag,
+                    boundary: if locked {
+                        vec![Boundary::Chain(i as u8)]
+                    } else {
+                        Vec::new()
+                    },
                     wax_edge: false,
                 });
             }
@@ -322,24 +392,13 @@ pub(crate) fn compose(game: &Game) -> SceneSpec {
                     title: "THE BORROWED HOARD".to_string(),
                     sub: String::new(),
                     tag: Some((tag.0.to_string(), tag.1)),
+                    boundary: Vec::new(),
                     wax_edge: true,
                 });
             }
             El::DoorStairs => doors.push(stairs_door(rect, exp)),
-            El::DoorFloor2 => doors.push(floor_door(
-                el,
-                rect,
-                2,
-                content::FLOOR2_NAME,
-                exp.floor2_reachable(),
-            )),
-            El::DoorFloor4 => doors.push(floor_door(
-                el,
-                rect,
-                4,
-                content::FLOOR4_NAME,
-                exp.floor4_reachable(),
-            )),
+            El::DoorFloor2 => doors.push(floor_door(el, rect, 2, content::FLOOR2_NAME, exp)),
+            El::DoorFloor4 => doors.push(floor_door(el, rect, 4, content::FLOOR4_NAME, exp)),
             _ => {}
         }
     }
@@ -696,6 +755,23 @@ pub(crate) fn guide_texts(game: &Game) -> Vec<GuideText> {
     out
 }
 
+/// The Guide's ways-on boundaries (boundaries rung): for each
+/// barred way on, the (x, row y, boundary) the menu draws as a
+/// miniature boundary where the state word used to sit — the
+/// same rows `guide_texts` walks, recomputed from `hub_exits`.
+pub(crate) fn guide_boundaries(game: &Game) -> Vec<(f32, f32, Vec<Boundary>)> {
+    let exp = &game.expedition;
+    let mut y = 196.0 + 24.0 + 28.0 * content::CHAMBERS.len() as f32 + 44.0 + 24.0;
+    let mut out = Vec::new();
+    for door in hub_exits(exp) {
+        if !door.boundary.is_empty() {
+            out.push((GUIDE_R - 96.0, y, door.boundary));
+        }
+        y += 26.0;
+    }
+    out
+}
+
 /// A menu item's row label: the old header tabs' names, the
 /// verbs' own labels (which carry their keys), Close.
 fn menu_label(el: El) -> String {
@@ -830,6 +906,16 @@ fn build_menu_guide(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
                 fonts,
             );
         }
+    }
+    // The ways-on boundaries, drawn where the state words sat
+    // (boundaries rung).
+    for (x, y, boundary) in guide_boundaries(game) {
+        draw_boundary_mini(
+            commands,
+            stage,
+            Rect::new(x, y + GUIDE_DY + 1.0, 80.0, 15.0),
+            &boundary,
+        );
     }
     // The chart dock's squares.
     let y = guide_chart_y(game) + GUIDE_DY;
@@ -2124,6 +2210,238 @@ fn spawn_plaque(
     }
 }
 
+/// The iron of chains and seal furniture, before light.
+const IRON_RGB: (f32, f32, f32) = (112.0, 118.0, 128.0);
+/// Wax pressed deep: a seal's inner ring.
+const WAX_DEEP_RGB: (f32, f32, f32) = (122.0, 42.0, 28.0);
+
+/// One paint a boundary span can wear, resolved under the hub
+/// light at draw time.
+#[derive(Clone, Copy, PartialEq)]
+enum BoundaryPaint {
+    Iron,
+    Wax,
+    WaxDeep,
+    Stone,
+    StoneDark,
+    Gauze,
+}
+
+fn boundary_paint_rgb(paint: BoundaryPaint) -> (f32, f32, f32) {
+    match paint {
+        BoundaryPaint::Iron => IRON_RGB,
+        BoundaryPaint::Wax => WAX_RGB,
+        BoundaryPaint::WaxDeep => WAX_DEEP_RGB,
+        BoundaryPaint::Stone => DRESSED_RGB,
+        BoundaryPaint::StoneDark => WALL_RGB,
+        BoundaryPaint::Gauze => (226.0, 230.0, 234.0),
+    }
+}
+
+/// The vertical spans (door-local v, 0 at the leaf's top) one
+/// boundary lays down at horizontal position u (0..1 across the
+/// leaf). Both door placements rasterize through this: flat
+/// leaves by columns, side-wall leaves by their slices — so a
+/// boundary reads the same on every wall.
+fn boundary_spans(boundary: &Boundary, u: f32) -> Vec<(f32, f32, BoundaryPaint)> {
+    let mut spans = Vec::new();
+    match boundary {
+        Boundary::Chain(_) => {
+            // Alternating links: full-height links and pinched
+            // links across the band.
+            let link = (u * 9.0) as i32;
+            if link % 2 == 0 {
+                spans.push((0.44, 0.56, BoundaryPaint::Iron));
+            } else {
+                spans.push((0.465, 0.535, BoundaryPaint::Iron));
+            }
+        }
+        Boundary::Ward(count) => {
+            let n = (*count).max(1) as f32;
+            for k in 0..*count {
+                let cu = (k as f32 + 0.5) / n;
+                let ru = 0.34 / n;
+                let du = (u - cu) / ru;
+                if du.abs() < 1.0 {
+                    let half = 0.17 * (1.0 - du * du).sqrt();
+                    spans.push((0.5 - half, 0.5 + half, BoundaryPaint::Wax));
+                    if du.abs() < 0.45 {
+                        spans.push((0.5 - half * 0.5, 0.5 + half * 0.5, BoundaryPaint::WaxDeep));
+                    }
+                }
+            }
+        }
+        Boundary::Seals { lit, .. } => {
+            let n = lit.len().max(1) as f32;
+            for (k, is_lit) in lit.iter().enumerate() {
+                let a = (k as f32 + 0.12) / n;
+                let b = (k as f32 + 0.88) / n;
+                if (a..=b).contains(&u) {
+                    if *is_lit {
+                        // A lit clause's seal stands split.
+                        spans.push((0.40, 0.4875, BoundaryPaint::Stone));
+                        spans.push((0.5125, 0.60, BoundaryPaint::Stone));
+                    } else {
+                        spans.push((0.40, 0.60, BoundaryPaint::Stone));
+                        let mid = (a + b) / 2.0;
+                        if (u - mid).abs() < (b - a) * 0.2 {
+                            spans.push((0.465, 0.535, BoundaryPaint::Wax));
+                        }
+                    }
+                }
+            }
+        }
+        Boundary::Slab(_) => {
+            spans.push((0.80, 1.0, BoundaryPaint::Stone));
+            spans.push((0.80, 0.835, BoundaryPaint::StoneDark));
+        }
+        // The named-material boundaries are panel-hub doors —
+        // the scene hub never wears them — but the chart and
+        // guide minis share this rasterizer, so they carry
+        // simplified spans: gauze as hanging strips, the heart
+        // as a wax mass over its chamber ticks, the loom as
+        // warp stripes behind a shuttle bar.
+        Boundary::Gauze => {
+            spans.push((0.12, 0.26, BoundaryPaint::Gauze));
+            spans.push((0.36, 0.50, BoundaryPaint::Gauze));
+            spans.push((0.60, 0.74, BoundaryPaint::Gauze));
+        }
+        Boundary::Heart(ticks) => {
+            if (0.35..=0.65).contains(&u) {
+                spans.push((0.10, 0.44, BoundaryPaint::Wax));
+            }
+            for (k, repaired) in ticks.iter().enumerate() {
+                let a = 0.14 + k as f32 * 0.26;
+                let b = a + 0.18;
+                if (a..=b).contains(&u) {
+                    if *repaired {
+                        spans.push((0.58, 0.88, BoundaryPaint::Stone));
+                    } else {
+                        spans.push((0.58, 0.65, BoundaryPaint::Stone));
+                        spans.push((0.81, 0.88, BoundaryPaint::Stone));
+                    }
+                }
+            }
+        }
+        Boundary::LoomWarp => {
+            if (u * 14.0) as i32 % 2 == 0 {
+                spans.push((0.08, 0.92, BoundaryPaint::Iron));
+            }
+            spans.push((0.46, 0.54, BoundaryPaint::StoneDark));
+        }
+    }
+    spans
+}
+
+/// A boundary's medallion: the plaque-slated square that names
+/// what holds the way — the predecessor chamber's numeral on a
+/// chain, the required floor's numeral on a slab.
+fn draw_boundary_medallions(
+    commands: &mut Commands,
+    world: Entity,
+    rect: Rect,
+    boundary: &[Boundary],
+    fonts: &Fonts,
+    size: f32,
+) {
+    let light = hub_light_at(rect.cx(), rect.cy()).max(0.45);
+    for b in boundary {
+        let (numeral, cy) = match b {
+            Boundary::Chain(n) => (n.to_string(), rect.cy()),
+            Boundary::Slab(n) => (n.to_string(), rect.y + rect.h * 0.90),
+            _ => continue,
+        };
+        let m = Rect::new(rect.cx() - size / 2.0, cy - size / 2.0, size, size);
+        spawn_box(
+            commands,
+            world,
+            m,
+            Some(lit_color(PLAQUE_RGB, light)),
+            Some((1.0, lit_color(DRESSED_RGB, light))),
+            2.0,
+        );
+        spawn_text_centered(
+            commands,
+            world,
+            rect.cx(),
+            cy - size * 0.32,
+            size,
+            &numeral,
+            size * 0.62,
+            true,
+            LETTERING,
+            fonts,
+        );
+    }
+}
+
+/// A miniature boundary for text-adjacent surfaces — the
+/// Guide's ways-on rows and the Ferronia chart's squares: the
+/// same (u, v) shapes at 16 columns, no medallions (the row's
+/// own words name the place; the form alone carries the bar).
+pub(crate) fn draw_boundary_mini(
+    commands: &mut Commands,
+    world: Entity,
+    rect: Rect,
+    boundary: &[Boundary],
+) {
+    if boundary.is_empty() {
+        return;
+    }
+    const COLS: usize = 16;
+    for i in 0..COLS {
+        let u = (i as f32 + 0.5) / COLS as f32;
+        let x0 = rect.x + rect.w * i as f32 / COLS as f32;
+        let x1 = rect.x + rect.w * (i + 1) as f32 / COLS as f32;
+        for b in boundary {
+            for (v0, v1, paint) in boundary_spans(b, u) {
+                spawn_box(
+                    commands,
+                    world,
+                    Rect::new(x0, rect.y + rect.h * v0, x1 - x0 + 0.6, rect.h * (v1 - v0)),
+                    Some(lit_color(boundary_paint_rgb(paint), 1.0)),
+                    None,
+                    0.0,
+                );
+            }
+        }
+    }
+}
+
+/// A barred door's boundary over a flat leaf or hatch: the
+/// (u, v) rasterizer at 28 columns, then its medallions.
+fn draw_boundary_flat(
+    commands: &mut Commands,
+    world: Entity,
+    rect: Rect,
+    boundary: &[Boundary],
+    fonts: &Fonts,
+) {
+    if boundary.is_empty() {
+        return;
+    }
+    let light = hub_light_at(rect.cx(), rect.cy()).max(0.45);
+    const COLS: usize = 28;
+    for i in 0..COLS {
+        let u = (i as f32 + 0.5) / COLS as f32;
+        let x0 = rect.x + rect.w * i as f32 / COLS as f32;
+        let x1 = rect.x + rect.w * (i + 1) as f32 / COLS as f32;
+        for b in boundary {
+            for (v0, v1, paint) in boundary_spans(b, u) {
+                spawn_box(
+                    commands,
+                    world,
+                    Rect::new(x0, rect.y + rect.h * v0, x1 - x0 + 0.6, rect.h * (v1 - v0)),
+                    Some(lit_color(boundary_paint_rgb(paint), light)),
+                    None,
+                    0.0,
+                );
+            }
+        }
+    }
+    draw_boundary_medallions(commands, world, rect, boundary, fonts, 24.0);
+}
+
 /// One leaf slab: a door-leaf node over `rect`, the animation
 /// layer's portcullis (top pinned, rising as the door opens).
 fn spawn_leaf(commands: &mut Commands, world: Entity, key: DoorKey, rect: Rect) {
@@ -2167,6 +2485,7 @@ fn build_hub_door(commands: &mut Commands, world: Entity, door: &DoorSpec, fonts
                 door,
                 fonts,
             );
+            draw_boundary_flat(commands, world, leaf, &door.boundary, fonts);
         }
         stage::HubPlace::Well => {
             // The hatch over the stairwell: an iron plate on
@@ -2190,6 +2509,7 @@ fn build_hub_door(commands: &mut Commands, world: Entity, door: &DoorSpec, fonts
                 door,
                 fonts,
             );
+            draw_boundary_flat(commands, world, hatch, &door.boundary, fonts);
         }
         place => {
             // A side-wall door, foreshortened: its leaf as
@@ -2204,6 +2524,7 @@ fn build_hub_door(commands: &mut Commands, world: Entity, door: &DoorSpec, fonts
             let frame_z = 9.0_f32.min((zf - zn) * 0.15);
             let (za, zb) = (zn + frame_z, zf - frame_z);
             let height = h / stage::HUB_S_UNIT - 9.0;
+            let mut mid_rect = Rect::new(0.0, 0.0, 0.0, 0.0);
             for i in 0..SLICES {
                 let z0 = za + (zb - za) * i as f32 / SLICES as f32;
                 let z1 = za + (zb - za) * (i + 1) as f32 / SLICES as f32;
@@ -2216,6 +2537,36 @@ fn build_hub_door(commands: &mut Commands, world: Entity, door: &DoorSpec, fonts
                 let top = ground - height * s_mid;
                 let rect = Rect::new(x0.min(x1), top, (x1 - x0).abs() + 0.6, ground - top);
                 spawn_leaf(commands, world, door.key, rect);
+                if i == SLICES / 2 {
+                    mid_rect = rect;
+                }
+                // The boundary rasterized per slice, in the
+                // same (u, v) door space as the flat leaves.
+                if !door.boundary.is_empty() {
+                    let u = (i as f32 + 0.5) / SLICES as f32;
+                    let light = hub_light_at(rect.cx(), rect.cy()).max(0.45);
+                    for b in &door.boundary {
+                        for (v0, v1, paint) in boundary_spans(b, u) {
+                            spawn_box(
+                                commands,
+                                world,
+                                Rect::new(
+                                    rect.x,
+                                    top + (ground - top) * v0,
+                                    rect.w,
+                                    (ground - top) * (v1 - v0),
+                                ),
+                                Some(lit_color(boundary_paint_rgb(paint), light)),
+                                None,
+                                0.0,
+                            );
+                        }
+                    }
+                }
+            }
+            if !door.boundary.is_empty() {
+                let size = (mid_rect.h * 0.2).clamp(14.0, 26.0);
+                draw_boundary_medallions(commands, world, mid_rect, &door.boundary, fonts, size);
             }
             let width = if door.wax_edge { 150.0 } else { 118.0 };
             let cx = (frame.cx()).clamp(width / 2.0 + 6.0, room.w - width / 2.0 - 6.0);
@@ -2550,7 +2901,8 @@ mod tests {
 
     /// Validation: a repair fills its square, advances the
     /// chart's status, tags its own door REPAIRED, and leaves
-    /// the third door BARRED behind the unworked second.
+    /// the third door wearing its chain — the predecessor's
+    /// numeral, no state word.
     #[test]
     fn a_repair_fills_the_square_and_tags_the_doors() {
         let mut game = hub_game();
@@ -2564,16 +2916,19 @@ mod tests {
             .find(|d| d.el == El::DoorChamber(0))
             .expect("chamber 1 door");
         assert_eq!(door0.tag, Some(("REPAIRED".to_string(), Tone::Good)));
+        assert!(door0.boundary.is_empty());
         let door2 = spec
             .doors
             .iter()
             .find(|d| d.el == El::DoorChamber(2))
             .expect("chamber 3 door");
-        assert_eq!(door2.tag, Some(("BARRED".to_string(), Tone::Dim)));
+        assert_eq!(door2.tag, None);
+        assert_eq!(door2.boundary, vec![Boundary::Chain(2)]);
     }
 
-    /// Adversarial: with no clause lit, the stairs read SHUT —
-    /// the tag follows the clauses, never a hardcoded face.
+    /// Adversarial: with no clause lit, the stairs wear all
+    /// three clause seals unlit and no state word — the
+    /// boundary follows the clauses, never a hardcoded face.
     #[test]
     fn stairs_tag_follows_the_clauses() {
         let spec = compose(&hub_game());
@@ -2582,7 +2937,39 @@ mod tests {
             .iter()
             .find(|d| d.el == El::DoorStairs)
             .expect("stairs door");
-        assert_eq!(stairs.tag, Some(("SHUT".to_string(), Tone::Bad)));
+        assert_eq!(stairs.tag, None);
+        assert_eq!(
+            stairs.boundary,
+            vec![Boundary::Seals {
+                lit: vec![false, false, false],
+                tally: None
+            }]
+        );
+    }
+
+    /// Adversarial: the Floor 2 door's ward counts standing
+    /// wardens only — the Hoard fallen, the boundary is gone
+    /// and the OPEN tag returns.
+    #[test]
+    fn floor2_door_wears_the_hoards_ward_until_it_falls() {
+        let mut game = hub_game();
+        let spec = compose(&game);
+        let door = spec
+            .doors
+            .iter()
+            .find(|d| d.el == El::DoorFloor2)
+            .expect("floor 2 door");
+        assert_eq!(door.tag, None);
+        assert_eq!(door.boundary, vec![Boundary::Ward(1)]);
+        game.expedition.foe.state = FoeState::Fallen;
+        let spec = compose(&game);
+        let door = spec
+            .doors
+            .iter()
+            .find(|d| d.el == El::DoorFloor2)
+            .expect("floor 2 door");
+        assert_eq!(door.tag, Some(("OPEN".to_string(), Tone::Good)));
+        assert!(door.boundary.is_empty());
     }
 
     /// Validation: the dialogue kinds are exactly the hub's two
