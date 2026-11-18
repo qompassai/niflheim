@@ -1,11 +1,14 @@
 //! Input transcripts: the replay substrate of SPEC section 5. A
-//! transcript records a seed, the exact input of every tick, and the
-//! state hash the run ended at. Verification re-runs the simulation
-//! from the seed and compares hashes — a transcript that does not
-//! reproduce is rejected, never repaired.
+//! transcript records a seed, the exact input of every tick, the
+//! state hash the run ended at, and (S4 rung 1, additively) the
+//! encounters the run triggered. Verification re-runs the
+//! simulation from the seed and compares hashes and encounters
+//! alike — a transcript that does not reproduce is rejected,
+//! never repaired.
 
 use serde::{Deserialize, Serialize};
 
+use crate::foe::Encounter;
 use crate::sim::{Input, Sim, StateHash};
 
 /// Maximum ticks a transcript may hold. Verification re-runs the whole
@@ -14,7 +17,8 @@ use crate::sim::{Input, Sim, StateHash};
 /// from demanding unbounded replay time.
 pub const MAX_TRANSCRIPT_TICKS: usize = 1_000_000;
 
-/// A recorded run: seed + per-tick inputs + the final state hash.
+/// A recorded run: seed + per-tick inputs + the final state hash
+/// + the encounters the run triggered.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Transcript {
     /// The seed the run started from.
@@ -23,6 +27,12 @@ pub struct Transcript {
     pub inputs: Vec<Input>,
     /// The state hash the recorded run ended at.
     pub final_hash: StateHash,
+    /// The encounters the run triggered, in tick order (S4 rung
+    /// 1, additive: transcripts recorded before encounters existed
+    /// deserialize with an empty log — and verify against a world
+    /// whose runs trigger none only if the replay agrees).
+    #[serde(default)]
+    pub encounters: Vec<Encounter>,
 }
 
 /// Ways a transcript can fail to record or verify.
@@ -43,6 +53,15 @@ pub enum TranscriptError {
         /// The hash the verification run computed.
         recomputed: StateHash,
     },
+    /// Re-running the inputs does not reproduce the recorded
+    /// encounter log (the transcript was altered, or recorded by
+    /// a different build).
+    EncounterMismatch {
+        /// The encounters stored in the transcript.
+        recorded: Vec<Encounter>,
+        /// The encounters the verification run re-derived.
+        recomputed: Vec<Encounter>,
+    },
 }
 
 impl Transcript {
@@ -58,6 +77,7 @@ impl Transcript {
             seed,
             inputs: inputs.to_vec(),
             final_hash,
+            encounters: sim.encounters().to_vec(),
         })
     }
 
@@ -74,6 +94,12 @@ impl Transcript {
             return Err(TranscriptError::HashMismatch {
                 recorded: self.final_hash,
                 recomputed,
+            });
+        }
+        if sim.encounters() != self.encounters.as_slice() {
+            return Err(TranscriptError::EncounterMismatch {
+                recorded: self.encounters.clone(),
+                recomputed: sim.encounters().to_vec(),
             });
         }
         Ok(recomputed)

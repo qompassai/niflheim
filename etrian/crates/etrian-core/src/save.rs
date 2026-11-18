@@ -15,9 +15,15 @@
 //! additively: a rung-1 save carries none of them (empty vectors),
 //! which restores as a world without doors — exactly the world
 //! that save was written in.
+//!
+//! S4 rung 1 adds the FOE section under the same discipline: a
+//! `present` flag distinguishes a save this build wrote (section
+//! authoritative) from a door-era save (no section, which restores
+//! as a world without FOEs — exactly the world it was written in).
 
 use serde::{Deserialize, Serialize};
 
+use crate::foe::{FoeParts, FoeSpeed, Foes, GameClock, SleepSchedule};
 use crate::rng::Rng64;
 use crate::sim::Sim;
 use crate::traversal::{Chart, Direction, Grid, MAX_GRID_TILES, Phase, Traversal, TraversalParts};
@@ -92,6 +98,8 @@ pub struct CoreSave {
     pub walker: WalkerSave,
     /// Traversal snapshot (S3 rung 1, additive).
     pub traversal: TraversalSave,
+    /// FOE snapshot (S4 rung 1, additive).
+    pub foes: FoesSave,
 }
 
 /// The S0 walker portion of a snapshot (mirrors the retired
@@ -149,6 +157,95 @@ pub struct TraversalSave {
     pub phase: PhaseSave,
     /// Chart bytes: one code per grid cell, row-major.
     pub chart: Vec<u8>,
+}
+
+/// The FOE portion of a snapshot (mirrors the FOE system's
+/// parts). `present` distinguishes a save this build wrote
+/// (snapshot authoritative) from a pre-FOE save (section absent,
+/// restoring as a world without FOEs).
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FoesSave {
+    /// Whether this snapshot was written by an S4+ build.
+    pub present: bool,
+    /// FOE phases resolved in the world (`FoeCtrl.Turn`).
+    pub phase_count: u32,
+    /// Game clock hour, 0-23.
+    pub clock_hour: u8,
+    /// Completed steps within the clock hour.
+    pub clock_step: u8,
+    /// The FOEs, in index order.
+    pub foes: Vec<FoeSave>,
+}
+
+/// One FOE's portion of a snapshot (mirrors the FOE state model's
+/// fields; the restore path validates every word).
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FoeSave {
+    /// `UniqueId`.
+    pub id: u32,
+    /// Current cell x.
+    pub cell_x: i32,
+    /// Current cell y.
+    pub cell_y: i32,
+    /// Cell before the latest tile move, x.
+    pub old_cell_x: i32,
+    /// Cell before the latest tile move, y.
+    pub old_cell_y: i32,
+    /// Spawn cell x.
+    pub born_cell_x: i32,
+    /// Spawn cell y.
+    pub born_cell_y: i32,
+    /// Direction of the latest tile move.
+    pub facing: Direction,
+    /// The authored route.
+    pub route: Vec<(i32, i32)>,
+    /// The waypoint the FOE is heading for.
+    pub route_idx: u32,
+    /// `ChaseFg`.
+    pub chasing: bool,
+    /// `SleepFg`.
+    pub asleep: bool,
+    /// `Status` = `E_STAT_BATTLE`.
+    pub engaged: bool,
+    /// `TotalTurn`.
+    pub total_turn: u32,
+    /// `AiModeTurn`.
+    pub ai_mode_turn: u32,
+    /// Tiles per phase.
+    pub speed: FoeSpeed,
+    /// The wake / sleep schedule, if any.
+    pub sleep_schedule: Option<SleepSchedule>,
+    /// `BornHour`.
+    pub born_hour: u8,
+    /// `BornMin`.
+    pub born_min: u8,
+}
+
+impl FoeSave {
+    /// Maps the snapshot to restore parts (combinations are
+    /// validated by the FOE restore, not here).
+    fn to_parts(&self) -> FoeParts {
+        FoeParts {
+            id: self.id,
+            cell: (self.cell_x, self.cell_y),
+            old_cell: (self.old_cell_x, self.old_cell_y),
+            born_cell: (self.born_cell_x, self.born_cell_y),
+            facing: self.facing,
+            route: self.route.clone(),
+            route_idx: self.route_idx,
+            chasing: self.chasing,
+            asleep: self.asleep,
+            engaged: self.engaged,
+            total_turn: self.total_turn,
+            ai_mode_turn: self.ai_mode_turn,
+            speed: self.speed,
+            sleep_schedule: self.sleep_schedule,
+            born_hour: self.born_hour,
+            born_min: self.born_min,
+        }
+    }
 }
 
 /// The phase portion of a traversal snapshot: a kind tag plus the
@@ -290,6 +387,10 @@ pub enum SaveError {
     /// (bad dimensions, corrupt bitset or chart, impossible
     /// phase).
     InvalidTraversalState,
+    /// The FOE snapshot violates the FOE invariants (bad clock,
+    /// corrupt cells or routes, impossible indices, two active
+    /// FOEs on one cell).
+    InvalidFoeState,
 }
 
 impl Sim {
@@ -299,6 +400,8 @@ impl Sim {
         let traversal = self.traversal();
         let grid = traversal.grid();
         let (cell_x, cell_y) = traversal.cell();
+        let foes = self.foes();
+        let clock = foes.clock();
         SaveEnvelope::new(CoreSave {
             seed: self.seed(),
             tick: self.tick(),
@@ -319,6 +422,37 @@ impl Sim {
                 phase: PhaseSave::from_phase(traversal.phase()),
                 chart: traversal.chart().bytes().to_vec(),
             },
+            foes: FoesSave {
+                present: true,
+                phase_count: foes.phase_count(),
+                clock_hour: clock.hour(),
+                clock_step: clock.step(),
+                foes: foes
+                    .foe_parts()
+                    .iter()
+                    .map(|parts| FoeSave {
+                        id: parts.id,
+                        cell_x: parts.cell.0,
+                        cell_y: parts.cell.1,
+                        old_cell_x: parts.old_cell.0,
+                        old_cell_y: parts.old_cell.1,
+                        born_cell_x: parts.born_cell.0,
+                        born_cell_y: parts.born_cell.1,
+                        facing: parts.facing,
+                        route: parts.route.clone(),
+                        route_idx: parts.route_idx,
+                        chasing: parts.chasing,
+                        asleep: parts.asleep,
+                        engaged: parts.engaged,
+                        total_turn: parts.total_turn,
+                        ai_mode_turn: parts.ai_mode_turn,
+                        speed: parts.speed,
+                        sleep_schedule: parts.sleep_schedule,
+                        born_hour: parts.born_hour,
+                        born_min: parts.born_min,
+                    })
+                    .collect(),
+            },
         })
     }
 
@@ -335,14 +469,28 @@ impl Sim {
         } else {
             restore_legacy_walker(&core.walker).ok_or(SaveError::InvalidWalkerState)?
         };
+        let foes = if core.foes.present {
+            restore_foes(&core.foes, &traversal).ok_or(SaveError::InvalidFoeState)?
+        } else {
+            Foes::empty()
+        };
         Ok(Self::from_parts(
             core.seed,
             core.tick,
             rng,
             core.rng_trace,
             traversal,
+            foes,
         ))
     }
+}
+
+/// Rebuilds the FOE system from its snapshot, validating the
+/// clock and every FOE word against the restored traversal.
+fn restore_foes(save: &FoesSave, traversal: &Traversal) -> Option<Foes> {
+    let clock = GameClock::from_parts(save.clock_hour, save.clock_step)?;
+    let parts: Vec<FoeParts> = save.foes.iter().map(FoeSave::to_parts).collect();
+    Foes::from_parts(parts, clock, save.phase_count, traversal)
 }
 
 /// Rebuilds the traversal system from its snapshot, validating the

@@ -226,6 +226,7 @@ fn overlong_transcript_is_refused() {
         seed: 1,
         inputs,
         final_hash: 0,
+        encounters: Vec::new(),
     };
     assert!(matches!(
         hostile.verify(),

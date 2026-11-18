@@ -21,19 +21,28 @@
 //! chart, implemented from `etrian/specs/traversal-charting.md`.
 //! S3 rung 2 adds doors to the traversal system (the two serialized
 //! timing classes, a door-wait phase, door state in the hash and
-//! the save envelope). FOE simulation and battle resolution land
-//! at their own stages against their written specs.
+//! the save envelope). S4 rung 1 adds FOE simulation ([`foe`]):
+//! routes, chase, sleep, A* over chips, and the encounter trigger,
+//! wired through the kernel's step clock, the state hash, the save
+//! envelope, and the transcript's encounter log. Battle resolution
+//! lands at its own stage against its written spec.
 
+pub mod foe;
 pub mod rng;
 pub mod save;
 pub mod sim;
 pub mod transcript;
 pub mod traversal;
 
+pub use foe::{
+    ChaseChange, ContactKind, Encounter, FOE_LOSE_SIGHT_PHASES, FOE_SIGHT_RANGE_TILES, Foe,
+    FoeError, FoePhaseReport, FoeSpec, FoeSpeed, FoeTurn, Foes, GameClock, HoldReason, MAX_FOES,
+    MAX_ROUTE_POINTS, STEPS_PER_GAME_HOUR, SleepChange, SleepSchedule,
+};
 pub use rng::Rng64;
 pub use save::{
-    CoreSave, PhaseKind, PhaseSave, SAVE_FORMAT_VERSION, SaveEnvelope, SaveError, TraversalSave,
-    WalkerSave,
+    CoreSave, FoeSave, FoesSave, PhaseKind, PhaseSave, SAVE_FORMAT_VERSION, SaveEnvelope,
+    SaveError, TraversalSave, WalkerSave,
 };
 pub use sim::{Input, Sim, StateHash};
 pub use transcript::{MAX_TRANSCRIPT_TICKS, Transcript, TranscriptError};
