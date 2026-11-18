@@ -291,7 +291,11 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
             "Esc done · arrows move · Home/End line edges · Ctrl+A select all · Tab indent"
                 .to_string()
         }
-        Overlay::Reading(_) | Overlay::Log | Overlay::Codex | Overlay::GateRecord => {
+        Overlay::Reading(_)
+        | Overlay::Log
+        | Overlay::Codex
+        | Overlay::GateRecord
+        | Overlay::Guide => {
             "↑↓ scroll · PgUp/PgDn · Tab focus · Enter confirm · Esc close".to_string()
         }
         Overlay::Pause => "Tab focus · Enter change · Esc resume".to_string(),
@@ -793,8 +797,54 @@ fn draw_overlay(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal) {
         }
         Overlay::Editor => draw_editor(frame, area, app, pal),
         Overlay::GateRecord => draw_gate_record(frame, area, app, pal),
+        Overlay::Guide => {
+            let body = guide_body(&app.game);
+            text_panel(frame, area, app, pal, "The Lending Vaults — Guide", &body);
+        }
         Overlay::None => {}
     }
+}
+
+/// The Floor 1 guide's text (scene R3-S6): the GUI's guide
+/// plate in words — the chambers with their states, the
+/// Hoard, the stairs gate's clauses, and the chart status.
+fn guide_body(game: &Game) -> String {
+    let exp = &game.expedition;
+    let mut lines = vec![format!("Keeper: {}", keeper_name(1)), String::new()];
+    for (index, meta) in content::CHAMBERS.iter().enumerate() {
+        let chamber = &exp.chambers[index];
+        let mark = match chamber.state {
+            ChamberState::Repaired => "■",
+            ChamberState::Diagnosed => "●",
+            ChamberState::Unworked => "○",
+        };
+        let facet = if chamber.facet { "  (facet)" } else { "" };
+        lines.push(format!(
+            "{mark} Chamber {} — {}{facet}",
+            index + 1,
+            meta.name
+        ));
+    }
+    let foe_mark = match exp.foe.state {
+        FoeState::Fallen => "■",
+        FoeState::Exposed => "●",
+        FoeState::Standing => "○",
+    };
+    lines.push(format!("{foe_mark} The Borrowed Hoard — FOE"));
+    lines.push(String::new());
+    lines.push("THE STAIRS GATE".to_string());
+    for (lit, clause) in exp.stairs_clauses() {
+        lines.push(format!(
+            "{} {clause}",
+            if lit { "[lit]" } else { "[unlit]" }
+        ));
+    }
+    lines.push(String::new());
+    lines.push(format!(
+        "THE FERRONIA CHART — FLOOR 1: {}",
+        floor_status(exp, 1)
+    ));
+    lines.join("\n")
 }
 
 /// A bordered, scrollable text panel with the overlay's controls
@@ -1494,5 +1544,22 @@ mod tests {
         assert!(text.contains("The Gate Record"));
         assert!(text.contains("No gate has judged a Hoard yet."));
         assert!(text.contains("No gate has run this session"));
+    }
+
+    /// Validation (R3-S6): the TUI's guide carries the floor —
+    /// every chamber, the Hoard, every stairs clause, the
+    /// chart's status — as the GUI's guide plate does.
+    #[test]
+    fn guide_body_carries_the_floor() {
+        let game = Game::new();
+        let body = guide_body(&game);
+        for meta in content::CHAMBERS.iter() {
+            assert!(body.contains(meta.name), "missing {}", meta.name);
+        }
+        assert!(body.contains("The Borrowed Hoard — FOE"));
+        for (_, clause) in game.expedition.stairs_clauses() {
+            assert!(body.contains(&clause), "missing clause {clause}");
+        }
+        assert!(body.contains("THE FERRONIA CHART — FLOOR 1"));
     }
 }

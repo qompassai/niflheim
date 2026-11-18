@@ -98,6 +98,8 @@ pub mod rects {
     pub const TAB_LOG: Rect = Rect::new(932.0, 10.0, 84.0, 44.0);
     /// Header tab: the codex.
     pub const TAB_CODEX: Rect = Rect::new(1024.0, 10.0, 84.0, 44.0);
+    /// Header tab (Floor 1 hub only): the floor's guide.
+    pub const TAB_GUIDE: Rect = Rect::new(656.0, 10.0, 84.0, 44.0);
     /// Header button: pause & settings.
     pub const PAUSE_BTN: Rect = Rect::new(1116.0, 10.0, 92.0, 44.0);
     /// The room.
@@ -269,6 +271,11 @@ pub enum Overlay {
     Editor,
     /// The gate record: the last verdict in full.
     GateRecord,
+    /// The Floor 1 hub's guide (scene R3-S6, D-1672): the
+    /// Lending Vaults' standing panel, moved out of the room
+    /// into an on-demand plate — chambers, the Hoard, the
+    /// stairs clauses, the chart dock.
+    Guide,
 }
 
 /// The bottom-bar verbs.
@@ -338,6 +345,8 @@ pub enum El {
     TabLog,
     /// Header: the codex.
     TabCodex,
+    /// Header (Floor 1 hub only): the floor's guide (R3-S6).
+    TabGuide,
     /// Header: pause.
     PauseBtn,
     /// Hub: a chamber door, by index.
@@ -806,6 +815,8 @@ pub enum Key {
     Log,
     /// Codex overlay.
     Codex,
+    /// The Floor 1 hub's guide overlay (R3-S6).
+    Guide,
     /// Cycle keyboard focus.
     Tab,
     /// Activate the focused element.
@@ -2499,6 +2510,14 @@ impl Game {
                 self.overlay = Overlay::Codex;
                 self.bump();
             }
+            Key::Guide => {
+                // The guide is the Floor 1 hub's: elsewhere the
+                // key is silent, as a verb the room lacks is.
+                if self.screen == Screen::Hub {
+                    self.overlay = Overlay::Guide;
+                    self.bump();
+                }
+            }
         }
     }
 
@@ -3279,6 +3298,10 @@ impl Game {
             }
             El::TabCodex => {
                 self.overlay = Overlay::Codex;
+                self.bump();
+            }
+            El::TabGuide => {
+                self.overlay = Overlay::Guide;
                 self.bump();
             }
             El::PauseBtn => {
@@ -9567,6 +9590,9 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::PauseBtn, rects::PAUSE_BTN));
         }
     }
+    if game.screen == Screen::Hub {
+        els.push((El::TabGuide, rects::TAB_GUIDE));
+    }
     match game.screen {
         Screen::Hub => {
             for index in 0..5 {
@@ -10012,7 +10038,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         Overlay::Map => {
             over.push((El::OverlayClose, rects::MAP_CLOSE));
         }
-        Overlay::Log | Overlay::Codex | Overlay::GateRecord => {
+        Overlay::Log | Overlay::Codex | Overlay::GateRecord | Overlay::Guide => {
             over.push((El::OverlayClose, rects::OVERLAY_CLOSE));
         }
         Overlay::Pause => {
@@ -17906,5 +17932,93 @@ mod floor12_step4_gui_tests {
         assert!(g.status.contains("in order"), "log order: {}", g.status);
         click(&mut g, El::Chip(Verb::Prove));
         assert_eq!(g.expedition.floor12.foe.state, FoeState::Standing);
+    }
+}
+
+#[cfg(test)]
+mod guide_tests {
+    //! Scene R3-S6 (D-1672): the Lending Vaults' panel left the
+    //! room and became the Guide overlay — a header tab plus a
+    //! key on the Floor 1 hub, a plate that owns input while it
+    //! stands, closed by Close or Esc.
+
+    use super::*;
+
+    fn hub() -> Game {
+        let mut game = Game::new();
+        game.activate(El::Begin);
+        assert_eq!(game.screen, Screen::Hub);
+        game.overlay = Overlay::None;
+        game
+    }
+
+    fn click(game: &mut Game, el: El) {
+        let rect = layout(game)
+            .iter()
+            .find(|(found, _)| *found == el)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("{el:?} not laid out on {:?}", game.screen));
+        game.pointer_down(rect.cx(), rect.cy());
+        game.pointer_up(rect.cx(), rect.cy());
+    }
+
+    /// Validation: the hub lays out the Guide tab; clicking it
+    /// opens the guide, which then owns the layout (Close
+    /// only); Close returns to the room.
+    #[test]
+    fn guide_tab_opens_and_close_returns() {
+        let mut game = hub();
+        click(&mut game, El::TabGuide);
+        assert_eq!(game.overlay, Overlay::Guide);
+        let els: Vec<El> = layout(&game).into_iter().map(|(el, _)| el).collect();
+        assert_eq!(els, vec![El::OverlayClose]);
+        click(&mut game, El::OverlayClose);
+        assert_eq!(game.overlay, Overlay::None);
+        assert_eq!(game.screen, Screen::Hub);
+    }
+
+    /// Validation: G opens the guide on the hub and Esc closes
+    /// it — Esc does not fall through to the pause overlay.
+    #[test]
+    fn guide_key_opens_and_escape_closes() {
+        let mut game = hub();
+        game.key(Key::Guide);
+        assert_eq!(game.overlay, Overlay::Guide);
+        game.key(Key::Cancel);
+        assert_eq!(
+            game.overlay,
+            Overlay::None,
+            "Esc closes the guide, not pause"
+        );
+    }
+
+    /// Adversarial: off the Floor 1 hub there is no guide — the
+    /// tab is not laid out and the key is silent in a chamber.
+    #[test]
+    fn guide_is_the_hubs_alone() {
+        let mut game = hub();
+        click(&mut game, El::DoorChamber(0));
+        assert_eq!(game.screen, Screen::Chamber(0));
+        assert!(!layout(&game).iter().any(|(el, _)| *el == El::TabGuide));
+        let before = game.overlay;
+        game.key(Key::Guide);
+        assert_eq!(game.overlay, before, "the key is silent off the hub");
+    }
+
+    /// Adversarial: the guide changes no game state — opening
+    /// and closing it leaves the save bytes as they were, and
+    /// the Floor tab keeps its meaning.
+    #[test]
+    fn guide_is_pure_presentation() {
+        let mut game = hub();
+        let before = game.expedition.save_json().expect("save");
+        game.key(Key::Guide);
+        game.key(Key::Cancel);
+        click(&mut game, El::TabGuide);
+        click(&mut game, El::OverlayClose);
+        assert_eq!(game.expedition.save_json().expect("save"), before);
+        click(&mut game, El::TabFloor);
+        assert_eq!(game.screen, Screen::Hub);
+        assert_eq!(game.overlay, Overlay::None);
     }
 }

@@ -169,6 +169,7 @@ fn map_normal_key(event: KeyEvent, scroll: bool) -> Intent {
         KeyCode::Char('m') => Intent::GameKey(GameKey::Map),
         KeyCode::Char('L') => Intent::GameKey(GameKey::Log),
         KeyCode::Char('c') => Intent::GameKey(GameKey::Codex),
+        KeyCode::Char('g') => Intent::GameKey(GameKey::Guide),
         _ => Intent::None,
     }
 }
@@ -229,6 +230,7 @@ mod tests {
             ('x', GameKey::Exhibit),
             ('m', GameKey::Map),
             ('c', GameKey::Codex),
+            ('g', GameKey::Guide),
             ('?', GameKey::Hint),
             ('H', GameKey::Hint),
             ('L', GameKey::Log),

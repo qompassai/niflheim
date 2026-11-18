@@ -102,9 +102,11 @@ impl App {
             Overlay::Editor => InputMode::Editor {
                 text: self.game.focused_element() == Some(crate::game::El::EditorArea),
             },
-            Overlay::Reading(_) | Overlay::Log | Overlay::Codex | Overlay::GateRecord => {
-                InputMode::TextScroll
-            }
+            Overlay::Reading(_)
+            | Overlay::Log
+            | Overlay::Codex
+            | Overlay::GateRecord
+            | Overlay::Guide => InputMode::TextScroll,
             _ => InputMode::Normal,
         }
     }
