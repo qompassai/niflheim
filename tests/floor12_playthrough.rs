@@ -6,6 +6,15 @@ use niflheim::state::{Expedition, FoeState};
 use niflheim::{content, puzzles};
 
 fn click(g: &mut Game, el: El) {
+    // Shell UI rung: the tabs and verb chips live in the
+    // pop-up menu now — a pointer player opens it first.
+    if matches!(
+        el,
+        El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+    ) && g.overlay == Overlay::None
+    {
+        click(g, El::TabMenu);
+    }
     let r = layout(g)
         .into_iter()
         .find(|(e, _)| *e == el)

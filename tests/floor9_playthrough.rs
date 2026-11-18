@@ -1,6 +1,15 @@
-use niflheim::game::{El, Game, Screen, Verb, geom, hit_test, layout};
+use niflheim::game::{El, Game, Overlay, Screen, Verb, geom, hit_test, layout};
 use niflheim::{puzzles, state::Expedition};
 fn click(g: &mut Game, el: El) {
+    // Shell UI rung: the tabs and verb chips live in the
+    // pop-up menu now — a pointer player opens it first.
+    if matches!(
+        el,
+        El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+    ) && g.overlay == Overlay::None
+    {
+        click(g, El::TabMenu);
+    }
     let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
     assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
     g.pointer_down(r.cx(), r.cy());
