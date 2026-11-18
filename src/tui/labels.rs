@@ -90,7 +90,7 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
         El::TabMap => "Map".to_string(),
         El::TabLog => "Log".to_string(),
         El::TabCodex => "Codex".to_string(),
-        El::TabGuide => "Guide".to_string(),
+        El::TabMenu => "Menu".to_string(),
         El::PauseBtn => "Pause".to_string(),
         El::Chip(verb) => verb_chip(verb),
         El::Seal => "Press the seal".to_string(),

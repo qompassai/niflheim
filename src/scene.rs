@@ -84,8 +84,9 @@ use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MOTE_FAR_COUNT, 
 use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
-    ArtAssets, Fonts, Pal, build_bottom, build_header, spawn_box, spawn_button, spawn_plate,
-    spawn_sheet_image, spawn_text, spawn_text_centered, spawn_text_right,
+    ArtAssets, Fonts, Pal, build_menu_trigger, build_status_line, place_title, spawn_box,
+    spawn_button, spawn_menu_row, spawn_plate, spawn_sheet_image, spawn_text, spawn_text_centered,
+    spawn_text_serif, spawn_text_serif_centered, spawn_text_serif_right, status_glyph_color,
 };
 use crate::stage::{
     self, FigureKind, FigureRoot, FigureSlot, PartNode, PartRole, SheetFigure, SheetNode,
@@ -441,10 +442,13 @@ fn spawn_motes(commands: &mut Commands, stage: Entity) {
     }
 }
 
-/// The Floor 1 hub as a scene: header, the room, the bottom
-/// bar. R3-S6 (D-1672): the Lending Vaults' standing margin
-/// has left the room; its content is the Guide overlay
-/// (`build_guide`), opened from the header's Guide tab or G.
+/// The Floor 1 hub as a scene: the menu trigger, the room,
+/// the status line. R3-S6 (D-1672) moved the Lending Vaults'
+/// standing margin out of the room into the Guide overlay;
+/// the shell UI rung (2026-11-18) generalised that overlay
+/// into the pop-up menu (`build_menu`), opened from the
+/// trigger chip or G, and took the header and bottom bars
+/// down with it.
 pub(crate) fn build_scene_hub(
     commands: &mut Commands,
     game: &Game,
@@ -454,9 +458,9 @@ pub(crate) fn build_scene_hub(
     stage: Entity,
 ) {
     let spec = compose(game);
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_stage_hub_room(commands, game, pal, fonts, art, &spec, stage);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// The guide's plate column x positions (design units).
@@ -660,7 +664,7 @@ pub(crate) fn guide_texts(game: &Game) -> Vec<GuideText> {
         GUIDE_L,
         684.0,
         None,
-        "Guide · G — the floor at a glance. Esc or Close returns to the vault.",
+        "Menu · G — the floor at a glance. Esc or Close returns to the vault.",
         11.5,
         false,
         GuideInk::Dim,
@@ -692,59 +696,118 @@ pub(crate) fn guide_texts(game: &Game) -> Vec<GuideText> {
     out
 }
 
-/// The Guide overlay (R3-S6, D-1672): a pop-up plate over the
-/// dimmed room on the reading overlay's geometry (its Close
-/// button is `rects::OVERLAY_CLOSE`, so the core's hit-testing
-/// is the reading overlay's), writing `guide_texts` and the
-/// chart dock's squares.
-pub(crate) fn build_guide(
+/// A menu item's row label: the old header tabs' names, the
+/// verbs' own labels (which carry their keys), Close.
+fn menu_label(el: El) -> String {
+    match el {
+        El::TabFloor => "Floor".to_string(),
+        El::TabMap => "Map · M".to_string(),
+        El::TabLog => "Log · L".to_string(),
+        El::TabCodex => "Codex · C".to_string(),
+        El::PauseBtn => "Pause · Esc".to_string(),
+        El::Chip(verb) => verb.label().to_string(),
+        El::OverlayClose => "Close · Esc".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// How far the hub's guide content moves down inside the
+/// menu, to clear the strip of rows and the status line.
+const GUIDE_DY: f32 = 36.0;
+
+/// The pop-up menu (shell UI rung, 2026-11-18; R3-S6's Guide
+/// generalised): the player-triggered surface that replaced
+/// the cream header band, bottom bar and guide plate. No
+/// plate — bracketed serif rows over the dimmed room
+/// (D-1677). On the Floor 1 hub the menu also carries the
+/// guide's content (`guide_texts` and the chart dock's
+/// squares), shifted below the strip of rows.
+pub(crate) fn build_menu(
     commands: &mut Commands,
     game: &Game,
     pal: &Pal,
     fonts: &Fonts,
     stage: Entity,
 ) {
-    use game::rects;
-    let spec = compose(game);
     spawn_box(
         commands,
         stage,
         Rect::new(0.0, 0.0, game::DESIGN_W, game::DESIGN_H),
-        Some(pal.dim),
+        Some(pal.menu_dim),
         None,
         0.0,
     );
-    spawn_box(
-        commands,
-        stage,
-        rects::READING,
-        Some(pal.panel),
-        Some((3.0, pal.edge)),
-        0.0,
-    );
-    spawn_button(
-        commands,
-        stage,
-        rects::OVERLAY_CLOSE,
-        "Close",
-        pal,
-        false,
-        fonts,
-    );
+    for (el, rect) in game::layout(game) {
+        spawn_menu_row(commands, stage, rect, &menu_label(el), None, pal, fonts);
+    }
+    let (glyph, status_color) = status_glyph_color(game, pal);
+    if game.screen == game::Screen::Hub {
+        spawn_text_serif(
+            commands,
+            stage,
+            254.0,
+            84.0,
+            Some(760.0),
+            &format!("{glyph}{}", game.status),
+            13.5,
+            false,
+            status_color,
+            Justify::Left,
+            fonts,
+        );
+        build_menu_guide(commands, game, pal, fonts, stage);
+    } else {
+        // The place and the status stand in the frame's top
+        // margin, left-aligned: centred, they collided with a
+        // chamber panel's own title (first capture).
+        spawn_text_serif(
+            commands,
+            stage,
+            28.0,
+            58.0,
+            None,
+            &place_title(game),
+            26.0,
+            true,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+        spawn_text_serif(
+            commands,
+            stage,
+            28.0,
+            100.0,
+            Some(900.0),
+            &format!("{glyph}{}", game.status),
+            14.0,
+            false,
+            status_color,
+            Justify::Left,
+            fonts,
+        );
+    }
+}
+
+/// The hub menu's guide content: `guide_texts` in the menu's
+/// light serif inks, and the chart dock's squares restyled
+/// on the dark plate tone.
+fn build_menu_guide(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+    let spec = compose(game);
     for line in guide_texts(game) {
         let color = match line.ink {
-            GuideInk::Ink => pal.ink,
-            GuideInk::Dim => pal.ink_dim,
-            GuideInk::Good => pal.good,
-            GuideInk::Accent => pal.accent,
+            GuideInk::Ink => pal.paper_ink,
+            GuideInk::Dim => pal.paper_dim,
+            GuideInk::Good => pal.paper_good,
+            GuideInk::Accent => pal.paper_accent,
             GuideInk::Tone(tone) => tone.color(pal),
         };
         if line.right {
-            spawn_text_right(
+            spawn_text_serif_right(
                 commands,
                 stage,
                 line.x,
-                line.y,
+                line.y + GUIDE_DY,
                 line.width.unwrap_or(80.0),
                 &line.text,
                 line.size,
@@ -753,11 +816,11 @@ pub(crate) fn build_guide(
                 fonts,
             );
         } else {
-            spawn_text(
+            spawn_text_serif(
                 commands,
                 stage,
                 line.x,
-                line.y,
+                line.y + GUIDE_DY,
                 line.width,
                 &line.text,
                 line.size,
@@ -769,15 +832,15 @@ pub(crate) fn build_guide(
         }
     }
     // The chart dock's squares.
-    let y = guide_chart_y(game);
+    let y = guide_chart_y(game) + GUIDE_DY;
     for (i, (label, mark)) in spec.chart.squares.iter().enumerate() {
         let x = GUIDE_R + i as f32 * 48.0;
         spawn_box(
             commands,
             stage,
             Rect::new(x, y, 40.0, 40.0),
-            Some(pal.panel),
-            Some((1.5, pal.edge)),
+            Some(pal.plate),
+            Some((1.5, pal.plate_edge)),
             0.0,
         );
         match mark {
@@ -786,7 +849,7 @@ pub(crate) fn build_guide(
                     commands,
                     stage,
                     Rect::new(x + 5.0, y + 5.0, 30.0, 30.0),
-                    Some(pal.good),
+                    Some(pal.paper_good),
                     None,
                     0.0,
                 );
@@ -796,14 +859,14 @@ pub(crate) fn build_guide(
                     commands,
                     stage,
                     Rect::new(x + 10.0, y + 10.0, 20.0, 20.0),
-                    Some(pal.accent),
+                    Some(pal.paper_accent),
                     None,
                     0.0,
                 );
             }
             ChartMark::Blank => {}
         }
-        spawn_text_centered(
+        spawn_text_serif_centered(
             commands,
             stage,
             x + 20.0,
@@ -812,7 +875,7 @@ pub(crate) fn build_guide(
             label,
             10.0,
             true,
-            pal.ink_dim,
+            pal.paper_dim,
             fonts,
         );
     }
@@ -2758,8 +2821,8 @@ mod tests {
         // R3-S6 capture showed "THE WAYS ON" empty because the
         // open overlay hides the hub's doors from `game::layout`.
         let mut game = hub_game();
-        game.activate(El::TabGuide);
-        assert_eq!(game.overlay, game::Overlay::Guide);
+        game.activate(El::TabMenu);
+        assert_eq!(game.overlay, game::Overlay::Menu);
         let texts: Vec<String> = guide_texts(&game).into_iter().map(|t| t.text).collect();
         let has = |want: &str| texts.iter().any(|t| t.contains(want));
         assert!(has("The Lending Vaults"));

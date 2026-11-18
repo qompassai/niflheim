@@ -54,6 +54,10 @@ pub(crate) struct Fonts {
     regular: Handle<Font>,
     bold: Handle<Font>,
     mono: Handle<Font>,
+    /// The serif faces (shell UI rung, 2026-11-18): the pop-up
+    /// menu's rows are serif, per the D-1677 standard.
+    pub(crate) serif: Handle<Font>,
+    pub(crate) serif_bold: Handle<Font>,
 }
 
 /// The art + audio assets (Tier 1 reattach): the adopted canon
@@ -247,10 +251,14 @@ fn setup(
     let regular: Handle<Font> = asset_server.load("fonts/LiberationSans-Regular.ttf");
     let bold: Handle<Font> = asset_server.load("fonts/LiberationSans-Bold.ttf");
     let mono: Handle<Font> = asset_server.load("fonts/LiberationMono-Regular.ttf");
+    let serif: Handle<Font> = asset_server.load("fonts/LiberationSerif-Regular.ttf");
+    let serif_bold: Handle<Font> = asset_server.load("fonts/LiberationSerif-Bold.ttf");
     commands.insert_resource(Fonts {
         regular,
         bold,
         mono,
+        serif,
+        serif_bold,
     });
     // Sheet atlas layouts (scene R3-S3): the grid cells keep
     // their indices, and each cell's in-figure band rects
@@ -451,7 +459,7 @@ fn keyboard_input(
         game.key(GameKey::Codex);
     }
     if keys.just_pressed(KeyCode::KeyG) {
-        game.key(GameKey::Guide);
+        game.key(GameKey::Menu);
     }
     if keys.just_pressed(KeyCode::Tab) {
         game.key(GameKey::Tab);
@@ -1668,6 +1676,24 @@ pub(crate) struct Pal {
     pub(crate) bad: Color,
     pub(crate) wax: Color,
     pub(crate) dim: Color,
+    /// The pop-up menu's dark plate tone (shell UI rung): the
+    /// trigger chip's fill and the guide chart's empty squares
+    /// — dark, where the cream panel stood.
+    pub(crate) plate: Color,
+    /// The menu's thin edge tone.
+    pub(crate) plate_edge: Color,
+    /// The pop-up menu's dim: heavier than the overlays'
+    /// `dim`, so the menu's light rows stay legible even over
+    /// a chamber's bright working panel (the first capture
+    /// showed the shared 55% dim drowning them there).
+    pub(crate) menu_dim: Color,
+    /// Light inks for text that stands on the dark ground or
+    /// the dimmed room: the status line and the menu's rows.
+    pub(crate) paper_ink: Color,
+    pub(crate) paper_dim: Color,
+    pub(crate) paper_accent: Color,
+    pub(crate) paper_good: Color,
+    pub(crate) paper_bad: Color,
 }
 
 /// The palette for the current settings.
@@ -1687,6 +1713,14 @@ fn palette(high_contrast: bool) -> Pal {
             bad: Color::srgb_u8(255, 154, 138),
             wax: Color::srgb_u8(255, 120, 90),
             dim: Color::srgba_u8(0, 0, 0, 184),
+            plate: Color::srgb_u8(8, 8, 8),
+            plate_edge: Color::srgb_u8(255, 255, 255),
+            menu_dim: Color::srgba_u8(0, 0, 0, 225),
+            paper_ink: Color::srgb_u8(255, 255, 255),
+            paper_dim: Color::srgb_u8(200, 200, 200),
+            paper_accent: Color::srgb_u8(255, 215, 0),
+            paper_good: Color::srgb_u8(125, 255, 138),
+            paper_bad: Color::srgb_u8(255, 154, 138),
         }
     } else {
         Pal {
@@ -1703,6 +1737,14 @@ fn palette(high_contrast: bool) -> Pal {
             bad: Color::srgb_u8(156, 43, 30),
             wax: Color::srgb_u8(138, 51, 36),
             dim: Color::srgba_u8(10, 8, 4, 140),
+            plate: Color::srgb_u8(30, 26, 20),
+            plate_edge: Color::srgb_u8(150, 128, 92),
+            menu_dim: Color::srgba_u8(10, 8, 4, 205),
+            paper_ink: Color::srgb_u8(232, 226, 208),
+            paper_dim: Color::srgb_u8(168, 156, 132),
+            paper_accent: Color::srgb_u8(232, 184, 96),
+            paper_good: Color::srgb_u8(140, 210, 150),
+            paper_bad: Color::srgb_u8(232, 130, 118),
         }
     }
 }
@@ -1938,6 +1980,135 @@ pub(crate) fn spawn_text_centered(
         Justify::Center,
         fonts,
     )
+}
+
+/// Spawn a serif text run (regular or bold) — the pop-up
+/// menu's face (shell UI rung; D-1677's serif rows).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif(
+    commands: &mut Commands,
+    parent: Entity,
+    x: f32,
+    y: f32,
+    width: Option<f32>,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    justify: Justify,
+    fonts: &Fonts,
+) -> Entity {
+    let face = if bold {
+        fonts.serif_bold.clone()
+    } else {
+        fonts.serif.clone()
+    };
+    spawn_text_face(
+        commands, parent, x, y, width, text, size, &face, color, justify,
+    )
+}
+
+/// Centred serif text over a rect's horizontal centre at a
+/// top offset.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif_centered(
+    commands: &mut Commands,
+    parent: Entity,
+    cx: f32,
+    y: f32,
+    width: f32,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    fonts: &Fonts,
+) -> Entity {
+    spawn_text_serif(
+        commands,
+        parent,
+        cx - width / 2.0,
+        y,
+        Some(width),
+        text,
+        size,
+        bold,
+        color,
+        Justify::Center,
+        fonts,
+    )
+}
+
+/// Right-aligned serif text ending at `right`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif_right(
+    commands: &mut Commands,
+    parent: Entity,
+    right: f32,
+    y: f32,
+    width: f32,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    fonts: &Fonts,
+) -> Entity {
+    spawn_text_serif(
+        commands,
+        parent,
+        right - width,
+        y,
+        Some(width),
+        text,
+        size,
+        bold,
+        color,
+        Justify::Right,
+        fonts,
+    )
+}
+
+/// One bracketed row of the pop-up menu at `rect`: "[ Label ]"
+/// in serif at the row's left, and the key hint, dim, at its
+/// right when the row is wide enough to carry both. The row
+/// is text over the dimmed room — no plate, no fill
+/// (D-1677's bracketed minimal menu).
+pub(crate) fn spawn_menu_row(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    label: &str,
+    key_hint: Option<&str>,
+    pal: &Pal,
+    fonts: &Fonts,
+) {
+    spawn_text_serif(
+        commands,
+        parent,
+        rect.x + 12.0,
+        rect.y + 9.0,
+        None,
+        &format!("[ {label} ]"),
+        18.0,
+        false,
+        pal.paper_ink,
+        Justify::Left,
+        fonts,
+    );
+    if let Some(hint) = key_hint.filter(|_| rect.w >= 200.0) {
+        spawn_text_serif(
+            commands,
+            parent,
+            rect.x + rect.w - 76.0,
+            rect.y + 11.0,
+            Some(64.0),
+            hint,
+            14.0,
+            false,
+            pal.paper_dim,
+            Justify::Right,
+            fonts,
+        );
+    }
 }
 
 /// Right-aligned text ending at `right`.
@@ -2222,7 +2393,7 @@ fn rebuild_now(
         Overlay::Codex => build_codex(commands, game, &pal, fonts, stage),
         Overlay::Editor => build_editor(commands, game, &pal, fonts, stage),
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
-        Overlay::Guide => crate::scene::build_guide(commands, game, &pal, fonts, stage),
+        Overlay::Menu => crate::scene::build_menu(commands, game, &pal, fonts, stage),
     }
     let stage_ring_drawn = crate::stage::is_stage_screen(game.screen)
         && game.overlay == Overlay::None
@@ -2374,17 +2545,10 @@ fn build_title(
     );
 }
 
-/// The header band for room screens.
-pub(crate) fn build_header(
-    commands: &mut Commands,
-    game: &Game,
-    pal: &Pal,
-    fonts: &Fonts,
-    stage: Entity,
-) {
-    use rects::*;
-    spawn_box(commands, stage, HEADER, Some(pal.panel), None, 0.0);
-    let title = match game.screen {
+/// The screen's place title — the header band's text, carried
+/// now by the pop-up menu (shell UI rung, 2026-11-18).
+pub(crate) fn place_title(game: &Game) -> String {
+    match game.screen {
         Screen::Hub => "Niflheim — Floor 1 · The Lending Vaults".to_string(),
         Screen::Chamber(index) => {
             format!("Floor 1 · Chamber {} — {}", index + 1, CHAMBERS[index].name)
@@ -2471,78 +2635,40 @@ pub(crate) fn build_header(
         Screen::Floor7Foe => "Floor 7 · The Standing Seamstress".to_string(),
 
         Screen::Title => "Niflheim".to_string(),
-    };
-    spawn_text(
-        commands,
-        stage,
-        20.0,
-        13.0,
-        None,
-        &title,
-        20.0,
-        true,
-        pal.ink,
-        Justify::Left,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_FLOOR,
-        "Floor",
-        pal,
-        game.screen == Screen::Hub && game.overlay == Overlay::None,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_MAP,
-        "Map",
-        pal,
-        game.overlay == Overlay::Map,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_LOG,
-        "Log",
-        pal,
-        game.overlay == Overlay::Log,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_CODEX,
-        "Codex",
-        pal,
-        game.overlay == Overlay::Codex,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        PAUSE_BTN,
-        "Pause",
-        pal,
-        game.overlay == Overlay::Pause,
-        fonts,
-    );
-    if game.screen == Screen::Hub {
-        // R3-S6 (D-1672): the Lending Vaults' guide stands as a
-        // header tab; its content appears only on demand.
-        spawn_button(
-            commands,
-            stage,
-            TAB_GUIDE,
-            "Guide",
-            pal,
-            game.overlay == Overlay::Guide,
-            fonts,
-        );
     }
+}
+
+/// The menu trigger: a small dark chip at the frame's
+/// top-left — the one standing trace of the header band
+/// (shell UI rung, 2026-11-18). The pop-up it opens carries
+/// the band's title, its tabs and the status.
+pub(crate) fn build_menu_trigger(
+    commands: &mut Commands,
+    _game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    spawn_box(
+        commands,
+        stage,
+        rects::MENU_TRIGGER,
+        Some(pal.plate),
+        Some((1.0, pal.plate_edge)),
+        4.0,
+    );
+    spawn_text_serif_centered(
+        commands,
+        stage,
+        rects::MENU_TRIGGER.cx(),
+        rects::MENU_TRIGGER.y + 10.0,
+        rects::MENU_TRIGGER.w,
+        "[ Menu ]",
+        17.0,
+        false,
+        pal.paper_ink,
+        fonts,
+    );
 }
 
 /// The room: floor checker and caption. Dressing is per screen.
@@ -2628,48 +2754,38 @@ fn build_block(
     }
 }
 
-/// The bottom bar: verb chips and the status line. The status
-/// carries a glyph as well as a colour — never colour alone.
-pub(crate) fn build_bottom(
+/// The status line's glyph and ink on a dark ground — the
+/// standing line below the room and the menu's head line.
+/// The status carries a glyph as well as a colour — never
+/// colour alone.
+pub(crate) fn status_glyph_color(game: &Game, pal: &Pal) -> (&'static str, Color) {
+    match game.status_kind {
+        StatusKind::Info => ("", pal.paper_ink),
+        StatusKind::Refusal => ("× ", pal.paper_bad),
+        StatusKind::Good => ("● ", pal.paper_good),
+    }
+}
+
+/// The status line, standing alone on the dark ground where
+/// the bottom bar stood (shell UI rung, 2026-11-18). The bar
+/// and its verb chips are gone — the chips live in the
+/// pop-up menu now — but the status is the game's narration:
+/// it keeps its place below the room and its moment, in
+/// serif on the dark ground, no band behind it.
+pub(crate) fn build_status_line(
     commands: &mut Commands,
     game: &Game,
     pal: &Pal,
     fonts: &Fonts,
     stage: Entity,
 ) {
-    use rects::*;
-    spawn_box(
+    let (glyph, color) = status_glyph_color(game, pal);
+    spawn_text_serif(
         commands,
         stage,
-        BOTTOM,
-        Some(pal.panel),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    let verbs = game.verbs();
-    let count = verbs.len();
-    for (index, verb) in verbs.iter().enumerate() {
-        spawn_button(
-            commands,
-            stage,
-            rects::chip(index, count),
-            verb.label(),
-            pal,
-            false,
-            fonts,
-        );
-    }
-    let (glyph, color) = match game.status_kind {
-        StatusKind::Info => ("", pal.ink),
-        StatusKind::Refusal => ("× ", pal.bad),
-        StatusKind::Good => ("● ", pal.good),
-    };
-    spawn_text(
-        commands,
-        stage,
-        716.0,
+        28.0,
         688.0,
-        Some(532.0),
+        Some(1224.0),
         &format!("{glyph}{}", game.status),
         13.5,
         false,
@@ -2879,7 +2995,7 @@ fn build_slot(
 // ---------------------------------------------------------------------------
 
 fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -3383,7 +3499,7 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             fonts,
         );
     }
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// One chamber screen: room, proof panel, seal, bottom bar.
@@ -3397,7 +3513,7 @@ fn build_chamber(
     index: usize,
 ) {
     let meta = &CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     // The room as a scene (scene R2): mechanism, keeper,
     // inscription stone — the panels below stand as they were.
     let chamber_spec = crate::scene::compose_chamber(game, index);
@@ -3430,7 +3546,7 @@ fn build_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 3 C3 — the Audit of Shouts: the charter, the ledger of
@@ -3646,7 +3762,7 @@ fn build_floor4_chamber(
     index: usize,
 ) {
     let meta = &content::FOUNDATION_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -4238,7 +4354,7 @@ fn build_floor3_chamber(
         3 => "the Sealed Request",
         _ => "the Inspection",
     };
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -4333,7 +4449,7 @@ fn build_floor3_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 3 C1 — the Named Failures desk: the charter, the four
@@ -4868,7 +4984,7 @@ fn build_f4c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// The Crooked Foundation's room: the dimension book and the
 /// re-survey, the two re-cuts under the line, and the strike.
 fn build_floor4_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -5191,7 +5307,7 @@ fn build_floor4_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 /// its verdicts, the stamp, the rite, the three lanterns, and
 /// the seal.
 fn build_floor3_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -5512,7 +5628,7 @@ fn build_floor3_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         ),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 fn build_floor2_chamber(
@@ -5524,7 +5640,7 @@ fn build_floor2_chamber(
     index: usize,
 ) {
     let meta = &content::MENAGERIE_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -5613,7 +5729,7 @@ fn build_floor2_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 2 C1 — the Anvil Call: two performances to study, a blind
@@ -6807,7 +6923,7 @@ fn build_foe(
     art: &ArtAssets,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     // The room as a scene (scene R2): the Hoard standing on
     // its ground, breathing while it stands — the encounter's
     // panels below stand as they were; the battle view is R3.
@@ -7049,7 +7165,7 @@ fn build_foe(
         FoeState::Standing => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 // ---------------------------------------------------------------------------
@@ -7057,7 +7173,7 @@ fn build_foe(
 // ---------------------------------------------------------------------------
 
 fn build_floor3_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -7338,7 +7454,7 @@ fn build_floor5_chamber(
     index: usize,
 ) {
     let meta = &content::VEIL_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -7884,7 +8000,7 @@ fn build_f5c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// the referee's five cases on the room side; the beam's
 /// card, rewritten line by line, on the panel side.
 fn build_floor5_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8108,7 +8224,7 @@ fn build_floor6_chamber(
     index: usize,
 ) {
     let meta = &content::LOCK_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8527,7 +8643,7 @@ fn build_f6c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// The FOE's chamber: the staff, the three sights, the
 /// loom's four cases, the rewritten card, and the standing.
 fn build_floor6_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8723,7 +8839,7 @@ fn build_floor6_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8987,7 +9103,7 @@ fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor8_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -9047,7 +9163,7 @@ fn build_floor8_chamber(
     index: usize,
 ) {
     let meta = &content::HOUR_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -9195,7 +9311,7 @@ fn build_floor7_chamber(
     index: usize,
 ) {
     let meta = &content::LOOM_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -9728,7 +9844,7 @@ fn build_f7c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// loads and its pressure exhibit, and the posted order
 /// of the four claimables.
 fn build_floor7_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10001,7 +10117,7 @@ fn build_floor7_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor7_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10250,7 +10366,7 @@ fn build_floor7_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
     );
 }
 fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10320,7 +10436,7 @@ fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor9_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10396,7 +10512,7 @@ fn build_floor10_hub(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10474,7 +10590,7 @@ fn build_floor10_chamber(
     index: usize,
 ) {
     let meta = &content::TREATY_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -10544,7 +10660,7 @@ fn build_floor10_foe(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10592,7 +10708,7 @@ fn build_floor11_foe(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10639,7 +10755,7 @@ fn build_floor12_foe(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10688,7 +10804,7 @@ fn build_floor9_chamber(
     index: usize,
 ) {
     let meta = &content::HOARD_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -10966,7 +11082,7 @@ fn build_floor9_chamber(
 }
 
 fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -11259,7 +11375,7 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor4_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -11511,7 +11627,7 @@ fn build_floor4_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 /// Floor 2's FOE chamber: the admission desk — the audit table,
 /// the brazier calibration, and the Desk's gate.
 fn build_foe2(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -11848,7 +11964,7 @@ fn build_foe2(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
         FoeState::Standing => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 /// The reading overlay (inscriptions, demonstrations, hints,
 /// the stairs gate, the floor intro, the master plan).
@@ -13303,7 +13419,7 @@ fn build_gate_record(
 }
 
 fn build_floor9_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -13423,7 +13539,7 @@ fn build_floor11_hub(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -13501,7 +13617,7 @@ fn build_floor11_chamber(
     index: usize,
 ) {
     let meta = &content::RUNE_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -13571,7 +13687,7 @@ fn build_floor12_hub(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -13649,7 +13765,7 @@ fn build_floor12_chamber(
     index: usize,
 ) {
     let meta = &content::CELL_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,

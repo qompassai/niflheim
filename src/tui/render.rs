@@ -89,43 +89,24 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         frame.render_widget(msg, area);
         return;
     }
+    // No standing header row (shell UI rung, 2026-11-18):
+    // the place and the date the header carried live in the
+    // pop-up menu's view now, as the GUI's do.
     let chunks = Layout::vertical([
-        Constraint::Length(1),
         Constraint::Min(0),
         Constraint::Length(3),
         Constraint::Length(1),
     ])
     .split(area);
-    draw_header(frame, chunks[0], app, pal);
     if app.game.overlay != Overlay::None {
-        draw_overlay(frame, chunks[1], app, pal);
+        draw_overlay(frame, chunks[0], app, pal);
     } else if app.game.screen == Screen::Title {
-        draw_title(frame, chunks[1], app, pal);
+        draw_title(frame, chunks[0], app, pal);
     } else {
-        draw_room(frame, chunks[1], app, pal);
+        draw_room(frame, chunks[0], app, pal);
     }
-    draw_status(frame, chunks[2], app, pal);
-    draw_help(frame, chunks[3], app, pal);
-}
-
-/// The header: the game's name, where the player stands, the date.
-fn draw_header(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
-    let game = &app.game;
-    let left = format!("NIFLHEIM — {}", screen_title(game));
-    let right = game.today.clone();
-    let cols = Layout::horizontal([
-        Constraint::Min(0),
-        Constraint::Length(right.len() as u16 + 1),
-    ])
-    .split(area);
-    frame.render_widget(
-        Paragraph::new(left).style(Style::default().fg(pal.accent).add_modifier(Modifier::BOLD)),
-        cols[0],
-    );
-    frame.render_widget(
-        Paragraph::new(right).style(Style::default().fg(pal.dim)),
-        cols[1],
-    );
+    draw_status(frame, chunks[1], app, pal);
+    draw_help(frame, chunks[2], app, pal);
 }
 
 /// Where the player stands, in words.
@@ -282,8 +263,8 @@ fn draw_status(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
     frame.render_widget(para, area);
 }
 
-/// The bottom line: the core's verb bar where it offers verbs,
-/// and the shell's key hints everywhere.
+/// The bottom line: the shell's key hints — with the menu
+/// first, since the verbs live there now (shell UI rung).
 fn draw_help(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
     let game = &app.game;
     let text = match game.overlay {
@@ -295,20 +276,14 @@ fn draw_help(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
         | Overlay::Log
         | Overlay::Codex
         | Overlay::GateRecord
-        | Overlay::Guide => {
+        | Overlay::Menu => {
             "↑↓ scroll · PgUp/PgDn · Tab focus · Enter confirm · Esc close".to_string()
         }
         Overlay::Pause => "Tab focus · Enter change · Esc resume".to_string(),
         Overlay::Map => "Tab focus · Esc close".to_string(),
-        Overlay::None => {
-            let verbs: Vec<String> = game.verbs().iter().map(|v| v.label().to_string()).collect();
-            let hints = "Tab focus · Enter confirm · Esc pause · q quit";
-            if verbs.is_empty() {
-                hints.to_string()
-            } else {
-                format!("{}   |   {hints}", verbs.join("   "))
-            }
-        }
+        // The verb bar left with the bottom bar (shell UI
+        // rung): the verbs live in the pop-up menu now.
+        Overlay::None => "g menu · Tab focus · Enter confirm · Esc pause · q quit".to_string(),
     };
     frame.render_widget(
         Paragraph::new(text).style(Style::default().fg(pal.dim)),
@@ -797,12 +772,66 @@ fn draw_overlay(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal) {
         }
         Overlay::Editor => draw_editor(frame, area, app, pal),
         Overlay::GateRecord => draw_gate_record(frame, area, app, pal),
-        Overlay::Guide => {
-            let body = guide_body(&app.game);
-            text_panel(frame, area, app, pal, "The Lending Vaults — Guide", &body);
-        }
+        Overlay::Menu => draw_menu(frame, area, app, pal),
         Overlay::None => {}
     }
+}
+
+/// The pop-up menu (shell UI rung, 2026-11-18): the TUI's
+/// form of the GUI's menu — the place and the date the
+/// header row used to carry, the menu's items as a focus
+/// list (Tab moves, Enter uses), and on the Floor 1 hub
+/// the guide's body below.
+fn draw_menu(frame: &mut Frame, area: Rect, app: &App, pal: Pal) {
+    let game = &app.game;
+    let authored = labels::authored_labels(game);
+    let focused = game.focused_element();
+    let mut lines: Vec<Line> = Vec::new();
+    lines.push(Line::from(Span::styled(
+        format!("NIFLHEIM — {}", screen_title(game)),
+        Style::default().fg(pal.accent).add_modifier(Modifier::BOLD),
+    )));
+    lines.push(Line::from(Span::styled(
+        game.today.clone(),
+        Style::default().fg(pal.dim),
+    )));
+    lines.push(Line::from(""));
+    for (el, _rect) in layout(game) {
+        let label = labels::el_label(game, el, &authored);
+        if Some(el) == focused {
+            lines.push(Line::from(Span::styled(
+                format!("▶ {label}"),
+                Style::default()
+                    .fg(pal.accent)
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+            )));
+        } else {
+            lines.push(Line::from(Span::styled(
+                format!("  {label}"),
+                Style::default().fg(pal.ink),
+            )));
+        }
+    }
+    if game.screen == Screen::Hub {
+        lines.push(Line::from(""));
+        for line in guide_body(game).lines() {
+            lines.push(Line::from(Span::styled(
+                line.to_string(),
+                Style::default().fg(pal.ink),
+            )));
+        }
+    }
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(pal.edge))
+        .title("Menu");
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((app.scroll, 0))
+            .block(block),
+        area,
+    );
 }
 
 /// The Floor 1 guide's text (scene R3-S6): the GUI's guide
@@ -1561,5 +1590,32 @@ mod tests {
             assert!(body.contains(&clause), "missing clause {clause}");
         }
         assert!(body.contains("THE FERRONIA CHART — FLOOR 1"));
+    }
+
+    /// Validation (shell UI rung): the menu view carries the
+    /// place the header row carried, the menu's items, and —
+    /// on the hub — the guide's body; and the room view no
+    /// longer opens with the standing header line.
+    #[test]
+    fn menu_view_carries_place_items_and_guide() {
+        let mut app = App::new(Game::new(), Art::none(false));
+        app.game.activate(El::Begin);
+        app.game.overlay = Overlay::None;
+        let room = render_text(&mut app);
+        assert!(
+            !room.starts_with("NIFLHEIM"),
+            "the standing header row is gone"
+        );
+        app.game.key(Key::Menu);
+        assert_eq!(app.game.overlay, Overlay::Menu);
+        let view = render_text(&mut app);
+        assert!(view.contains("NIFLHEIM"), "the place rides the menu");
+        for item in ["Floor", "Map", "Log", "Codex", "Pause", "Close"] {
+            assert!(view.contains(item), "menu item {item}");
+        }
+        assert!(
+            view.contains("The Borrowed Hoard — FOE"),
+            "the guide's body rides the hub's menu"
+        );
     }
 }

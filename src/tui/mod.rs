@@ -106,7 +106,7 @@ impl App {
             | Overlay::Log
             | Overlay::Codex
             | Overlay::GateRecord
-            | Overlay::Guide => InputMode::TextScroll,
+            | Overlay::Menu => InputMode::TextScroll,
             _ => InputMode::Normal,
         }
     }

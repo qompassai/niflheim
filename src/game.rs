@@ -88,20 +88,23 @@ pub fn cell_rect(cx: i32, cy: i32) -> Rect {
 pub mod rects {
     use super::Rect;
 
-    /// The header band.
-    pub const HEADER: Rect = Rect::new(0.0, 0.0, 1280.0, 64.0);
-    /// Header tab: back to the floor hub.
-    pub const TAB_FLOOR: Rect = Rect::new(748.0, 10.0, 84.0, 44.0);
-    /// Header tab: the map.
-    pub const TAB_MAP: Rect = Rect::new(840.0, 10.0, 84.0, 44.0);
-    /// Header tab: the log.
-    pub const TAB_LOG: Rect = Rect::new(932.0, 10.0, 84.0, 44.0);
-    /// Header tab: the codex.
-    pub const TAB_CODEX: Rect = Rect::new(1024.0, 10.0, 84.0, 44.0);
-    /// Header tab (Floor 1 hub only): the floor's guide.
-    pub const TAB_GUIDE: Rect = Rect::new(656.0, 10.0, 84.0, 44.0);
-    /// Header button: pause & settings.
-    pub const PAUSE_BTN: Rect = Rect::new(1116.0, 10.0, 92.0, 44.0);
+    /// The menu trigger: a small dark chip at the frame's
+    /// top-left, where the header's title stood (shell UI rung,
+    /// 2026-11-18: the cream header band is gone; the pop-up
+    /// menu it opens carries everything the band carried).
+    pub const MENU_TRIGGER: Rect = Rect::new(16.0, 12.0, 110.0, 40.0);
+
+    /// Menu item `index` on the Floor 1 hub: a strip across the
+    /// top of the dimmed room, above the guide's content.
+    pub fn menu_strip(index: usize) -> Rect {
+        Rect::new(254.0 + index as f32 * 140.0, 30.0, 128.0, 40.0)
+    }
+
+    /// Menu item `index` on any other screen: a column of rows
+    /// centred in the frame.
+    pub fn menu_row(index: usize) -> Rect {
+        Rect::new(490.0, 216.0 + index as f32 * 48.0, 300.0, 42.0)
+    }
     /// The room.
     pub const ROOM: Rect = Rect::new(16.0, 76.0, 760.0, 588.0);
     /// The side panel.
@@ -116,8 +119,6 @@ pub mod rects {
     pub const SEAL_CONFIRM: Rect = Rect::new(808.0, 604.0, 200.0, 40.0);
     /// Strike stand-down.
     pub const SEAL_CANCEL: Rect = Rect::new(1016.0, 604.0, 200.0, 40.0);
-    /// The bottom bar.
-    pub const BOTTOM: Rect = Rect::new(16.0, 672.0, 1248.0, 112.0);
     /// Title panel.
     pub const TITLE_PANEL: Rect = Rect::new(340.0, 110.0, 600.0, 580.0);
     /// Title: begin.
@@ -152,13 +153,6 @@ pub mod rects {
     pub const HINT_DEEPER: Rect = Rect::new(262.0, 648.0, 280.0, 44.0);
     /// Chamber/FOE panel: reset this challenge's proof.
     pub const RESET_BTN: Rect = Rect::new(1096.0, 80.0, 152.0, 30.0);
-
-    /// Verb chip `index` of `count`, along the bottom bar.
-    pub fn chip(index: usize, count: usize) -> Rect {
-        let count = count.max(1) as f32;
-        let width = ((660.0 - (count - 1.0) * 6.0) / count).min(124.0);
-        Rect::new(28.0 + index as f32 * (width + 6.0), 688.0, width, 44.0)
-    }
 
     /// Pause/settings row `index`.
     pub fn setting(index: usize) -> Rect {
@@ -271,11 +265,15 @@ pub enum Overlay {
     Editor,
     /// The gate record: the last verdict in full.
     GateRecord,
-    /// The Floor 1 hub's guide (scene R3-S6, D-1672): the
-    /// Lending Vaults' standing panel, moved out of the room
-    /// into an on-demand plate — chambers, the Hoard, the
-    /// stairs clauses, the chart dock.
-    Guide,
+    /// The pop-up menu (scene R3-S6's Guide, generalised by
+    /// the shell UI rung, 2026-11-18): the one player-triggered
+    /// surface that carries what the cream header band, the
+    /// bottom bar and the guide plate carried — the place, the
+    /// status, the way to Floor/Map/Log/Codex/Pause, the
+    /// screen's verbs, and on the Floor 1 hub the Lending
+    /// Vaults' guide content (chambers, the Hoard, the stairs
+    /// clauses, the chart dock).
+    Menu,
 }
 
 /// The bottom-bar verbs.
@@ -337,17 +335,20 @@ pub enum El {
     Continue,
     /// A settings row (pause) or strip button (title), by index.
     Setting(usize),
-    /// Header: to the floor hub.
+    /// Menu row: to the floor hub.
     TabFloor,
-    /// Header: the map.
+    /// Menu row: the map.
     TabMap,
-    /// Header: the log.
+    /// Menu row: the log.
     TabLog,
-    /// Header: the codex.
+    /// Menu row: the codex.
     TabCodex,
-    /// Header (Floor 1 hub only): the floor's guide (R3-S6).
-    TabGuide,
-    /// Header: pause.
+    /// The standing menu trigger: a dark chip in the frame's
+    /// top-left corner (shell UI rung, 2026-11-18). It replaced
+    /// the header band's tabs; the tabs themselves live on as
+    /// rows inside the menu it opens.
+    TabMenu,
+    /// Menu row: pause.
     PauseBtn,
     /// Hub: a chamber door, by index.
     DoorChamber(u8),
@@ -815,8 +816,9 @@ pub enum Key {
     Log,
     /// Codex overlay.
     Codex,
-    /// The Floor 1 hub's guide overlay (R3-S6).
-    Guide,
+    /// The pop-up menu (R3-S6's guide key, generalised by the
+    /// shell UI rung: the menu is the shell's, not the hub's).
+    Menu,
     /// Cycle keyboard focus.
     Tab,
     /// Activate the focused element.
@@ -2510,11 +2512,13 @@ impl Game {
                 self.overlay = Overlay::Codex;
                 self.bump();
             }
-            Key::Guide => {
-                // The guide is the Floor 1 hub's: elsewhere the
-                // key is silent, as a verb the room lacks is.
-                if self.screen == Screen::Hub {
-                    self.overlay = Overlay::Guide;
+            Key::Menu => {
+                // The menu is the shell's: every screen but the
+                // title has one. (R3-S6's guide key was the
+                // hub's alone; the shell UI rung generalised it
+                // when the header band came down.)
+                if self.screen != Screen::Title {
+                    self.overlay = Overlay::Menu;
                     self.bump();
                 }
             }
@@ -3300,8 +3304,8 @@ impl Game {
                 self.overlay = Overlay::Codex;
                 self.bump();
             }
-            El::TabGuide => {
-                self.overlay = Overlay::Guide;
+            El::TabMenu => {
+                self.overlay = Overlay::Menu;
                 self.bump();
             }
             El::PauseBtn => {
@@ -7529,7 +7533,15 @@ impl Game {
                 self.overlay = Overlay::Reading(ReadingKind::Inscription);
                 self.bump();
             }
-            El::Chip(verb) => self.do_verb(verb),
+            El::Chip(verb) => {
+                // A verb chosen from the pop-up menu fires as
+                // the menu closes: the verb's own guard would
+                // refuse it while any overlay stands.
+                if self.overlay == Overlay::Menu {
+                    self.overlay = Overlay::None;
+                }
+                self.do_verb(verb);
+            }
             El::Seal => self.press_seal(),
             El::SealConfirm => self.confirm_seal(),
             El::SealCancel => {
@@ -9532,6 +9544,26 @@ fn ordered(a: usize, b: usize) -> (usize, usize) {
 // Layout and hit-testing.
 // ---------------------------------------------------------------------------
 
+/// The pop-up menu's items, in order: the five ways on (the
+/// old header tabs), the screen's verbs (the old bottom-bar
+/// chips — the map verb rides the Map row), and Close.
+fn menu_items(game: &Game) -> Vec<El> {
+    let mut items = vec![
+        El::TabFloor,
+        El::TabMap,
+        El::TabLog,
+        El::TabCodex,
+        El::PauseBtn,
+    ];
+    for verb in game.verbs() {
+        if verb != Verb::Map {
+            items.push(El::Chip(verb));
+        }
+    }
+    items.push(El::OverlayClose);
+    items
+}
+
 /// Every interactive element on screen, with its rectangle, in
 /// drawing order (hit-testing walks it in reverse).
 pub fn layout(game: &Game) -> Vec<(El, Rect)> {
@@ -9583,15 +9615,8 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor10Hub
         | Screen::Floor11Hub
         | Screen::Floor12Hub => {
-            els.push((El::TabFloor, rects::TAB_FLOOR));
-            els.push((El::TabMap, rects::TAB_MAP));
-            els.push((El::TabLog, rects::TAB_LOG));
-            els.push((El::TabCodex, rects::TAB_CODEX));
-            els.push((El::PauseBtn, rects::PAUSE_BTN));
+            els.push((El::TabMenu, rects::MENU_TRIGGER));
         }
-    }
-    if game.screen == Screen::Hub {
-        els.push((El::TabGuide, rects::TAB_GUIDE));
     }
     match game.screen {
         Screen::Hub => {
@@ -10018,11 +10043,6 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         }
         Screen::Title => {}
     }
-    let verbs = game.verbs();
-    let count = verbs.len();
-    for (index, verb) in verbs.into_iter().enumerate() {
-        els.push((El::Chip(verb), rects::chip(index, count)));
-    }
     // While an overlay stands open, it owns input entirely: the
     // layout for hit-testing and focus is the overlay's alone.
     let mut over: Vec<(El, Rect)> = Vec::new();
@@ -10038,8 +10058,26 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         Overlay::Map => {
             over.push((El::OverlayClose, rects::MAP_CLOSE));
         }
-        Overlay::Log | Overlay::Codex | Overlay::GateRecord | Overlay::Guide => {
+        Overlay::Log | Overlay::Codex | Overlay::GateRecord => {
             over.push((El::OverlayClose, rects::OVERLAY_CLOSE));
+        }
+        Overlay::Menu => {
+            // The pop-up menu carries everything the cream
+            // header band, bottom bar and guide plate carried:
+            // the ways on (the old header tabs, as rows), the
+            // screen's verbs (the old bottom-bar chips — the
+            // map verb rides the Map row), and Close. Nothing
+            // beneath it is laid out, so nothing beneath it can
+            // be clicked (S8's rule).
+            let hub_strip = game.screen == Screen::Hub;
+            for (index, el) in menu_items(game).into_iter().enumerate() {
+                let rect = if hub_strip {
+                    rects::menu_strip(index)
+                } else {
+                    rects::menu_row(index)
+                };
+                over.push((el, rect));
+            }
         }
         Overlay::Pause => {
             for index in 0..3 {
@@ -10925,6 +10963,15 @@ mod tests {
     #[test]
     fn floor2_gui_playthrough_fells_the_menagerie() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11146,6 +11193,15 @@ mod tests {
     #[test]
     fn floor3_chambers_1_and_2_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11229,6 +11285,15 @@ mod tests {
     #[test]
     fn floor3_chambers_3_and_4_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11309,6 +11374,15 @@ mod tests {
     #[test]
     fn floor3_chamber5_and_the_release_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11468,6 +11542,15 @@ mod tests {
     #[test]
     fn floor3_gui_playthrough_fells_the_release() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11784,6 +11867,15 @@ mod tests {
     #[test]
     fn floor6_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11940,6 +12032,15 @@ mod tests {
     #[test]
     fn floor6_chamber_five_and_foe_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12041,6 +12142,15 @@ mod tests {
     #[test]
     fn floor6_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12130,6 +12240,15 @@ mod tests {
     #[test]
     fn floor6_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12211,6 +12330,15 @@ mod tests {
     #[test]
     fn floor7_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12375,6 +12503,15 @@ mod tests {
     #[test]
     fn floor7_stack_and_seamstress_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12478,6 +12615,15 @@ mod tests {
     #[test]
     fn floor7_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12571,6 +12717,15 @@ mod tests {
     #[test]
     fn floor7_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12682,6 +12837,15 @@ mod tests {
     #[test]
     fn floor8_whole_floor_gui_playthrough() {
         fn click(g: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && g.overlay == Overlay::None
+            {
+                click(g, El::TabMenu);
+            }
             let rect = layout(g)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -12904,6 +13068,15 @@ mod tests {
     #[test]
     fn floor8_foe_pages_and_ledger_are_real_pointer_controls() {
         fn click(g: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && g.overlay == Overlay::None
+            {
+                click(g, El::TabMenu);
+            }
             let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
             g.pointer_down(r.cx(), r.cy());
             g.pointer_up(r.cx(), r.cy());
@@ -12982,6 +13155,15 @@ mod tests {
     #[test]
     fn floor8_waker_and_attendant_play_through_buttons() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -13053,6 +13235,15 @@ mod tests {
     #[test]
     fn floor8_first_two_rooms_play_through_real_buttons() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -13095,6 +13286,15 @@ mod tests {
     #[test]
     fn floor8_buttons_refuse_wrong_room_and_premature_seal() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -13278,6 +13478,15 @@ mod tests {
     #[test]
     fn floor5_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13367,6 +13576,15 @@ mod tests {
     #[test]
     fn floor5_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13542,6 +13760,15 @@ mod tests {
     #[test]
     fn floor5_chamber_5_and_the_thing_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13685,6 +13912,15 @@ mod tests {
     #[test]
     fn floor5_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13778,6 +14014,15 @@ mod tests {
     #[test]
     fn floor3_chamber_reset_button_resets_the_work() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13817,6 +14062,15 @@ mod tests {
     #[test]
     fn floor4_chambers_3_and_4_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13893,6 +14147,15 @@ mod tests {
     #[test]
     fn floor4_chambers_1_and_2_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13999,6 +14262,15 @@ mod tests {
     #[test]
     fn floor4_chamber_5_and_the_foundation_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -14111,6 +14383,15 @@ mod tests {
     #[test]
     fn floor4_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -14948,6 +15229,15 @@ pub fn floor12_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
 mod floor9_step2_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15109,6 +15399,15 @@ mod floor9_step2_gui_tests {
 mod floor9_step3_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15423,6 +15722,15 @@ pub fn floor9_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
 mod floor9_step4_gui_tests {
     use super::*;
     fn click(g: &mut Game, e: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            e,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(el, _)| *el == e).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(e));
         g.pointer_down(r.cx(), r.cy());
@@ -15664,6 +15972,15 @@ mod floor10_step2_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15749,6 +16066,15 @@ mod floor10_step3_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15840,6 +16166,15 @@ mod floor10_step4_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15946,6 +16281,15 @@ mod floor10_step5_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -16206,6 +16550,15 @@ mod floor12_scaffold_gui_tests {
 mod floor12_step2_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -16679,6 +17032,15 @@ mod floor11_step2_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -16987,6 +17349,15 @@ mod floor11_step3_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -17212,6 +17583,15 @@ mod floor11_gallery_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -17407,6 +17787,15 @@ mod floor11_foe_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -17557,6 +17946,15 @@ mod floor11_foe_gui_tests {
 mod floor12_step3_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -17731,6 +18129,15 @@ mod floor12_step3_gui_tests {
 mod floor12_step4_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -17936,11 +18343,15 @@ mod floor12_step4_gui_tests {
 }
 
 #[cfg(test)]
-mod guide_tests {
-    //! Scene R3-S6 (D-1672): the Lending Vaults' panel left the
-    //! room and became the Guide overlay — a header tab plus a
-    //! key on the Floor 1 hub, a plate that owns input while it
-    //! stands, closed by Close or Esc.
+mod menu_tests {
+    //! Scene R3-S6 (D-1672) made the Lending Vaults' panel the
+    //! Guide overlay; the shell UI rung (2026-11-18) generalised
+    //! it into the pop-up menu: the cream header band and
+    //! bottom bar came down, and everything they carried — the
+    //! tabs, the verb chips, and on the hub the guide — moved
+    //! into one menu the player triggers from a dark chip or
+    //! the G key. The menu owns input while it stands and is
+    //! closed by Close or Esc.
 
     use super::*;
 
@@ -17953,6 +18364,15 @@ mod guide_tests {
     }
 
     fn click(game: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && game.overlay == Overlay::None
+        {
+            click(game, El::TabMenu);
+        }
         let rect = layout(game)
             .iter()
             .find(|(found, _)| *found == el)
@@ -17962,63 +18382,151 @@ mod guide_tests {
         game.pointer_up(rect.cx(), rect.cy());
     }
 
-    /// Validation: the hub lays out the Guide tab; clicking it
-    /// opens the guide, which then owns the layout (Close
-    /// only); Close returns to the room.
+    fn els(game: &Game) -> Vec<El> {
+        layout(game).into_iter().map(|(el, _)| el).collect()
+    }
+
+    /// Validation: the room lays out no header tabs and no
+    /// verb chips any more — only the menu trigger stands
+    /// where the cream bars stood.
     #[test]
-    fn guide_tab_opens_and_close_returns() {
+    fn room_carries_no_bars_only_the_trigger() {
+        let game = hub();
+        let laid = els(&game);
+        assert!(laid.contains(&El::TabMenu), "the trigger stands");
+        for gone in [
+            El::TabFloor,
+            El::TabMap,
+            El::TabLog,
+            El::TabCodex,
+            El::PauseBtn,
+            El::Chip(Verb::Read),
+            El::Chip(Verb::Map),
+        ] {
+            assert!(!laid.contains(&gone), "{gone:?} left the room");
+        }
+    }
+
+    /// Validation: the trigger opens the menu; the menu
+    /// carries every item the census found on the hub — the
+    /// five ways on, the hub's verb, Close — and nothing else;
+    /// Close returns to the room.
+    #[test]
+    fn menu_trigger_opens_and_close_returns() {
         let mut game = hub();
-        click(&mut game, El::TabGuide);
-        assert_eq!(game.overlay, Overlay::Guide);
-        let els: Vec<El> = layout(&game).into_iter().map(|(el, _)| el).collect();
-        assert_eq!(els, vec![El::OverlayClose]);
+        click(&mut game, El::TabMenu);
+        assert_eq!(game.overlay, Overlay::Menu);
+        assert_eq!(
+            els(&game),
+            vec![
+                El::TabFloor,
+                El::TabMap,
+                El::TabLog,
+                El::TabCodex,
+                El::PauseBtn,
+                El::Chip(Verb::Read),
+                El::OverlayClose,
+            ]
+        );
         click(&mut game, El::OverlayClose);
         assert_eq!(game.overlay, Overlay::None);
         assert_eq!(game.screen, Screen::Hub);
     }
 
-    /// Validation: G opens the guide on the hub and Esc closes
-    /// it — Esc does not fall through to the pause overlay.
+    /// Validation: G opens the menu and Esc closes it — Esc
+    /// does not fall through to the pause overlay.
     #[test]
-    fn guide_key_opens_and_escape_closes() {
+    fn menu_key_opens_and_escape_closes() {
         let mut game = hub();
-        game.key(Key::Guide);
-        assert_eq!(game.overlay, Overlay::Guide);
+        game.key(Key::Menu);
+        assert_eq!(game.overlay, Overlay::Menu);
         game.key(Key::Cancel);
         assert_eq!(
             game.overlay,
             Overlay::None,
-            "Esc closes the guide, not pause"
+            "Esc closes the menu, not pause"
         );
     }
 
-    /// Adversarial: off the Floor 1 hub there is no guide — the
-    /// tab is not laid out and the key is silent in a chamber.
+    /// Adversarial: while the menu stands, a click at a
+    /// chamber door's place does not enter the chamber.
     #[test]
-    fn guide_is_the_hubs_alone() {
+    fn menu_blocks_the_doors_beneath() {
+        let mut game = hub();
+        let door = geom::door_chamber(0);
+        game.key(Key::Menu);
+        assert!(!els(&game).contains(&El::DoorChamber(0)));
+        game.pointer_down(door.cx(), door.cy());
+        game.pointer_up(door.cx(), door.cy());
+        assert_eq!(game.screen, Screen::Hub, "the door stayed shut");
+        assert_eq!(game.overlay, Overlay::Menu);
+    }
+
+    /// Validation: the menu is the shell's, not the hub's —
+    /// in a chamber the trigger and the key both work, and
+    /// the menu carries the chamber's verbs.
+    #[test]
+    fn menu_is_the_shells_not_the_hubs() {
         let mut game = hub();
         click(&mut game, El::DoorChamber(0));
         assert_eq!(game.screen, Screen::Chamber(0));
-        assert!(!layout(&game).iter().any(|(el, _)| *el == El::TabGuide));
-        let before = game.overlay;
-        game.key(Key::Guide);
-        assert_eq!(game.overlay, before, "the key is silent off the hub");
+        assert!(els(&game).contains(&El::TabMenu));
+        game.key(Key::Menu);
+        assert_eq!(game.overlay, Overlay::Menu);
+        assert_eq!(
+            els(&game),
+            vec![
+                El::TabFloor,
+                El::TabMap,
+                El::TabLog,
+                El::TabCodex,
+                El::PauseBtn,
+                El::Chip(Verb::Examine),
+                El::Chip(Verb::Read),
+                El::Chip(Verb::Prove),
+                El::Chip(Verb::Hint),
+                El::OverlayClose,
+            ]
+        );
     }
 
-    /// Adversarial: the guide changes no game state — opening
-    /// and closing it leaves the save bytes as they were, and
-    /// the Floor tab keeps its meaning.
+    /// Validation: a verb chosen in the menu fires as the
+    /// menu closes — Read opens the reading the chip opened
+    /// from the bottom bar before.
     #[test]
-    fn guide_is_pure_presentation() {
+    fn menu_verb_fires_on_the_way_out() {
         let mut game = hub();
-        let before = game.expedition.save_json().expect("save");
-        game.key(Key::Guide);
-        game.key(Key::Cancel);
-        click(&mut game, El::TabGuide);
-        click(&mut game, El::OverlayClose);
-        assert_eq!(game.expedition.save_json().expect("save"), before);
+        game.key(Key::Menu);
+        click(&mut game, El::Chip(Verb::Read));
+        assert!(
+            matches!(game.overlay, Overlay::Reading(_)),
+            "Read fired: {:?}",
+            game.overlay
+        );
+    }
+
+    /// Validation: the menu's rows keep the tabs' meanings —
+    /// Floor returns to the hub from a chamber.
+    #[test]
+    fn menu_floor_row_returns_to_the_hub() {
+        let mut game = hub();
+        click(&mut game, El::DoorChamber(0));
+        game.key(Key::Menu);
         click(&mut game, El::TabFloor);
         assert_eq!(game.screen, Screen::Hub);
         assert_eq!(game.overlay, Overlay::None);
+    }
+
+    /// Adversarial: the menu changes no game state — opening
+    /// and closing it leaves the save bytes as they were.
+    #[test]
+    fn menu_is_pure_presentation() {
+        let mut game = hub();
+        let before = game.expedition.save_json().expect("save");
+        game.key(Key::Menu);
+        game.key(Key::Cancel);
+        click(&mut game, El::TabMenu);
+        click(&mut game, El::OverlayClose);
+        assert_eq!(game.expedition.save_json().expect("save"), before);
     }
 }
