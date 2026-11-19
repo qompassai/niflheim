@@ -176,6 +176,12 @@ pub enum Screen {
     Chamber(usize),
     /// The FOE's chamber.
     Foe,
+    /// The chamber battle scene (chamber battle programme
+    /// v2.1, PROGRAMME.md §13): a held chamber's encounter,
+    /// fought as its own mode — party and monsters as figures
+    /// on a dedicated scene, entered from the chamber door and
+    /// left on victory, withdraw, or a driven-back party.
+    Battle,
     /// Floor 2's FOE chamber: the admission desk.
     Floor2Foe,
     /// Floor 2's hub: grounds, doors, roster.
@@ -1402,6 +1408,7 @@ impl Game {
     pub fn battle_floor_chamber(&self) -> (usize, usize) {
         match self.screen {
             Screen::Chamber(index) => (1, index),
+            Screen::Battle => (1, 0),
             _ => (1, 0),
         }
     }
@@ -1514,6 +1521,9 @@ impl Game {
         );
         match flow {
             crate::battle::BattleFlow::Won => {
+                // The battle mode ends (PROGRAMME.md §13):
+                // back to the room, its stations open.
+                self.enter_screen(Screen::Chamber(0));
                 self.say(
                     StatusKind::Good,
                     "The room is clear. The stations stand open — the proof may                      be performed.",
@@ -1545,6 +1555,9 @@ impl Game {
     fn after_battle_flow(&mut self, flow: crate::battle::BattleFlow) {
         match flow {
             crate::battle::BattleFlow::Won => {
+                // The battle mode ends (PROGRAMME.md §13):
+                // back to the room, its stations open.
+                self.enter_screen(Screen::Chamber(0));
                 self.say(
                     StatusKind::Good,
                     "The room is clear. The stations stand open — the proof may                      be performed.",
@@ -1665,6 +1678,7 @@ impl Game {
                 Verb::Hint,
                 Verb::Map,
             ],
+            Screen::Battle => vec![Verb::Map],
         }
     }
 }
@@ -2428,48 +2442,77 @@ pub mod geom {
         Rect::new(620.0, 88.0, 140.0, 30.0)
     }
 
-    /// Battle stations (chamber battle programme v2,
-    /// PROGRAMME.md §11): the fight's cards and rows, all
-    /// inside `rects::ROOM`, none covering the Desk, the
-    /// Stone, or the core probe's click point (400, 300).
+    /// Battle scene geometry (chamber battle programme
+    /// v2.1, PROGRAMME.md §13): the fight's own place — a
+    /// full design-space scene, party west, monsters east,
+    /// the band and the action decks south. No element
+    /// covers the core probe's click point (400, 300).
     ///
-    /// A monster's card, on the room's west floor (the third
-    /// stands east of the first, its foot above the desk's
-    /// top edge).
+    /// A monster's figure: the creature itself is the
+    /// target. The Second Holder stands foremost; the
+    /// Tallier's Echo behind it, higher and further — depth
+    /// by placement, as the rooms do it.
     pub fn battle_monster(index: usize) -> Rect {
         match index {
-            0 => Rect::new(48.0, 140.0, 300.0, 105.0),
-            1 => Rect::new(48.0, 258.0, 300.0, 105.0),
-            _ => Rect::new(364.0, 140.0, 300.0, 60.0),
+            0 => Rect::new(620.0, 168.0, 240.0, 320.0),
+            1 => Rect::new(892.0, 196.0, 192.0, 256.0),
+            _ => Rect::new(1110.0, 168.0, 150.0, 200.0),
         }
     }
 
-    /// A party member's card, below the monsters.
+    /// A monster's plate, beneath its figure: name,
+    /// epithet, HP track, and the telegraphed intent.
+    pub fn battle_monster_plate(index: usize) -> Rect {
+        match index {
+            0 => Rect::new(596.0, 496.0, 288.0, 78.0),
+            1 => Rect::new(892.0, 460.0, 252.0, 78.0),
+            _ => Rect::new(1090.0, 376.0, 170.0, 78.0),
+        }
+    }
+
+    /// A party figure: the delver and the keeper standing
+    /// at the west, facing the monsters. The figure itself
+    /// is the ally target.
     pub fn battle_party(actor: usize) -> Rect {
-        Rect::new(48.0, 376.0 + actor as f32 * 66.0, 300.0, 58.0)
+        match actor {
+            0 => Rect::new(84.0, 268.0, 120.0, 160.0),
+            _ => Rect::new(220.0, 258.0, 120.0, 160.0),
+        }
+    }
+
+    /// A party plate, beneath the figures: name, poise
+    /// track, and standing.
+    pub fn battle_party_plate(actor: usize) -> Rect {
+        Rect::new(56.0, 436.0 + actor as f32 * 70.0, 300.0, 62.0)
     }
 
     /// The battle band: the round and the fight's last
-    /// events, east of the party cards, its top below the
-    /// desk's foot. A statement, not a control.
+    /// events in words, at the scene's south-west. A
+    /// statement, not a control.
     pub fn battle_band() -> Rect {
-        Rect::new(364.0, 376.0, 372.0, 124.0)
+        Rect::new(40.0, 596.0, 430.0, 88.0)
     }
 
-    /// A character's action-row label (0 the delver's row,
-    /// 1 the keeper's).
+    /// Withdraw, at the battle scene's north-east.
+    pub fn battle_withdraw() -> Rect {
+        Rect::new(1100.0, 88.0, 140.0, 30.0)
+    }
+
+    /// A character's action-deck label (0 the delver's
+    /// deck, 1 the keeper's).
     pub fn battle_action_label(actor: usize) -> Rect {
-        Rect::new(40.0, 514.0 + actor as f32 * 78.0, 400.0, 22.0)
+        Rect::new(486.0 + actor as f32 * 386.0, 592.0, 300.0, 20.0)
     }
 
     /// One action button: (actor, kind) — kind 0 strike,
-    /// 1 mend, 2 write-in, 3 hold.
+    /// 1 mend, 2 write-in, 3 hold — two over two in the
+    /// character's deck.
     pub fn battle_action(actor: usize, kind: usize) -> Rect {
         Rect::new(
-            40.0 + kind as f32 * 168.0,
-            542.0 + actor as f32 * 78.0,
-            160.0,
-            36.0,
+            486.0 + actor as f32 * 386.0 + (kind % 2) as f32 * 158.0,
+            616.0 + (kind / 2) as f32 * 36.0,
+            150.0,
+            32.0,
         )
     }
 
@@ -2624,7 +2667,7 @@ impl Game {
             | Screen::Floor11Foe
             | Screen::Floor12Foe
             | Screen::Floor7Foe => (8..10).contains(&cx) && (2..4).contains(&cy) || cell == (2, 7),
-            Screen::Title => true,
+            Screen::Title | Screen::Battle => true,
         }
     }
 
@@ -2989,6 +3032,11 @@ impl Game {
                     Screen::Floor8Hub => {
                         "The Stillroom of Hours: suspended bells and sleeping messengers, time kept in jars."
                     }
+                    Screen::Battle => {
+                        "Two shapes out of the chamber's own keeping: the Second \
+                         Holder, still gripping the saw that was given to another, \
+                         and the Tallier's Echo, counting itself twice."
+                    }
                     Screen::Title => return,
                 };
                 self.say(StatusKind::Info, text);
@@ -3126,6 +3174,15 @@ impl Game {
                 }
             }
             Verb::Prove => {
+                if self.screen == Screen::Battle {
+                    self.say(
+                        StatusKind::Refusal,
+                        "The room is held — drive off the monsters before \
+                         the proof can be performed.",
+                    );
+                    self.bump();
+                    return;
+                }
                 if let Screen::Chamber(index) = self.screen {
                     if index == 0 && self.expedition.battle_standing(1, 0) {
                         self.say(
@@ -3632,7 +3689,7 @@ impl Game {
         // Floor 1 Chamber 1's encounter stands, its stations
         // are barred — the layout does not emit them, and a
         // keyboard-driven activation is refused the same way.
-        if self.screen == Screen::Chamber(0)
+        if matches!(self.screen, Screen::Chamber(0) | Screen::Battle)
             && self.expedition.battle_standing(1, 0)
             && matches!(
                 el,
@@ -3685,6 +3742,22 @@ impl Game {
                             "The Oathwarden bars this door until {} stands repaired — \
                              the chambers teach in order.",
                             CHAMBERS[index - 1].name
+                        ),
+                    );
+                } else if index == 0 && self.expedition.battle_standing(1, 0) {
+                    // The held room (PROGRAMME.md §13): the door
+                    // opens the battle scene, not the room — the
+                    // monsters stand between the party and the
+                    // proof. Once the encounter is won, this same
+                    // door opens the room below.
+                    self.enter_screen(Screen::Battle);
+                    self.say(
+                        StatusKind::Info,
+                        format!(
+                            "Chamber {} — {}. The room is held: its monsters \
+                             stand in the battle ground before the proof.",
+                            index + 1,
+                            CHAMBERS[index].name
                         ),
                     );
                 } else {
@@ -10089,7 +10162,8 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor9Hub
         | Screen::Floor10Hub
         | Screen::Floor11Hub
-        | Screen::Floor12Hub => {
+        | Screen::Floor12Hub
+        | Screen::Battle => {
             els.push((El::TabMenu, rects::MENU_TRIGGER));
         }
     }
@@ -10245,17 +10319,14 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
                 els.push((El::F2HeraldAct(letter as u8), geom::f2_herald_act(letter)));
             }
         }
+        Screen::Battle => {
+            els.push((El::BattleWithdraw, geom::battle_withdraw()));
+            layout_battle_panel(&mut els, game);
+        }
         Screen::Chamber(index) => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
-            if index == 0 && game.expedition.battle_standing(1, 0) {
-                // The room is held (chamber battle programme
-                // v2): the battle stations stand in the room,
-                // and the proof's stations are not laid out
-                // until the room clears.
-                els.push((El::BattleWithdraw, geom::case_reset()));
-                layout_battle_panel(&mut els, game);
-            } else if index == 0 {
+            if index == 0 {
                 // The cleared room (chamber battle
                 // programme): the proof performed at stations
                 // in the room; the cream panel's geometry is
@@ -10594,10 +10665,10 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
     over
 }
 
-/// The battle stations (chamber battle programme v2):
-/// Floor 1 Chamber 1's fight controls, at room geometry —
-/// the monster and party cards (targets), and each
-/// character's four actions.
+/// The battle scene's elements (chamber battle programme
+/// v2.1, PROGRAMME.md §13): the monster and party figures
+/// (targets), and each character's four actions, at battle
+/// scene geometry.
 fn layout_battle_panel(els: &mut Vec<(El, Rect)>, game: &Game) {
     let Some(encounter) = game.expedition.battle_state(1, 0) else {
         return;
@@ -14799,7 +14870,8 @@ mod tests {
     }
 
     /// The general pointer path still works outside overlays:
-    /// a hub door opens its chamber.
+    /// a hub door opens its chamber — and the held first
+    /// chamber opens its battle (PROGRAMME.md §13).
     #[test]
     fn hub_door_answers_the_pointer() {
         let mut game = Game::new();
@@ -14807,7 +14879,7 @@ mod tests {
         let rect = geom::door_chamber(0);
         game.pointer_down(rect.cx(), rect.cy());
         game.pointer_up(rect.cx(), rect.cy());
-        assert_eq!(game.screen, Screen::Chamber(0));
+        assert_eq!(game.screen, Screen::Battle);
     }
 
     /// Floor 4 Step 4, driven on the GUI surface: the hollow
@@ -19020,13 +19092,16 @@ mod menu_tests {
     }
 
     /// Validation: the menu is the shell's, not the hub's —
-    /// in a chamber the trigger and the key both work, and
-    /// the menu carries the chamber's verbs.
+    /// in the battle the trigger and the key both work, and
+    /// the menu carries the battle's verbs: none as chips
+    /// (the battle's only verb is the map, which the menu
+    /// carries as its Map row — the proof verbs are barred
+    /// while the room is held).
     #[test]
     fn menu_is_the_shells_not_the_hubs() {
         let mut game = hub();
         click(&mut game, El::DoorChamber(0));
-        assert_eq!(game.screen, Screen::Chamber(0));
+        assert_eq!(game.screen, Screen::Battle);
         assert!(els(&game).contains(&El::TabMenu));
         game.key(Key::Menu);
         assert_eq!(game.overlay, Overlay::Menu);
@@ -19038,10 +19113,6 @@ mod menu_tests {
                 El::TabLog,
                 El::TabCodex,
                 El::PauseBtn,
-                El::Chip(Verb::Examine),
-                El::Chip(Verb::Read),
-                El::Chip(Verb::Prove),
-                El::Chip(Verb::Hint),
                 El::OverlayClose,
             ]
         );
@@ -19092,7 +19163,9 @@ mod menu_tests {
         let mut game = Game::new();
         game.activate(El::Begin);
         game.activate(El::DoorChamber(0));
-        assert_eq!(game.screen, Screen::Chamber(0));
+        // The held room's door opens the battle scene
+        // (chamber battle programme v2.1, PROGRAMME.md §13).
+        assert_eq!(game.screen, Screen::Battle);
         game
     }
 
@@ -19125,23 +19198,30 @@ mod menu_tests {
         game.on_snippet_result(full_snippet_report(), None);
     }
 
-    /// Validation (chamber battle programme v2): while the
-    /// encounter stands, the chamber's layout is the battle's
-    /// — cards and action rows in the room, no station and
-    /// no seal — and once the room clears, the stations
-    /// return. Chamber 2's layout still stands on the panel,
-    /// unconverted.
+    /// Validation (chamber battle programme v2.1): while
+    /// the encounter stands, the door opens the battle
+    /// scene and its layout is the fight's — figures and
+    /// action decks at scene geometry, no station and no
+    /// seal, and nothing over the core probe's click point
+    /// (400, 300) — and once the room clears, the chamber's
+    /// layout is the stations again. Chamber 2's layout
+    /// still stands on the panel, unconverted.
     #[test]
-    fn battle_layout_stands_in_the_room() {
+    fn battle_layout_stands_in_the_scene() {
         let game = chamber_one();
+        assert_eq!(game.screen, Screen::Battle);
         let els = layout(&game);
         for (el, rect) in &els {
             assert!(
-                rect.x + rect.w <= rects::ROOM.x + rects::ROOM.w,
-                "{el:?} at {rect:?} reaches past the room's east wall"
+                rect.x + rect.w <= DESIGN_W && rect.y + rect.h <= DESIGN_H,
+                "{el:?} at {rect:?} reaches past the scene's edge"
+            );
+            assert!(
+                !rect.contains(400.0, 300.0),
+                "{el:?} at {rect:?} covers the core probe's click point"
             );
         }
-        assert!(els.contains(&(El::BattleWithdraw, geom::case_reset())));
+        assert!(els.contains(&(El::BattleWithdraw, geom::battle_withdraw())));
         assert!(els.contains(&(El::BattleTarget(0), geom::battle_monster(0))));
         assert!(els.contains(&(El::BattleTarget(1), geom::battle_monster(1))));
         assert!(els.contains(&(El::BattleAction(0, 0), geom::battle_action(0, 0))));
@@ -19151,13 +19231,15 @@ mod menu_tests {
                 .any(|(el, _)| matches!(el, El::HolderToggle(..) | El::Seal)),
             "the stations are barred while the room is held"
         );
-        // The room cleared: the stations stand again.
+        // The room cleared: back in the chamber, the
+        // stations stand again.
         let mut game = chamber_one();
         game.expedition
             .battles
             .battle_mut(1, 0)
             .expect("encounter")
             .won = true;
+        game.screen = Screen::Chamber(0);
         let els = layout(&game);
         assert!(els.contains(&(El::Seal, geom::case_seal())));
         assert!(els.contains(&(El::ResetChamber, geom::case_reset())));
@@ -19221,6 +19303,11 @@ mod menu_tests {
         game.activate(El::BattleAction(0, 0));
         file_and_pass(&mut game);
         assert!(!game.expedition.battle_standing(1, 0), "the room is clear");
+        assert_eq!(
+            game.screen,
+            Screen::Chamber(0),
+            "victory returns to the room (PROGRAMME.md §13)"
+        );
         // The proof, performed at the stations as ever.
         for item in 0..content::PACK_ITEMS.len() {
             for _ in 0..4 {

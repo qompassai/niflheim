@@ -2183,6 +2183,79 @@ pub(crate) fn hub_backdrop_image() -> Image {
     )
 }
 
+/// The battle scene's backdrop raster (chamber battle
+/// programme v2.1, PROGRAMME.md §13): the held chamber's own
+/// vault drawn wide and dark — wall, floor, and one warm
+/// pool of lantern light the whole fight stands in, so the
+/// scene reads as one volume (the D-1658 embeddedness bar),
+/// not cutouts on a void. Deterministic: the same pixels on
+/// every build, no inputs but the constants here.
+pub(crate) fn battle_backdrop_raster() -> (u32, u32, Vec<u8>) {
+    let (w, h) = (1280u32, 800u32);
+    let floor_y = 500.0f32;
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for py in 0..h {
+        for px in 0..w {
+            let (x, y) = (px as f32 + 0.5, py as f32 + 0.5);
+            let (mut r, mut g, mut b) = if y < floor_y {
+                // The vault wall: slate, darker toward the
+                // crown, ribs of shadow down its length.
+                let shade = 1.0 - 0.35 * (1.0 - y / floor_y);
+                let rib = if (x % 160.0) < 10.0 { 0.7 } else { 1.0 };
+                (40.0 * shade * rib, 46.0 * shade * rib, 60.0 * shade * rib)
+            } else {
+                // The floor: warm dark stone, lighter at the
+                // wall's foot, boarded with shade.
+                let depth = (y - floor_y) / (800.0 - floor_y);
+                let board = if (y % 48.0) < 3.0 { 0.78 } else { 1.0 };
+                let base = (1.0 - 0.32 * depth) * board;
+                (54.0 * base, 47.0 * base, 38.0 * base)
+            };
+            if (floor_y - 2.0..floor_y + 2.0).contains(&y) {
+                // The wall's foot: a seam of shadow.
+                r *= 0.55;
+                g *= 0.55;
+                b *= 0.55;
+            }
+            // The lantern pool: one warm light centred on the
+            // ground the fight stands on.
+            let dx = (x - 620.0) / 580.0;
+            let dy = (y - 545.0) / 250.0;
+            let glow = (1.0 - (dx * dx + dy * dy)).max(0.0);
+            let add = glow * glow * 44.0;
+            r += add;
+            g += add * 0.8;
+            b += add * 0.38;
+            rgba.extend_from_slice(&[
+                r.min(255.0) as u8,
+                g.min(255.0) as u8,
+                b.min(255.0) as u8,
+                255,
+            ]);
+        }
+    }
+    (w, h, rgba)
+}
+
+/// The battle scene's backdrop as a Bevy image (built once
+/// at setup, like the hub's).
+pub(crate) fn battle_backdrop_image() -> Image {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    let (w, h, rgba) = battle_backdrop_raster();
+    Image::new(
+        Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
 /// A plaque's state-tag colour: the seal's tones, lifted for
 /// lettering on dark slate.
 fn plaque_tone(tone: Tone) -> Color {

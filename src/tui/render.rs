@@ -102,6 +102,8 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         draw_overlay(frame, chunks[0], app, pal);
     } else if app.game.screen == Screen::Title {
         draw_title(frame, chunks[0], app, pal);
+    } else if app.game.screen == Screen::Battle {
+        draw_battle(frame, chunks[0], app, pal);
     } else {
         draw_room(frame, chunks[0], app, pal);
     }
@@ -130,7 +132,7 @@ pub fn screen_title(game: &Game) -> String {
 pub fn floor_of(screen: Screen) -> usize {
     match screen {
         Screen::Title => 0,
-        Screen::Hub | Screen::Chamber(_) | Screen::Foe => 1,
+        Screen::Hub | Screen::Chamber(_) | Screen::Foe | Screen::Battle => 1,
         Screen::Floor2Hub | Screen::Floor2Chamber(_) | Screen::Floor2Foe => 2,
         Screen::Floor3Hub | Screen::Floor3Chamber(_) | Screen::Floor3Foe => 3,
         Screen::Floor4Hub | Screen::Floor4Chamber(_) | Screen::Floor4Foe => 4,
@@ -179,6 +181,9 @@ pub fn chamber_index(screen: Screen) -> Option<usize> {
         | Screen::Floor10Chamber(i)
         | Screen::Floor11Chamber(i)
         | Screen::Floor12Chamber(i) => Some(i),
+        // The battle scene belongs to Floor 1's first
+        // chamber (chamber battle programme v2.1).
+        Screen::Battle => Some(0),
         _ => None,
     }
 }
@@ -456,6 +461,121 @@ fn el_glyph(el: El) -> &'static str {
 
 /// A room screen: the grid, the token, the side panel with the
 /// room's context and the full controls list in focus order.
+/// The battle scene (chamber battle programme v2.1,
+/// PROGRAMME.md §13): the fight as a place on this surface
+/// too — the creatures and the party painted in the field,
+/// the room panel beside it carrying the battle block (the
+/// monsters' intents, the party's poise, the fight's story),
+/// the focus, and the action controls.
+fn draw_battle(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal) {
+    let wide = area.width >= 109;
+    let (field_area, panel_area) = if wide {
+        let cols = Layout::horizontal([Constraint::Min(0), Constraint::Length(45)]).split(area);
+        (cols[0], cols[1])
+    } else {
+        let rows = Layout::vertical([Constraint::Length(20), Constraint::Min(0)]).split(area);
+        (rows[0], rows[1])
+    };
+    draw_battle_field(frame, field_area, app, pal);
+    draw_room_panel(frame, panel_area, app, pal, wide);
+}
+
+/// The battle field: the party at the west, the monsters
+/// at the east, standing on one ground line — the same
+/// sheets the GUI scene stands, painted as half-blocks.
+fn draw_battle_field(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal) {
+    let game = &app.game;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(pal.edge))
+        .title(format!("{} — the battle ground", screen_title(game)));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    if inner.width < 34 || inner.height < 9 {
+        return;
+    }
+    let Some(def) = crate::content::chamber_encounter(1, 0) else {
+        return;
+    };
+    let Some(encounter) = game.expedition.battle_state(1, 0) else {
+        return;
+    };
+    // Figure rows: the monsters stand taller than the party.
+    let rows = (inner.height.saturating_sub(4)).clamp(6, 12);
+    let party_rows = rows.saturating_sub(2).max(4);
+    let ground = inner.y + inner.height.saturating_sub(2);
+    // A sheet cell is 3:4 (w:h); a terminal cell is 1:2, so
+    // the column count is 1.5x the row count.
+    let cols_of = |r: u16| (r * 3) / 2;
+    let backdrop = pal.backdrop;
+    let buf = frame.buffer_mut();
+    // The ground line itself.
+    for x in inner.x..inner.x + inner.width {
+        buf[(x, ground)].set_char('─');
+        buf[(x, ground)].set_fg(pal.dim);
+    }
+    // The party at the west: delver, then the keeper.
+    let party = [
+        (Piece::Token, crate::state::battle_actor_name(1, 0)),
+        (Piece::Keeper, crate::state::battle_actor_name(1, 1)),
+    ];
+    let mut px = inner.x + 1;
+    for (piece, name) in party {
+        let w = cols_of(party_rows);
+        if app.art.has(piece) {
+            app.art.paint(
+                buf,
+                Rect::new(px, ground.saturating_sub(party_rows), w, party_rows),
+                piece,
+                backdrop,
+            );
+        }
+        buf.set_stringn(
+            px,
+            ground + 1,
+            name,
+            usize::from(w + 4),
+            Style::default().fg(pal.ink),
+        );
+        px += w + 3;
+    }
+    // The monsters at the east: the Echo further and
+    // smaller, the Holder foremost — depth by placement.
+    let pieces = [Piece::Holder, Piece::Echo];
+    let mut mx = inner.x + inner.width.saturating_sub(1);
+    for (index, piece) in pieces.iter().enumerate().rev() {
+        let r = if index == 0 {
+            rows
+        } else {
+            rows.saturating_sub(2).max(4)
+        };
+        let w = cols_of(r);
+        mx = mx.saturating_sub(w);
+        if app.art.has(*piece) {
+            app.art.paint(
+                buf,
+                Rect::new(mx, ground.saturating_sub(r), w, r),
+                *piece,
+                backdrop,
+            );
+        }
+        let name = def.monsters[index].name;
+        let label = if encounter.monsters[index] == 0 {
+            format!("{name} — fallen")
+        } else {
+            name.to_string()
+        };
+        buf.set_stringn(
+            mx,
+            ground + 1,
+            label,
+            usize::from(w + 6),
+            Style::default().fg(pal.ink),
+        );
+        mx = mx.saturating_sub(3);
+    }
+}
+
 fn draw_room(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal) {
     let wide = area.width >= 109;
     let (grid_area, panel_area) = if wide {
@@ -1548,12 +1668,14 @@ mod tests {
     /// Validation: a chamber screen names the chamber and its
     /// room, from the content table.
     #[test]
-    fn chamber_screen_names_the_chamber() {
+    fn battle_screen_names_the_chamber() {
         let mut app = fresh_app();
         app.game.begin();
         app.game.io = None;
         app.game.activate(El::DoorChamber(0));
-        assert_eq!(app.game.screen, Screen::Chamber(0));
+        // The held chamber opens its battle (PROGRAMME.md
+        // §13); the battle screen names the chamber still.
+        assert_eq!(app.game.screen, Screen::Battle);
         let text = render_text(&mut app);
         assert!(text.contains(content::CHAMBERS[0].name));
         assert!(text.contains(content::CHAMBERS[0].room));

@@ -454,7 +454,9 @@ mod tests {
         assert_eq!(game.screen, Screen::Hub);
         focus_to(&mut game, El::DoorChamber(0));
         game.key(Key::Confirm);
-        assert_eq!(game.screen, Screen::Chamber(0));
+        // The first chamber is held: its door opens the
+        // battle scene (PROGRAMME.md §13).
+        assert_eq!(game.screen, Screen::Battle);
     }
 
     /// Cycle the core's focus until `target` holds it.
