@@ -29,6 +29,17 @@ the whole CaseRecord fight layer — derived ward, case state,
 judged-act combat events, case beats. It is removed, not left wired
 in dead (§8).
 
+**Ruling (v2.1, presentation only — mechanics unchanged).**
+Owner, 2026-11-18 17:37 PST, judging the v2 pilot's first frame:
+*"so theres no actual monsters there and its not in a separate
+rpg battle mode so please fix that"*. Two failures, both
+presentational: (1) the v2 monsters were HP/intent readouts on
+cards in the room — no drawn creatures; (2) the fight ran as an
+overlay inside the room — not a separate battle scene. §13
+records the fix. The mechanics of §§1–6, the save discipline of
+§8 and the Judged treatment of §2 stand untouched; where §13
+contradicts §7/§11, §13 governs.
+
 **Branch.** `local/chamber-battle-20261118` from the boundaries
 commit `1198476`. Local-only, never pushed. **Status:** v2 design
 lands with this document; the v2 re-pilot (Floor 1 Chamber 1) lands
@@ -511,3 +522,131 @@ core probe's click point (400, 300):
   or is won, and the keeper stands at their post again, as
   FOE attempts already cost nothing (§1.9). Recorded as a
   choice, open to the Owner's correction.
+
+---
+
+## 13. v2.1 — the battle is a place (Owner verdict, 2026-11-18 17:37)
+
+The v2 pilot put the fight's *readouts* in the room and called
+them monsters. The Owner's verdict names the two failures
+exactly: no actual monsters, and no separate battle mode. This
+section fixes the presentation. Nothing in §§1–6 changes: the
+turn structure, the gate-graded snippet actions and their
+tiers, the write-in and its backlash, Hold/Withdraw, the
+fight-gates-the-proof proposal (§6), the `battles` record (§8),
+and the Judged-mode treatment (§2) all stand as written.
+
+### 13.1 A separate battle mode
+
+- The encounter now lives on its own screen, `Screen::Battle`
+  — a dedicated battle scene in the classic turn-based shape:
+  the party stands at the west, the monsters at the east, the
+  round band and the action rows below, the snippet editor and
+  the write-in inside the mode (the shipped editor overlay,
+  unchanged, standing over the battle scene instead of the
+  room).
+- **Entry.** Opening a chamber door whose encounter stands
+  (`El::DoorChamber(0)` on Floor 1) routes to `Screen::Battle`
+  instead of the room. Chambers without a standing encounter
+  open as rooms, exactly as before; once the encounter is won,
+  the same door opens the room with its stations live.
+- **Exit.** Victory returns to the chamber room
+  (`Screen::Chamber(0)`) with the stations open — the proof
+  follows as §6 designs. Withdraw and a driven-back party
+  return to the hub with the encounter reset, exactly as §1
+  specifies; the handlers were screen-agnostic and did not
+  move.
+- **Transitions.** Both directions are screen changes, so both
+  ride the shell's standing room-transition veil: a 20-tick
+  (800 ms) flicker-free dissolve, above the D-785/OE-1b floor
+  of 600 ms; the reduced-motion setting turns it into a wipe.
+  No flashes, no strobing — the standing rule, honoured by
+  construction rather than by new code.
+- **Hit surface.** The battle is not a stage screen: its hit
+  surface is the core `layout()` in design space (1280×800),
+  the same surface the title screen uses. The stage hit map no
+  longer carries battle stations; on `Screen::Chamber(0)` the
+  map is the room's own stations, always. §7's "stage hit map"
+  paragraph and §11's in-room geometry are superseded by
+  §13.2's scene geometry. The activate-guard stands: while an
+  encounter stands, the room's station elements refuse from
+  any surface, as before.
+
+### 13.2 The scene and its geometry
+
+One volume, per the D-1658 embeddedness bar: a code-rasterized
+backdrop (the chamber's own vault and floor, drawn dark in the
+scene rasterizer on the `hub_backdrop` pattern) behind every
+figure; party and monsters stand on the same floor line under
+the same light. Nothing is a cutout on a void.
+
+Design-space geometry (the fight's body; replaces §11):
+
+- **Monsters (east).** Drawn figures (§13.3) with their plates
+  beneath: name, epithet, HP track and number, and the
+  telegraphed intent in words. The figure itself is the target
+  (`El::BattleTarget`) — clicking the creature aims at it; the
+  plate carries the readout the v2 card carried.
+- **Party (west).** The delver and the chamber keeper stand as
+  figures — the shipped character sheets, at battle scale —
+  facing the monsters; their plates beneath carry name, poise
+  track and number, acted dimming, and the standing line. The
+  figure is the ally target (`El::BattleAlly`).
+- **Band.** The round and the fight's last events in words,
+  south-west, where a JRPG message window sits.
+- **Actions.** Two rows on the south floor, one per character,
+  labelled, carrying Strike / Mend / Write-in / Hold — the
+  same `El::BattleAction` elements, the same editor flow.
+- **Withdraw** stands at the scene's north-east.
+- The core probe's click point (400, 300) stays element-free,
+  as §11 required of the room: the probe's save digest is
+  unchanged by this move (§13.4).
+
+### 13.3 The monsters are drawn
+
+The game's art route for creatures is the deterministic
+code-drawn sheet: PIL scripts under `tools/` emitting PNG
+sheets into `assets/art/`, consumed through the sprite
+contracts in `src/sprites.rs` — the route the delver, the
+Oathwarden and the token already ship by. The FOE fights draw
+no foe figure (their body is the editor and the gate); there
+was no monster sheet to reuse. The two F1C1 monsters are
+therefore authored on the established route, one sheet each
+(`tools/gen_monster_sheets.py`), in the token palette, at
+96×128 cells with two idle frames on the Oathwarden contract
+(frame 1 settles a pixel down):
+
+- **The Second Holder** — a broad, hunched figure in a slate
+  cloak, both arms forward, gripping a long saw with both
+  hands: the saw that was given to another, still gripped.
+  Tally-red sash; the blade pale steel, teeth down.
+- **The Tallier's Echo** — a gaunt, upright tally clerk in a
+  paper-pale robe, tally stick held upright — and behind it,
+  offset, its own translucent double: a copy that counts
+  itself twice, drawn as the canon line says.
+
+The two silhouettes are deliberately unlike — bulk and hunch
+against height and doubling — not recolors of one shape. The
+TUI paints the same sheets as half-block pieces beside the
+battle block, so both surfaces show the same creatures.
+
+### 13.4 Probe consequences (deliberate, recorded)
+
+- **Core probe:** unchanged script, unchanged digest — the
+  battle move does not touch the expedition the probe hashes;
+  its (400, 300) click lands on empty scene floor by §13.2's
+  geometry law.
+- **Hub-clicks probe:** unchanged.
+- **Stage probe:** re-baselined with reason. Its middle leg
+  drove DoorChamber(0) and read the chamber's stage hits;
+  that door now opens the battle (not a stage screen), so the
+  leg now evidences the mode change itself — `screen=Battle`,
+  no stage hits, full-frame camera. The chamber's station hits
+  are evidenced after victory by the battle probe, as they
+  were in v2's post-victory assertions.
+- **Battle probe:** its in-fight assertions move from the
+  stage hit map to the battle scene's `layout()` (the mode's
+  hit surface): the fight's elements present, the room's
+  stations absent; its post-victory station assertions and
+  every mechanical assertion (filings, tiers, the capped
+  write-in, the proof, the seal, the save) are unchanged.
