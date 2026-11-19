@@ -589,7 +589,7 @@ fn draw_room_panel(frame: &mut Frame, area: Rect, app: &mut App, pal: Pal, wide:
             meta.room.to_string(),
             Style::default().fg(pal.dim),
         )));
-        if let Some(line) = case_line(game, floor, index) {
+        for line in battle_lines(game, floor, index) {
             lines.push(Line::from(Span::styled(line, Style::default().fg(pal.dim))));
         }
     } else if is_foe(game.screen) {
@@ -696,28 +696,62 @@ fn keeper_name(floor: usize) -> String {
 }
 
 /// The current FOE's state, in words.
-/// A converted chamber's case line (chamber battle
-/// programme): the fight's tracks in Dynamic, the proof's
-/// standing in Judged — where the chamber has a case at all.
-fn case_line(game: &Game, floor: usize, chamber: usize) -> Option<String> {
-    let (satisfied, total) = game.expedition.case_elements(floor, chamber)?;
-    if game.expedition.settings.combat_mode == crate::core::CombatMode::Dynamic {
-        let snap = game.case_snapshot(floor, chamber)?;
-        if snap.broken {
-            Some(format!(
-                "The case is broken — {satisfied}/{total} elements stand."
-            ))
-        } else {
-            Some(format!(
-                "The case: ward {}/{} · advance {} · poise {} — {}/{} elements stand.",
-                snap.ward, snap.ward_max, snap.advance, snap.poise, satisfied, total
-            ))
-        }
-    } else {
-        Some(format!(
-            "The case stands: {satisfied}/{total} elements satisfied."
-        ))
+/// A held chamber's battle lines (chamber battle
+/// programme v2): the monsters with their telegraphed
+/// intents, the party with their poise, and the fight
+/// log's tail — where the chamber's encounter stands.
+fn battle_lines(game: &Game, floor: usize, chamber: usize) -> Vec<String> {
+    if !game.expedition.battle_standing(floor, chamber) {
+        return Vec::new();
     }
+    let Some(def) = crate::content::chamber_encounter(floor, chamber) else {
+        return Vec::new();
+    };
+    let Some(encounter) = game.expedition.battle_state(floor, chamber) else {
+        return Vec::new();
+    };
+    let judged = game.expedition.settings.combat_mode == crate::core::CombatMode::Judged;
+    let intents = game.expedition.battle_intents(floor, chamber);
+    let mut lines = vec![format!("The room is held — round {}.", encounter.round + 1)];
+    for (index, monster) in def.monsters.iter().enumerate() {
+        let hp = encounter.monsters[index];
+        if hp == 0 {
+            lines.push(format!("{} — fallen.", monster.name));
+        } else {
+            let (target, damage) = intents.get(index).copied().unwrap_or((0, 0));
+            let target_name = crate::state::battle_actor_name(floor, target);
+            if judged {
+                lines.push(format!(
+                    "{} — HP {hp}/{} · intent: {} on {target_name} (a verdict in Judged)",
+                    monster.name, monster.hp, monster.attack_name
+                ));
+            } else {
+                lines.push(format!(
+                    "{} — HP {hp}/{} · intent: {} on {target_name} for {damage}",
+                    monster.name, monster.hp, monster.attack_name
+                ));
+            }
+        }
+    }
+    for actor in 0..crate::state::PARTY_SIZE {
+        let state_word = if encounter.poise[actor] == 0 {
+            "fallen"
+        } else if encounter.acted[actor] {
+            "has acted"
+        } else {
+            "to act"
+        };
+        lines.push(format!(
+            "{} — poise {} · {state_word}",
+            crate::state::battle_actor_name(floor, actor),
+            encounter.poise[actor]
+        ));
+    }
+    let tail: Vec<&String> = encounter.log.iter().rev().take(3).collect();
+    for line in tail.iter().rev() {
+        lines.push((*line).clone());
+    }
+    lines
 }
 
 fn foe_state_line(game: &Game) -> String {

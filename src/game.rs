@@ -769,6 +769,23 @@ pub enum El {
     ResetChamber,
     /// Editor: the text area (focus).
     EditorArea,
+    /// Battle (chamber battle programme v2): select a monster
+    /// as the strike target, by index.
+    BattleTarget(u8),
+    /// Battle: select a party member as the mend target
+    /// (0 the delver, 1 the keeper).
+    BattleAlly(u8),
+    /// Battle: a character's action (actor, kind) — kind
+    /// 0 strike, 1 mend, 2 write-in, 3 hold. The snippet
+    /// kinds open the editor on the action's draft; Hold
+    /// resolves at once.
+    BattleAction(u8, u8),
+    /// Battle: withdraw from the fight (the encounter
+    /// resets; the drafts are kept).
+    BattleWithdraw,
+    /// Editor, while a snippet filing is pending: file the
+    /// action — run its snippet gate.
+    FileSnippet,
     /// Editor: run the gate.
     RunGate,
     /// Editor: restore the scaffold.
@@ -860,6 +877,16 @@ pub enum IoRequest {
         /// Floor 3's Release gate when true (it outranks the
         /// Desk flag; a draft belongs to one FOE at a time).
         floor3: bool,
+    },
+    /// Run a chamber battle snippet filing (chamber battle
+    /// programme v2): the draft judged by its action's
+    /// contract suite and the lanterns; the write-in files
+    /// as `gate::SNIPPET_ID_WRITE_IN`.
+    RunSnippet {
+        /// The filed draft (the action's snippet, as edited).
+        code: String,
+        /// The filing's id (see `gate::run_snippet_by_id`).
+        spec: u8,
     },
     /// Light one of the Release's lanterns on this code
     /// (kind 0 format, 1 lint).
@@ -969,10 +996,24 @@ pub struct Game {
     /// integer ticks it produces are state, and those live in
     /// the combat record, never here.
     beat_timer: f32,
-    /// The case beat timer (chamber battle programme):
-    /// transient, like `beat_timer`; the ticks it produces
-    /// live in the case record.
-    case_beat_timer: f32,
+    /// The selected strike target (monster index) in the
+    /// chamber battle (transient UI state, like `c1_view`).
+    fight_monster: usize,
+    /// The selected mend target (actor index) in the chamber
+    /// battle.
+    fight_ally: usize,
+    /// The snippet filing in the editor, when one is pending:
+    /// (actor, slot) — slot 0 strike, 1 mend, 2 write-in.
+    /// While it stands, the editor edits the action's draft
+    /// and its file button is `El::FileSnippet`.
+    fight_edit: Option<(u8, u8)>,
+    /// A snippet gate run is in flight (the battle's analogue
+    /// of `gate_running`).
+    snippet_running: bool,
+    /// Whether a pending write-in would strike (true) or
+    /// mend (false): set by the last target selection, so the
+    /// write-in's kind is chosen by aiming it.
+    fight_write_strike: bool,
     /// The element the pointer went down on.
     pointer_hit: Option<El>,
     /// Whether the pointer is currently down.
@@ -1028,7 +1069,11 @@ impl Game {
             walk_dest: None,
             step_timer: 0.0,
             beat_timer: 0.0,
-            case_beat_timer: 0.0,
+            fight_monster: 0,
+            fight_ally: 0,
+            fight_edit: None,
+            snippet_running: false,
+            fight_write_strike: true,
             pointer_hit: None,
             pointer_down: false,
             focus: None,
@@ -1351,15 +1396,170 @@ impl Game {
         self.expedition.fight_snapshot(floor)
     }
 
-    /// The case snapshot for `floor` (1-based) and `chamber`
-    /// (0-based): everything a shell may draw about the case,
-    /// computed in the combat module.
-    pub fn case_snapshot(
-        &self,
-        floor: usize,
-        chamber: usize,
-    ) -> Option<crate::combat::FightSnapshot> {
-        self.expedition.case_snapshot(floor, chamber)
+    /// The (floor, chamber) the battle UI addresses from
+    /// this screen: Floor 1's chambers are the pilot's;
+    /// later rungs map their screens the same way.
+    pub fn battle_floor_chamber(&self) -> (usize, usize) {
+        match self.screen {
+            Screen::Chamber(index) => (1, index),
+            _ => (1, 0),
+        }
+    }
+
+    /// The pending snippet filing, (actor, slot), while the
+    /// editor carries one.
+    pub fn fight_edit(&self) -> Option<(u8, u8)> {
+        self.fight_edit
+    }
+
+    /// The selected strike target (monster index).
+    pub fn fight_monster(&self) -> usize {
+        self.fight_monster
+    }
+
+    /// The selected mend target (actor index).
+    pub fn fight_ally(&self) -> usize {
+        self.fight_ally
+    }
+
+    /// Whether a pending write-in would strike (true) or
+    /// mend (false) — set by the last target selection.
+    pub fn fight_write_strike(&self) -> bool {
+        self.fight_write_strike
+    }
+
+    /// Whether a snippet gate run is in flight.
+    pub fn snippet_running(&self) -> bool {
+        self.snippet_running
+    }
+
+    /// File the pending snippet (the editor's File button,
+    /// or the gate key while a filing is pending): the draft
+    /// goes to its gate on the shell's thread, and the turn
+    /// resolves when the verdict returns.
+    fn file_snippet(&mut self) {
+        if self.snippet_running {
+            self.say(StatusKind::Info, "The gate is already running.");
+            return;
+        }
+        let Some((actor, slot)) = self.fight_edit else {
+            self.say(StatusKind::Refusal, "No snippet stands filed here.");
+            return;
+        };
+        if self.editor_text().trim().is_empty() {
+            self.say(
+                StatusKind::Refusal,
+                "The editor is empty — there is nothing to judge.",
+            );
+            return;
+        }
+        let spec = if slot == 2 {
+            crate::gate::SNIPPET_ID_WRITE_IN
+        } else {
+            actor * 2 + slot
+        };
+        self.io = Some(IoRequest::RunSnippet {
+            code: self.editor_text().to_string(),
+            spec,
+        });
+        self.snippet_running = true;
+        self.say(
+            StatusKind::Info,
+            "The vault's engines wake: cargo test, then the clippy and              format lanterns. This takes a little while.",
+        );
+        self.changed();
+    }
+
+    /// A snippet gate run has finished (chamber battle
+    /// programme v2): the verdict resolves the pending
+    /// filing's turn, the editor closes on the room, and the
+    /// fight's flow is narrated.
+    pub fn on_snippet_result(&mut self, report: GateReport, value: Option<u16>) {
+        self.snippet_running = false;
+        self.gate_detail = report.detail.clone();
+        let Some((actor, slot)) = self.fight_edit.take() else {
+            return;
+        };
+        self.overlay = Overlay::None;
+        let (floor, chamber) = self.battle_floor_chamber();
+        let kind = match slot {
+            0 => crate::battle::ActionKind::Strike,
+            1 => crate::battle::ActionKind::Mend,
+            _ => crate::battle::ActionKind::WriteIn,
+        };
+        let (target, write_kind) = match kind {
+            crate::battle::ActionKind::Strike => {
+                (self.fight_monster, crate::battle::ActionKind::Strike)
+            }
+            crate::battle::ActionKind::Mend => (self.fight_ally, crate::battle::ActionKind::Mend),
+            crate::battle::ActionKind::WriteIn => {
+                if self.fight_write_strike {
+                    (self.fight_monster, crate::battle::ActionKind::Strike)
+                } else {
+                    (self.fight_ally, crate::battle::ActionKind::Mend)
+                }
+            }
+        };
+        let flow = self.expedition.battle_apply_verdict(
+            floor,
+            chamber,
+            &crate::battle::FiledVerdict {
+                actor: actor as usize,
+                kind,
+                target,
+                write_kind,
+                report: &report,
+                value,
+            },
+        );
+        match flow {
+            crate::battle::BattleFlow::Won => {
+                self.say(
+                    StatusKind::Good,
+                    "The room is clear. The stations stand open — the proof may                      be performed.",
+                );
+            }
+            crate::battle::BattleFlow::DrivenBack => {
+                self.enter_screen(Screen::Hub);
+                self.say(
+                    StatusKind::Refusal,
+                    "Driven back to the hub. The room is held again — and your                      drafts are kept, as every draft is.",
+                );
+            }
+            crate::battle::BattleFlow::Ongoing => {
+                let kind = if report.passed() {
+                    StatusKind::Good
+                } else if report.tests_passed {
+                    StatusKind::Info
+                } else {
+                    StatusKind::Refusal
+                };
+                self.say(kind, report.summary.clone());
+            }
+        }
+        self.changed();
+    }
+
+    /// Narrate a battle flow that did not come from a gate
+    /// verdict (a Hold, above all).
+    fn after_battle_flow(&mut self, flow: crate::battle::BattleFlow) {
+        match flow {
+            crate::battle::BattleFlow::Won => {
+                self.say(
+                    StatusKind::Good,
+                    "The room is clear. The stations stand open — the proof may                      be performed.",
+                );
+            }
+            crate::battle::BattleFlow::DrivenBack => {
+                self.enter_screen(Screen::Hub);
+                self.say(
+                    StatusKind::Refusal,
+                    "Driven back to the hub. The room is held again — and your                      drafts are kept, as every draft is.",
+                );
+            }
+            crate::battle::BattleFlow::Ongoing => {}
+        }
+        self.changed();
     }
 
     /// Place the token at the current room's spawn.
@@ -1375,6 +1575,7 @@ impl Game {
         self.expedition.floor9.foe.strike = StrikePhase::Idle;
         self.screen = screen;
         self.overlay = Overlay::None;
+        self.fight_edit = None;
         self.armed = None;
         self.c1_view = 0;
         self.f2c5_view = 0;
@@ -2227,6 +2428,51 @@ pub mod geom {
         Rect::new(620.0, 88.0, 140.0, 30.0)
     }
 
+    /// Battle stations (chamber battle programme v2,
+    /// PROGRAMME.md §11): the fight's cards and rows, all
+    /// inside `rects::ROOM`, none covering the Desk, the
+    /// Stone, or the core probe's click point (400, 300).
+    ///
+    /// A monster's card, on the room's west floor (the third
+    /// stands east of the first, its foot above the desk's
+    /// top edge).
+    pub fn battle_monster(index: usize) -> Rect {
+        match index {
+            0 => Rect::new(48.0, 140.0, 300.0, 105.0),
+            1 => Rect::new(48.0, 258.0, 300.0, 105.0),
+            _ => Rect::new(364.0, 140.0, 300.0, 60.0),
+        }
+    }
+
+    /// A party member's card, below the monsters.
+    pub fn battle_party(actor: usize) -> Rect {
+        Rect::new(48.0, 376.0 + actor as f32 * 66.0, 300.0, 58.0)
+    }
+
+    /// The battle band: the round and the fight's last
+    /// events, east of the party cards, its top below the
+    /// desk's foot. A statement, not a control.
+    pub fn battle_band() -> Rect {
+        Rect::new(364.0, 376.0, 372.0, 124.0)
+    }
+
+    /// A character's action-row label (0 the delver's row,
+    /// 1 the keeper's).
+    pub fn battle_action_label(actor: usize) -> Rect {
+        Rect::new(40.0, 514.0 + actor as f32 * 78.0, 400.0, 22.0)
+    }
+
+    /// One action button: (actor, kind) — kind 0 strike,
+    /// 1 mend, 2 write-in, 3 hold.
+    pub fn battle_action(actor: usize, kind: usize) -> Rect {
+        Rect::new(
+            40.0 + kind as f32 * 168.0,
+            542.0 + actor as f32 * 78.0,
+            160.0,
+            36.0,
+        )
+    }
+
     /// C1: a toll candidate button.
     pub fn toll_btn(index: usize) -> Rect {
         let (x, y) = match index {
@@ -2417,44 +2663,9 @@ impl Game {
         }
     }
 
-    /// Advance the case beat clock (chamber battle
-    /// programme): one beat per [`BEAT_SECONDS`] of display
-    /// time, only in Dynamic mode, only on a converted
-    /// chamber's screen, only while no freezing overlay
-    /// stands. The beat itself is the core's to refuse — a
-    /// case the player has not engaged by a judged act does
-    /// not tick. This timer is transient and is never saved.
-    fn case_beat_update(&mut self, dt: f32) {
-        if self.expedition.settings.combat_mode != crate::core::CombatMode::Dynamic {
-            self.case_beat_timer = 0.0;
-            return;
-        }
-        // The pilot's converted chamber; later rungs extend
-        // the match as their chambers convert.
-        let target = match self.screen {
-            Screen::Chamber(0) => Some((1, 0)),
-            _ => None,
-        };
-        let clock_runs =
-            target.is_some() && matches!(self.overlay, Overlay::None | Overlay::Editor);
-        if !clock_runs {
-            self.case_beat_timer = 0.0;
-            return;
-        }
-        self.case_beat_timer += dt;
-        while self.case_beat_timer >= BEAT_SECONDS {
-            self.case_beat_timer -= BEAT_SECONDS;
-            let (floor, chamber) = target.expect("clock runs only with a target");
-            if self.expedition.case_beat(floor, chamber) {
-                self.changed();
-            }
-        }
-    }
-
     /// Advance the token.
     pub fn update(&mut self, dt: f32) {
         self.combat_beat_update(dt);
-        self.case_beat_update(dt);
         if self.overlay != Overlay::None {
             return;
         }
@@ -2646,6 +2857,10 @@ impl Game {
     /// Close the current overlay, persisting what it held.
     fn close_overlay(&mut self) {
         if self.overlay == Overlay::Editor {
+            // Closing the editor abandons a pending snippet
+            // filing; the draft itself is kept — edits write
+            // through to the battle record as they are made.
+            self.fight_edit = None;
             self.changed();
         }
         self.overlay = Overlay::None;
@@ -2912,6 +3127,14 @@ impl Game {
             }
             Verb::Prove => {
                 if let Screen::Chamber(index) = self.screen {
+                    if index == 0 && self.expedition.battle_standing(1, 0) {
+                        self.say(
+                            StatusKind::Refusal,
+                            "The room is held — drive off the monsters before                              the proof can be performed.",
+                        );
+                        self.bump();
+                        return;
+                    }
                     match self.expedition.file_proof(index) {
                         Ok(text) => {
                             self.expedition
@@ -3404,6 +3627,28 @@ impl Game {
             El::Seal | El::SealConfirm | El::SealCancel | El::Chip(Verb::Prove)
         ) {
             self.disarm_unless_seal();
+        }
+        // The chamber battle (v2, PROGRAMME.md §6): while
+        // Floor 1 Chamber 1's encounter stands, its stations
+        // are barred — the layout does not emit them, and a
+        // keyboard-driven activation is refused the same way.
+        if self.screen == Screen::Chamber(0)
+            && self.expedition.battle_standing(1, 0)
+            && matches!(
+                el,
+                El::HolderToggle(..)
+                    | El::PanelTab(_)
+                    | El::TollChoice(_)
+                    | El::Seal
+                    | El::SealConfirm
+            )
+        {
+            self.say(
+                StatusKind::Refusal,
+                "The room is held — drive off the monsters before the proof                  can be performed.",
+            );
+            self.bump();
+            return;
         }
         match el {
             El::Begin => self.begin(),
@@ -7667,10 +7912,6 @@ impl Game {
                 self.say(StatusKind::Info, "The seal is stood down.");
             }
             El::HolderToggle(item, porter) => {
-                // The pilot case's judged act (chamber battle
-                // programme): a flip of the item's satisfaction,
-                // either way, is a referee event on the case.
-                let was_satisfied = self.expedition.c1_item_satisfied(item as usize);
                 let work = &mut self.expedition.chambers[0].work;
                 if let Some(mask) = work.assignments.get_mut(item as usize) {
                     *mask ^= 1 << porter;
@@ -7679,10 +7920,6 @@ impl Game {
                     work.packing_ok = false;
                     self.unfile(0);
                 }
-                let now_satisfied = self.expedition.c1_item_satisfied(item as usize);
-                if was_satisfied != now_satisfied {
-                    self.expedition.case_judged_act(1, 0, now_satisfied);
-                }
                 self.changed();
             }
             El::PanelTab(view) => {
@@ -7690,15 +7927,10 @@ impl Game {
                 self.bump();
             }
             El::TollChoice(choice) => {
-                let was_satisfied = self.expedition.c1_toll_satisfied();
                 self.expedition.chambers[0].work.toll_choice = Some(choice as usize);
                 if self.expedition.chambers[0].work.toll_ok {
                     self.expedition.chambers[0].work.toll_ok = false;
                     self.unfile(0);
-                }
-                let now_satisfied = self.expedition.c1_toll_satisfied();
-                if was_satisfied != now_satisfied {
-                    self.expedition.case_judged_act(1, 0, now_satisfied);
                 }
                 let count = content::TOLL_CANDIDATES[choice as usize];
                 self.say(
@@ -7971,7 +8203,85 @@ impl Game {
                 self.focus = Some(El::EditorArea);
                 self.bump();
             }
+            El::BattleTarget(index) => {
+                self.fight_monster = index as usize;
+                self.fight_write_strike = true;
+                self.bump();
+            }
+            El::BattleAlly(index) => {
+                self.fight_ally = index as usize;
+                self.fight_write_strike = false;
+                self.bump();
+            }
+            El::BattleWithdraw => {
+                let (floor, chamber) = self.battle_floor_chamber();
+                self.expedition.battle_withdraw(floor, chamber);
+                self.enter_screen(Screen::Hub);
+                self.say(
+                    StatusKind::Info,
+                    "You withdraw. The monsters settle; the room is held again.",
+                );
+                self.changed();
+            }
+            El::BattleAction(actor, kind) => {
+                let (floor, chamber) = self.battle_floor_chamber();
+                let actor = actor as usize;
+                if !self.expedition.battle_standing(floor, chamber) {
+                    self.say(StatusKind::Refusal, "No fight stands in this room.");
+                } else if kind == 3 {
+                    // Hold resolves at once.
+                    if self.expedition.battle_may_act(floor, chamber, actor) {
+                        let flow = self.expedition.battle_hold(floor, chamber, actor);
+                        self.after_battle_flow(flow);
+                    } else {
+                        self.say(
+                            StatusKind::Refusal,
+                            "That character cannot act again this round.",
+                        );
+                    }
+                } else if kind > 3 {
+                    self.bump();
+                } else if !self.expedition.battle_may_act(floor, chamber, actor) {
+                    self.say(
+                        StatusKind::Refusal,
+                        "That character cannot act again this round.",
+                    );
+                } else if kind == 2
+                    && self
+                        .expedition
+                        .battle_state(floor, chamber)
+                        .is_some_and(|encounter| encounter.write_ins[actor])
+                {
+                    self.say(
+                        StatusKind::Refusal,
+                        "The write-in is spent — once per character, per fight.",
+                    );
+                } else {
+                    self.fight_edit = Some((actor as u8, kind));
+                    self.overlay = Overlay::Editor;
+                    self.editor_cursor = self.editor_text().len();
+                    self.editor_anchor = None;
+                    self.editor_scroll = 0;
+                    let brief = if kind == 2 {
+                        content::WRITE_IN_BRIEF.to_string()
+                    } else {
+                        match content::chamber_actions(floor, chamber) {
+                            Some(actions) => actions[actor * 2 + kind as usize].brief.to_string(),
+                            None => String::new(),
+                        }
+                    };
+                    self.say(StatusKind::Info, brief);
+                }
+                self.changed();
+            }
+            El::FileSnippet => self.file_snippet(),
             El::RunGate => {
+                if self.fight_edit.is_some() {
+                    // The keyboard's gate key files the
+                    // pending snippet, as the button does.
+                    self.file_snippet();
+                    return;
+                }
                 if self.gate_running {
                     self.say(StatusKind::Info, "The gate is already running.");
                 } else if self.editor_text().trim().is_empty() {
@@ -8003,6 +8313,24 @@ impl Game {
                 }
             }
             El::ResetProof => {
+                if let Some((actor, slot)) = self.fight_edit {
+                    let (floor, chamber) = self.battle_floor_chamber();
+                    self.expedition.battle_reset_draft(
+                        floor,
+                        chamber,
+                        actor as usize,
+                        slot as usize,
+                    );
+                    self.editor_cursor = 0;
+                    self.editor_anchor = None;
+                    self.editor_scroll = 0;
+                    self.say(
+                        StatusKind::Info,
+                        "The snippet is reset: the scaffold stands in the                          editor again.",
+                    );
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor2Foe {
                     *self.expedition.floor2_foe_draft_mut() = content::GATE2_SCAFFOLD.to_string();
                 } else if self.screen == Screen::Floor3Foe {
@@ -8879,6 +9207,13 @@ impl Game {
     /// everywhere else. The two drafts are separate records; the
     /// editor machinery below speaks only through these.
     pub fn editor_text(&self) -> &str {
+        if let Some((actor, slot)) = self.fight_edit {
+            let (floor, chamber) = self.battle_floor_chamber();
+            return self
+                .expedition
+                .battle_draft(floor, chamber, actor as usize, slot as usize)
+                .unwrap_or("");
+        }
         if self.screen == Screen::Floor2Foe {
             self.expedition.floor2_foe_draft()
         } else if self.screen == Screen::Floor3Foe {
@@ -8898,6 +9233,15 @@ impl Game {
 
     /// The draft the editor edits, writable.
     fn editor_text_mut(&mut self) -> &mut String {
+        if let Some((actor, slot)) = self.fight_edit {
+            let (floor, chamber) = self.battle_floor_chamber();
+            return self.expedition.battle_draft_mut_or_editor(
+                floor,
+                chamber,
+                actor as usize,
+                slot as usize,
+            );
+        }
         if self.screen == Screen::Floor2Foe {
             self.expedition.floor2_foe_draft_mut()
         } else if self.screen == Screen::Floor3Foe {
@@ -9904,10 +10248,18 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         Screen::Chamber(index) => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
-            if index == 0 {
-                // The pilot case (chamber battle programme):
-                // every control stands in the room; the cream
-                // panel's geometry is not emitted at all.
+            if index == 0 && game.expedition.battle_standing(1, 0) {
+                // The room is held (chamber battle programme
+                // v2): the battle stations stand in the room,
+                // and the proof's stations are not laid out
+                // until the room clears.
+                els.push((El::BattleWithdraw, geom::case_reset()));
+                layout_battle_panel(&mut els, game);
+            } else if index == 0 {
+                // The cleared room (chamber battle
+                // programme): the proof performed at stations
+                // in the room; the cream panel's geometry is
+                // not emitted at all.
                 els.push((El::ResetChamber, geom::case_reset()));
                 layout_case_panel(&mut els, game);
                 layout_case_seal(&mut els, game);
@@ -10229,7 +10581,11 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         }
         Overlay::Editor => {
             over.push((El::EditorArea, rects::EDITOR_AREA));
-            over.push((El::RunGate, rects::RUN_GATE));
+            if game.fight_edit().is_some() {
+                over.push((El::FileSnippet, rects::RUN_GATE));
+            } else {
+                over.push((El::RunGate, rects::RUN_GATE));
+            }
             over.push((El::ResetProof, rects::RESET_PROOF));
             over.push((El::GateRecordBtn, rects::GATE_RECORD_BTN));
             over.push((El::OverlayClose, rects::EDITOR_CLOSE));
@@ -10238,7 +10594,34 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
     over
 }
 
-/// The pilot case's stations (chamber battle programme):
+/// The battle stations (chamber battle programme v2):
+/// Floor 1 Chamber 1's fight controls, at room geometry —
+/// the monster and party cards (targets), and each
+/// character's four actions.
+fn layout_battle_panel(els: &mut Vec<(El, Rect)>, game: &Game) {
+    let Some(encounter) = game.expedition.battle_state(1, 0) else {
+        return;
+    };
+    let Some(def) = content::chamber_encounter(1, 0) else {
+        return;
+    };
+    for index in 0..def.monsters.len() {
+        if encounter.monsters[index] > 0 {
+            els.push((El::BattleTarget(index as u8), geom::battle_monster(index)));
+        }
+    }
+    for actor in 0..crate::state::PARTY_SIZE {
+        els.push((El::BattleAlly(actor as u8), geom::battle_party(actor)));
+        for kind in 0..4u8 {
+            els.push((
+                El::BattleAction(actor as u8, kind),
+                geom::battle_action(actor, kind as usize),
+            ));
+        }
+    }
+}
+
+/// The cleared room's stations (chamber battle programme):
 /// Floor 1 Chamber 1's panel elements, at room geometry —
 /// the same elements the panel carried, stood in the room.
 fn layout_case_panel(els: &mut Vec<(El, Rect)>, game: &Game) {
@@ -18713,12 +19096,43 @@ mod menu_tests {
         game
     }
 
-    /// Validation (chamber battle programme): the pilot
-    /// chamber's layout stands wholly in the room — no element
-    /// reaches the cream panel's ground — while Chamber 2's
-    /// layout still stands on the panel, unconverted.
+    /// A synthetic Full-tier snippet verdict for the battle
+    /// flow tests: the report's discrete fields are all the
+    /// turn reads.
+    fn full_snippet_report() -> GateReport {
+        GateReport {
+            tests_passed: true,
+            tests_run: 7,
+            tests_failed: 0,
+            clippy_passed: true,
+            timed_out: false,
+            fmt_checked: true,
+            fmt_passed: true,
+            summary: "The gate stands open.".to_string(),
+            detail: String::new(),
+        }
+    }
+
+    /// File the pending snippet action and deliver a
+    /// Full-tier verdict, as the shell's thread would.
+    fn file_and_pass(game: &mut Game) {
+        game.activate(El::FileSnippet);
+        assert!(
+            matches!(game.io, Some(IoRequest::RunSnippet { .. })),
+            "filing a snippet issues its gate run"
+        );
+        game.io = None;
+        game.on_snippet_result(full_snippet_report(), None);
+    }
+
+    /// Validation (chamber battle programme v2): while the
+    /// encounter stands, the chamber's layout is the battle's
+    /// — cards and action rows in the room, no station and
+    /// no seal — and once the room clears, the stations
+    /// return. Chamber 2's layout still stands on the panel,
+    /// unconverted.
     #[test]
-    fn case_layout_stands_in_the_room() {
+    fn battle_layout_stands_in_the_room() {
         let game = chamber_one();
         let els = layout(&game);
         for (el, rect) in &els {
@@ -18727,16 +19141,32 @@ mod menu_tests {
                 "{el:?} at {rect:?} reaches past the room's east wall"
             );
         }
+        assert!(els.contains(&(El::BattleWithdraw, geom::case_reset())));
+        assert!(els.contains(&(El::BattleTarget(0), geom::battle_monster(0))));
+        assert!(els.contains(&(El::BattleTarget(1), geom::battle_monster(1))));
+        assert!(els.contains(&(El::BattleAction(0, 0), geom::battle_action(0, 0))));
+        assert!(els.contains(&(El::BattleAction(1, 3), geom::battle_action(1, 3))));
         assert!(
-            els.iter().all(|(_, rect)| *rect != geom::case_slot()),
-            "the proof band states; it is not an element"
+            !els.iter()
+                .any(|(el, _)| matches!(el, El::HolderToggle(..) | El::Seal)),
+            "the stations are barred while the room is held"
         );
+        // The room cleared: the stations stand again.
+        let mut game = chamber_one();
+        game.expedition
+            .battles
+            .battle_mut(1, 0)
+            .expect("encounter")
+            .won = true;
+        let els = layout(&game);
         assert!(els.contains(&(El::Seal, geom::case_seal())));
         assert!(els.contains(&(El::ResetChamber, geom::case_reset())));
         assert!(els.contains(&(El::HolderToggle(0, 0), geom::case_holder_btn(0, 0))));
+        assert!(
+            !els.iter().any(|(el, _)| matches!(el, El::BattleAction(..))),
+            "the battle rows stand down once the room clears"
+        );
         // Chamber 2, unconverted: the panel geometry stands.
-        // (The chambers teach in order: the door bars until
-        // Chamber 1 stands repaired.)
         let mut game = Game::new();
         game.activate(El::Begin);
         game.expedition.chambers[0].state = ChamberState::Repaired;
@@ -18746,14 +19176,52 @@ mod menu_tests {
         assert!(els.contains(&(El::ResetChamber, rects::RESET_BTN)));
     }
 
-    /// Validation (chamber battle programme): the whole pilot
-    /// arc through the stations — toggles strike the case,
-    /// the toll completes it, the proof files, the room seal
-    /// repairs the chamber.
+    /// Adversarial (chamber battle programme v2): while the
+    /// room is held, the stations refuse — a toggle changes
+    /// nothing, the Prove verb is refused, and idle time
+    /// moves nothing at all (the fight is turn-based: a
+    /// still chamber is a still chamber).
     #[test]
-    fn case_arc_through_the_stations() {
+    fn battle_stations_barred_while_held() {
         let mut game = chamber_one();
-        // Solve the packing by toggling porters, as a player.
+        let before = game.expedition.chambers[0].work.assignments.clone();
+        game.activate(El::HolderToggle(0, 1));
+        assert_eq!(game.expedition.chambers[0].work.assignments, before);
+        assert_eq!(game.status_kind, StatusKind::Refusal);
+        game.activate(El::Chip(Verb::Prove));
+        assert_eq!(game.expedition.chambers[0].state, ChamberState::Unworked);
+        assert_eq!(game.status_kind, StatusKind::Refusal);
+        game.update(2.0);
+        let encounter = game.expedition.battle_state(1, 0).expect("encounter");
+        assert_eq!(encounter.monsters, [60, 40, 0]);
+        assert_eq!(encounter.round, 0);
+    }
+
+    /// Validation (chamber battle programme v2): the whole
+    /// arc — fight the room clear through filed snippets,
+    /// then perform the proof at the stations and seal the
+    /// repair, all through the Game API.
+    #[test]
+    fn battle_arc_fight_then_proof() {
+        let mut game = chamber_one();
+        // Round 1: the delver's strike, aimed at the Echo,
+        // files and lands Full with the clean bonus (55) —
+        // the Echo falls. The keeper's Audit, its target
+        // already fallen, retargets to the Holder (30).
+        game.activate(El::BattleTarget(1));
+        game.activate(El::BattleAction(0, 0));
+        assert_eq!(game.fight_edit(), Some((0, 0)));
+        file_and_pass(&mut game);
+        assert_eq!(game.fight_edit(), None, "the filing resolves the turn");
+        game.activate(El::BattleAction(1, 0));
+        file_and_pass(&mut game);
+        let encounter = game.expedition.battle_state(1, 0).expect("encounter");
+        assert_eq!(encounter.monsters, [30, 0, 0]);
+        // Round 2: the delver strikes again — the room clears.
+        game.activate(El::BattleAction(0, 0));
+        file_and_pass(&mut game);
+        assert!(!game.expedition.battle_standing(1, 0), "the room is clear");
+        // The proof, performed at the stations as ever.
         for item in 0..content::PACK_ITEMS.len() {
             for _ in 0..4 {
                 if game.expedition.c1_item_satisfied(item) {
@@ -18775,13 +19243,8 @@ mod menu_tests {
                 "item {item} solved"
             );
         }
-        // The toll: candidate 1 is the reconciled count.
         game.activate(El::PanelTab(1));
         game.activate(El::TollChoice(1));
-        let snap = game.case_snapshot(1, 0).expect("case snapshot");
-        assert_eq!(snap.ward, 0);
-        assert!(snap.broken, "the case breaks on the completed proof");
-        // File, arm, confirm — all at room geometry.
         game.activate(El::Chip(Verb::Prove));
         assert_eq!(game.expedition.chambers[0].state, ChamberState::Diagnosed);
         game.activate(El::Seal);
@@ -18791,20 +19254,35 @@ mod menu_tests {
         assert_eq!(game.expedition.chambers[0].state, ChamberState::Repaired);
     }
 
-    /// Adversarial (chamber battle programme): the case clock
-    /// does not tick for a player who only looks — beats begin
-    /// only once a judged act has engaged the case.
+    /// Validation (chamber battle programme v2): the
+    /// write-in opens on its scaffold, files under the
+    /// write-in's own id, and pays its read value — a
+    /// fourfold filing fells the Holder in one turn.
     #[test]
-    fn case_clock_waits_for_engagement() {
+    fn battle_write_in_flow() {
         let mut game = chamber_one();
-        game.update(2.0);
-        assert_eq!(game.case_snapshot(1, 0).expect("snapshot").tick, 0);
-        // Satisfy the Saw (clear its second porter): engaged.
-        game.activate(El::HolderToggle(0, 1));
-        assert!(game.expedition.c1_item_satisfied(0));
-        game.update(1.0);
-        let snap = game.case_snapshot(1, 0).expect("snapshot");
-        assert_eq!(snap.tick, 2, "two beats at BEAT_SECONDS");
-        assert_eq!(snap.advance, 2, "one advance per beat");
+        game.activate(El::BattleAction(0, 2));
+        assert_eq!(game.fight_edit(), Some((0, 2)));
+        assert_eq!(game.editor_text(), content::WRITE_IN_SCAFFOLD);
+        game.activate(El::FileSnippet);
+        match &game.io {
+            Some(IoRequest::RunSnippet { spec, .. }) => {
+                assert_eq!(*spec, crate::gate::SNIPPET_ID_WRITE_IN)
+            }
+            other => panic!("the write-in files its own gate run, got {other:?}"),
+        }
+        game.io = None;
+        game.on_snippet_result(full_snippet_report(), Some(400));
+        let encounter = game.expedition.battle_state(1, 0).expect("encounter");
+        assert_eq!(
+            encounter.monsters,
+            [0, 40, 0],
+            "200 damage fells the Holder"
+        );
+        assert_eq!(encounter.write_ins, [true, false]);
+        // The delver's write-in is spent for this fight.
+        game.activate(El::BattleAction(0, 2));
+        assert_eq!(game.fight_edit(), None);
+        assert_eq!(game.status_kind, StatusKind::Refusal);
     }
 }

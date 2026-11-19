@@ -65,6 +65,9 @@ pub struct App {
     gate_rx: Option<Receiver<GateReport>>,
     /// The in-flight lantern run's verdict channel.
     lantern_rx: Option<Receiver<LanternReport>>,
+    /// The in-flight snippet run's channel (chamber battle
+    /// programme v2): the verdict and the write-in's value.
+    snippet_rx: Option<Receiver<crate::gate::SnippetVerdict>>,
     /// The (screen, overlay) the scroll offset belongs to.
     scroll_owner: (
         std::mem::Discriminant<crate::game::Screen>,
@@ -91,6 +94,7 @@ impl App {
             foe_watch,
             gate_rx: None,
             lantern_rx: None,
+            snippet_rx: None,
             scroll_owner,
             quit: false,
         }
@@ -189,6 +193,20 @@ impl App {
                         let _ = sender.send(report);
                     });
                 }
+                IoRequest::RunSnippet { code, spec } => {
+                    let (sender, receiver) = std::sync::mpsc::channel();
+                    self.snippet_rx = Some(receiver);
+                    let root = platform::gate_scratch_root();
+                    std::thread::spawn(move || {
+                        let outcome = crate::gate::run_snippet_by_id(
+                            &root,
+                            &code,
+                            &GateLimits::default(),
+                            spec,
+                        );
+                        let _ = sender.send(outcome);
+                    });
+                }
                 IoRequest::RunLantern { kind, code } => {
                     let (sender, receiver) = std::sync::mpsc::channel();
                     self.lantern_rx = Some(receiver);
@@ -209,6 +227,9 @@ impl App {
         }
         if let Some(report) = poll_channel(&mut self.gate_rx) {
             self.game.on_gate_result(report);
+        }
+        if let Some((report, value)) = poll_channel(&mut self.snippet_rx) {
+            self.game.on_snippet_result(report, value);
         }
     }
 

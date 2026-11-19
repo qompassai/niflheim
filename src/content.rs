@@ -4086,40 +4086,480 @@ pub const FOE_BEHAVIOURS: [FoeBehaviour; 12] = [
     },
 ];
 
-/// Floor 1 Chamber 1's case row — the Issue Desk's flawed
-/// plan, personified (chamber battle programme, Owner ruling
-/// 2026-11-18; PROGRAMME.md §9). Nine elements — eight packing
-/// items and the toll — at ten ward apiece. The case presses
-/// gentler than its floor's FOE, per the programme's bound: one
-/// advance per beat, a twelve-point surge on a wrong act, ten
-/// poise per full advance. `foe_damage` is the case's strike
-/// when its advance fills; `reseal_on_surge` is 0 because a
-/// case's ward is derived from its proof's standing, which
-/// subsumes resealing (PROGRAMME.md §3.3).
-const CASE_BEHAVIOUR_F1C1: FoeBehaviour = FoeBehaviour {
-    posture: Posture::Examiner,
-    ward_max: 90,
-    advance_per_beat: 1,
-    advance_per_beat_phase2: 1,
-    surge: 12,
-    surge_phase2: 12,
-    foe_damage: 10,
-    case_strike: 10,
-    embolden_step: 1,
-    reseal_on_surge: 0,
+/// One chamber monster (chamber battle programme v2,
+/// PROGRAMME.md §1): a creature of the chamber's own failure
+/// class, with hit points and one attack. Monsters are not
+/// coders — the party's code is the weapon; a monster's whole
+/// vocabulary is its attack and its telegraphed intent.
+pub struct MonsterDef {
+    /// The monster's name.
+    pub name: &'static str,
+    /// What it is, in the chamber's own texture.
+    pub epithet: &'static str,
+    /// Hit points at full.
+    pub hp: u16,
+    /// The attack's name.
+    pub attack_name: &'static str,
+    /// Poise damage the attack deals (Dynamic; a verdict in
+    /// Judged).
+    pub attack: u16,
+}
+
+/// A chamber's encounter row: the monsters holding the room,
+/// and the fight log's authored opening.
+pub struct EncounterDef {
+    /// The monsters, in authored (acting) order. At most
+    /// `state::MAX_MONSTERS`.
+    pub monsters: &'static [MonsterDef],
+    /// The fight log's opening lines.
+    pub intro: &'static [&'static str],
+}
+
+/// Floor 1 Chamber 1's encounter — failure class #12, the
+/// Plank Promised Twice, with bodies: a holder who will not
+/// let go of what was given to another, and a tally that
+/// counts itself twice.
+const ENCOUNTER_F1C1: EncounterDef = EncounterDef {
+    monsters: &[
+        MonsterDef {
+            name: "The Second Holder",
+            epithet: "still gripping the saw that was given to another",
+            hp: 60,
+            attack_name: "Double Grip",
+            attack: 12,
+        },
+        MonsterDef {
+            name: "The Tallier's Echo",
+            epithet: "a copy that counts itself twice",
+            hp: 40,
+            attack_name: "Recount",
+            attack: 8,
+        },
+    ],
+    intro: &[
+        "The vault is held. The Second Holder grips a saw the plan already gave away, and the Tallier's Echo counts itself twice in the margin.",
+        "The Oathwarden steps down from her post to stand with you. While the room is held, its stations are barred.",
+    ],
 };
 
-/// A chamber's case row (chamber battle programme): the fight
-/// the chamber's proof is performed as, or `None` until the
+/// A chamber's encounter row (chamber battle programme v2):
+/// the monsters holding the chamber, or `None` until the
 /// chamber's rung authors its row. Floors and chambers are
 /// addressed as the state layer addresses them — floor
 /// 1-based, chamber 0-based.
-pub fn case_behaviour(floor: usize, chamber: usize) -> Option<&'static FoeBehaviour> {
+pub fn chamber_encounter(floor: usize, chamber: usize) -> Option<&'static EncounterDef> {
     match (floor, chamber) {
-        (1, 0) => Some(&CASE_BEHAVIOUR_F1C1),
+        (1, 0) => Some(&ENCOUNTER_F1C1),
         _ => None,
     }
 }
+
+/// One snippet action (PROGRAMME.md §3.1): a character's
+/// move, carrying its Rust snippet. The seeded draft is
+/// honest but flawed — it compiles, and stands below the top
+/// tier; editing it toward correctness and cleanliness is
+/// how the player makes the character stronger.
+pub struct SnippetActionDef {
+    /// The action's name.
+    pub name: &'static str,
+    /// What it does when it lands.
+    pub kind: crate::battle::ActionKind,
+    /// The effect at a Full-tier filing, before bonuses.
+    pub base: u16,
+    /// The seeded draft of the action's snippet.
+    pub scaffold: &'static str,
+    /// The brief the editor speaks when the action is chosen:
+    /// the contract in the fiction's words.
+    pub brief: &'static str,
+}
+
+/// Floor 1 Chamber 1's action sets, in slot order — the
+/// delver's strike, the delver's mend, the keeper's strike,
+/// the keeper's mend. The floor's lesson is ownership, and
+/// every contract is that lesson as a function.
+const ACTIONS_F1C1: [SnippetActionDef; 4] = [
+    SnippetActionDef {
+        name: "One Holder",
+        kind: crate::battle::ActionKind::Strike,
+        base: 40,
+        scaffold: F1C1_DELVER_STRIKE_SCAFFOLD,
+        brief: "One Holder — the delver's strike (base 40). The snippet names the \
+                items the plan promised to more than one holder: write \
+                promised_twice so it names exactly those, sorted. The cleaner \
+                the filing, the harder it lands.",
+    },
+    SnippetActionDef {
+        name: "Return to the Ledger",
+        kind: crate::battle::ActionKind::Mend,
+        base: 30,
+        scaffold: F1C1_DELVER_MEND_SCAFFOLD,
+        brief: "Return to the Ledger — the delver's mend (base 30). The snippet \
+                lists the loans whose term has run out by the given day, in the \
+                ledger's order: write due_back so nothing due is left standing \
+                out in the vault.",
+    },
+    SnippetActionDef {
+        name: "The Audit",
+        kind: crate::battle::ActionKind::Strike,
+        base: 30,
+        scaffold: F1C1_KEEPER_STRIKE_SCAFFOLD,
+        brief: "The Audit — the Oathwarden's strike (base 30). The snippet names \
+                the first column of the tallies that does not balance: write \
+                first_unbalanced so the audit stops at the first failure, not \
+                the last.",
+    },
+    SnippetActionDef {
+        name: "Copies Cost Nothing",
+        kind: crate::battle::ActionKind::Mend,
+        base: 40,
+        scaffold: F1C1_KEEPER_MEND_SCAFFOLD,
+        brief: "Copies Cost Nothing — the Oathwarden's mend (base 40). The \
+                snippet copies every request for a copiable thing, in order, \
+                duplicates and all: write copies_for so no requester is turned \
+                away for asking twice.",
+    },
+];
+
+/// A chamber's snippet action sets (chamber battle programme
+/// v2), in slot order [delver strike, delver mend, keeper
+/// strike, keeper mend], or `None` until the chamber's rung
+/// authors them.
+pub fn chamber_actions(floor: usize, chamber: usize) -> Option<&'static [SnippetActionDef; 4]> {
+    match (floor, chamber) {
+        (1, 0) => Some(&ACTIONS_F1C1),
+        _ => None,
+    }
+}
+
+/// The snippet gate's scratch manifest: a one-function
+/// library crate, the FOE gate's shape at chamber scale.
+/// Every snippet suite links against the lib name `snippet`.
+pub const SNIPPET_CARGO_TOML: &str = "\
+[package]
+name = \"chamber-snippet\"
+version = \"0.1.0\"
+edition = \"2024\"
+
+[workspace]
+
+[lib]
+name = \"snippet\"
+path = \"src/lib.rs\"
+";
+
+/// The write-in value run's manifest: the snippet as a
+/// library plus the harness binary that reads its value at
+/// the contract's power (PROGRAMME.md §4).
+pub const WRITE_IN_CARGO_TOML: &str = "\
+[package]
+name = \"chamber-write-in\"
+version = \"0.1.0\"
+edition = \"2024\"
+
+[workspace]
+
+[lib]
+name = \"write_in\"
+path = \"src/lib.rs\"
+
+[[bin]]
+name = \"write-in-value\"
+path = \"src/main.rs\"
+";
+
+/// The write-in's seeded draft: legal, modest, and visibly
+/// improvable — it carries its base and a tenth of the
+/// power, capped at the contract's ceiling.
+pub const WRITE_IN_SCAFFOLD: &str = "\
+pub fn improvise(power: u16) -> u16 {
+    100 + (power / 10).min(300)
+}
+";
+
+/// The write-in contract, spoken on its face when the
+/// write-in opens (PROGRAMME.md §4).
+pub const WRITE_IN_BRIEF: &str = "The write-in — your own snippet, once per character per \
+     fight. Write improvise(power) to return the percentage of the base 50 \
+     your blow or mend should carry. It must return at least 100 at the \
+     honest powers, it must never panic, and the vault honours at most \
+     fourfold: a return past 400, anywhere, and the ledger refuses the \
+     whole filing — and a refused write-in answers back.";
+
+/// The delver's strike snippet, seeded flawed: it counts
+/// promises, not holders — an item listed twice for the same
+/// holder is named as promised twice, and the contract's
+/// adversarial cases catch it.
+pub const F1C1_DELVER_STRIKE_SCAFFOLD: &str = "\
+use std::collections::HashMap;
+
+pub fn promised_twice(plan: &[(u32, u32)]) -> Vec<u32> {
+    let mut counts: HashMap<u32, u32> = HashMap::new();
+    for &(item, _) in plan {
+        *counts.entry(item).or_default() += 1;
+    }
+    let mut items: Vec<u32> = counts
+        .iter()
+        .filter(|(_, count)| **count > 1)
+        .map(|(&item, _)| item)
+        .collect();
+    items.sort_unstable();
+    items
+}
+";
+
+/// One Holder's hidden contract suite: half validation,
+/// half adversarial, in the estate's standing split.
+pub const F1C1_DELVER_STRIKE_TESTS: &str = "\
+use snippet::promised_twice;
+
+#[test]
+fn empty_plan_promises_nothing_twice() {
+    assert!(promised_twice(&[]).is_empty());
+}
+
+#[test]
+fn one_holder_per_item_is_a_clean_plan() {
+    assert!(promised_twice(&[(1, 10), (2, 11), (3, 10)]).is_empty());
+}
+
+#[test]
+fn an_item_with_two_holders_is_named() {
+    assert_eq!(promised_twice(&[(1, 10), (2, 11), (1, 12)]), vec![1]);
+}
+
+#[test]
+fn the_names_come_back_sorted() {
+    assert_eq!(
+        promised_twice(&[(9, 1), (3, 1), (9, 2), (3, 2), (7, 1)]),
+        vec![3, 9]
+    );
+}
+
+#[test]
+fn the_same_holder_twice_is_not_two_holders() {
+    assert!(promised_twice(&[(1, 10), (1, 10), (1, 10)]).is_empty());
+}
+
+#[test]
+fn three_holders_still_name_the_item_once() {
+    assert_eq!(promised_twice(&[(4, 1), (4, 2), (4, 3)]), vec![4]);
+}
+
+#[test]
+fn a_long_plan_counts_every_item() {
+    let mut plan = Vec::new();
+    for i in 0..200 {
+        plan.push((i, 1));
+    }
+    for i in (0..200).step_by(2) {
+        plan.push((i, 2));
+    }
+    let named = promised_twice(&plan);
+    assert_eq!(named.len(), 100);
+    assert_eq!(named[0], 0);
+    assert_eq!(named[99], 198);
+}
+";
+
+/// The delver's mend snippet, seeded flawed: a loan due
+/// today is left standing out (a strict `<` where the
+/// contract says the term has run out), and a return day
+/// that cannot be counted overflows instead of being set
+/// aside.
+pub const F1C1_DELVER_MEND_SCAFFOLD: &str = "\
+pub fn due_back(loans: &[(u32, u32, u32)], day: u32) -> Vec<u32> {
+    let mut due = Vec::new();
+    for &(item, lent_day, term) in loans {
+        if lent_day + term < day {
+            due.push(item);
+        }
+    }
+    due
+}
+";
+
+/// Return to the Ledger's hidden contract suite.
+pub const F1C1_DELVER_MEND_TESTS: &str = "\
+use snippet::due_back;
+
+#[test]
+fn nothing_lent_nothing_due() {
+    assert!(due_back(&[], 10).is_empty());
+}
+
+#[test]
+fn a_loan_inside_its_term_is_not_due() {
+    assert!(due_back(&[(1, 5, 10)], 10).is_empty());
+}
+
+#[test]
+fn a_loan_whose_term_ran_out_is_due() {
+    assert_eq!(due_back(&[(1, 5, 3)], 10), vec![1]);
+}
+
+#[test]
+fn a_loan_due_today_is_due() {
+    assert_eq!(due_back(&[(1, 5, 5)], 10), vec![1]);
+}
+
+#[test]
+fn the_due_stand_in_the_ledgers_order() {
+    assert_eq!(due_back(&[(9, 0, 1), (2, 0, 1), (7, 0, 90)], 10), vec![9, 2]);
+}
+
+#[test]
+fn an_uncountable_return_day_is_not_due() {
+    assert!(due_back(&[(1, u32::MAX, 5)], u32::MAX).is_empty());
+}
+
+#[test]
+fn day_zero_brings_back_only_what_was_due_then() {
+    assert_eq!(due_back(&[(1, 0, 0), (2, 0, 1)], 0), vec![1]);
+}
+";
+
+/// The keeper's strike snippet, seeded flawed: the audit
+/// walks the whole ledger and names the last unbalanced
+/// column, not the first.
+pub const F1C1_KEEPER_STRIKE_SCAFFOLD: &str = "\
+pub fn first_unbalanced(columns: &[&[i64]]) -> Option<usize> {
+    let mut found = None;
+    for (index, column) in columns.iter().enumerate() {
+        let sum: i128 = column.iter().map(|&entry| i128::from(entry)).sum();
+        if sum != 0 {
+            found = Some(index);
+        }
+    }
+    found
+}
+";
+
+/// The Audit's hidden contract suite.
+pub const F1C1_KEEPER_STRIKE_TESTS: &str = "\
+use snippet::first_unbalanced;
+
+#[test]
+fn no_columns_balance_vacuously() {
+    assert_eq!(first_unbalanced(&[]), None);
+}
+
+#[test]
+fn balanced_columns_pass() {
+    assert_eq!(first_unbalanced(&[&[1, -1], &[2, -2, 0]]), None);
+}
+
+#[test]
+fn the_first_unbalanced_column_is_named() {
+    assert_eq!(first_unbalanced(&[&[1, -1], &[5], &[9]]), Some(1));
+}
+
+#[test]
+fn an_empty_column_balances() {
+    assert_eq!(first_unbalanced(&[&[], &[3]]), Some(1));
+}
+
+#[test]
+fn vast_entries_sum_without_overflow() {
+    assert_eq!(first_unbalanced(&[&[i64::MAX, i64::MIN]]), Some(0));
+    assert_eq!(first_unbalanced(&[&[i64::MAX, i64::MIN, 1]]), None);
+}
+
+#[test]
+fn a_single_tall_column_is_checked_whole() {
+    let col: Vec<i64> = (0..1000)
+        .map(|i| if i % 2 == 0 { 1 } else { -1 })
+        .collect();
+    assert_eq!(first_unbalanced(&[&col]), None);
+}
+";
+
+/// The keeper's mend snippet, seeded flawed: each thing is
+/// copied once, however many asked — the second requester
+/// for the same tally is turned away.
+pub const F1C1_KEEPER_MEND_SCAFFOLD: &str = "\
+use std::collections::HashSet;
+
+pub fn copies_for(requests: &[u32], copiable: &[u32]) -> Vec<u32> {
+    let copiable: HashSet<u32> = copiable.iter().copied().collect();
+    let mut made: HashSet<u32> = HashSet::new();
+    let mut copies = Vec::new();
+    for &item in requests {
+        if copiable.contains(&item) && made.insert(item) {
+            copies.push(item);
+        }
+    }
+    copies
+}
+";
+
+/// Copies Cost Nothing's hidden contract suite.
+pub const F1C1_KEEPER_MEND_TESTS: &str = "\
+use snippet::copies_for;
+
+#[test]
+fn no_requests_no_copies() {
+    assert!(copies_for(&[], &[1, 2]).is_empty());
+}
+
+#[test]
+fn an_uncopiable_request_is_refused() {
+    assert!(copies_for(&[9], &[1, 2]).is_empty());
+}
+
+#[test]
+fn a_copiable_request_is_copied() {
+    assert_eq!(copies_for(&[2], &[1, 2]), vec![2]);
+}
+
+#[test]
+fn two_requests_for_one_thing_make_two_copies() {
+    assert_eq!(copies_for(&[2, 2], &[2]), vec![2, 2]);
+}
+
+#[test]
+fn copies_stand_in_request_order() {
+    assert_eq!(copies_for(&[3, 1, 2], &[1, 2, 3]), vec![3, 1, 2]);
+}
+
+#[test]
+fn nothing_copiable_means_no_copies() {
+    assert!(copies_for(&[1, 2, 3], &[]).is_empty());
+}
+
+#[test]
+fn a_thousand_requests_are_all_copied() {
+    let requests = vec![7u32; 1000];
+    assert_eq!(copies_for(&requests, &[7]).len(), 1000);
+}
+";
+
+/// The write-in's hidden property suite (PROGRAMME.md §4):
+/// the base always carried, the fourfold ceiling everywhere,
+/// and no power — honest or adversarial — panics it.
+pub const WRITE_IN_TESTS: &str = "\
+use snippet::improvise;
+
+#[test]
+fn the_write_in_always_carries_at_least_its_base() {
+    for power in [0u16, 1, 10, 25, 50] {
+        assert!(improvise(power) >= 100, \"power {power}\");
+    }
+}
+
+#[test]
+fn the_vault_honours_at_most_fourfold() {
+    for power in [0u16, 1, 10, 25, 50, 100, 1000, u16::MAX] {
+        assert!(improvise(power) <= 400, \"power {power}\");
+    }
+}
+
+#[test]
+fn no_power_panics_the_write_in() {
+    for power in [0u16, 1, 2, 255, 256, 4096, u16::MAX] {
+        let _ = improvise(power);
+    }
+}
+";
 
 /// The staff's issue-rule card, as the repair rewrites it:
 /// three lines, three phrasings each, exactly one checkable

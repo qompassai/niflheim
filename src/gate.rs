@@ -756,6 +756,182 @@ pub fn run_gate3(scratch_root: &Path, player_code: &str, limits: &GateLimits) ->
     report
 }
 
+/// A snippet action's furniture (chamber battle programme
+/// v2, PROGRAMME.md §3.2): the action's hidden contract
+/// suite and its name as the fiction speaks it. The manifest
+/// is the shared snippet manifest — the gate's shape at
+/// chamber scale.
+pub struct SnippetSpec {
+    /// The hidden contract suite's source.
+    pub tests: &'static str,
+    /// The action under judgement ("One Holder", …).
+    pub artifact: &'static str,
+}
+
+/// Floor 1 Chamber 1's snippet suites, in filing-id order:
+/// the delver's strike, the delver's mend, the keeper's
+/// strike, the keeper's mend. The write-in files under its
+/// own runner below.
+const SNIPPET_SPECS: [SnippetSpec; 4] = [
+    SnippetSpec {
+        tests: crate::content::F1C1_DELVER_STRIKE_TESTS,
+        artifact: "One Holder",
+    },
+    SnippetSpec {
+        tests: crate::content::F1C1_DELVER_MEND_TESTS,
+        artifact: "Return to the Ledger",
+    },
+    SnippetSpec {
+        tests: crate::content::F1C1_KEEPER_STRIKE_TESTS,
+        artifact: "The Audit",
+    },
+    SnippetSpec {
+        tests: crate::content::F1C1_KEEPER_MEND_TESTS,
+        artifact: "Copies Cost Nothing",
+    },
+];
+
+/// The write-in's suite (PROGRAMME.md §4).
+const WRITE_IN_SPEC: SnippetSpec = SnippetSpec {
+    tests: crate::content::WRITE_IN_TESTS,
+    artifact: "write-in",
+};
+
+/// The write-in filing's id: the four authored actions file
+/// as 0..=3, the write-in as 4.
+pub const SNIPPET_ID_WRITE_IN: u8 = 4;
+
+/// Run one snippet action's gate: the draft judged by its
+/// contract suite, then the clippy lanterns, then the
+/// format lantern — the dialect's three standing checks, as
+/// the Release's gate runs them (suite and clippy in the
+/// project, format by `fmt_verdict` on the draft itself).
+pub fn run_snippet(
+    scratch_root: &Path,
+    player_code: &str,
+    limits: &GateLimits,
+    spec: &SnippetSpec,
+) -> GateReport {
+    let gate_spec = GateSpec {
+        cargo_toml: crate::content::SNIPPET_CARGO_TOML,
+        tests: spec.tests,
+        artifact: spec.artifact,
+    };
+    let mut report = run_gate_spec(scratch_root, player_code, limits, &gate_spec);
+    report.fmt_checked = true;
+    report.fmt_passed = fmt_verdict(scratch_root, player_code, limits);
+    if report.tests_passed && report.clippy_passed && !report.fmt_passed {
+        report.summary = "The gate refuses on the format lantern: the tests pass and \
+             clippy burns green, but the snippet as written is not the snippet \
+             rustfmt would leave. The gate record holds its words."
+            .to_string();
+    }
+    report
+}
+
+/// A write-in filing's outcome: the gate's verdict on the
+/// snippet, and — when the filing stood at all — the value
+/// read at the contract's power.
+pub struct WriteInOutcome {
+    /// The verdict (suite, clippy, format).
+    pub report: GateReport,
+    /// `improvise(WRITE_IN_POWER)` from a bounded value run;
+    /// `None` when the filing never stood or the value run
+    /// itself failed (a panic, a timeout, no clean print).
+    pub value: Option<u16>,
+}
+
+/// Run a write-in filing (PROGRAMME.md §4): the property
+/// suite and lanterns first; the value run only for a filing
+/// whose tests stood — a refused snippet is never executed
+/// a second time.
+pub fn run_write_in(scratch_root: &Path, player_code: &str, limits: &GateLimits) -> WriteInOutcome {
+    let report = run_snippet(scratch_root, player_code, limits, &WRITE_IN_SPEC);
+    let value = if report.tests_run > 0 && !report.timed_out {
+        write_in_value(scratch_root, player_code, limits)
+    } else {
+        None
+    };
+    WriteInOutcome { report, value }
+}
+
+/// Read the write-in's value: assemble the snippet as a
+/// library beside a harness `main` that prints
+/// `improvise(WRITE_IN_POWER)`, run it bounded, and parse
+/// the printed line. The harness runs the player's code the
+/// same way the suite does — inside the scratch project's
+/// OS bounds, never in the game's process.
+fn write_in_value(scratch_root: &Path, player_code: &str, limits: &GateLimits) -> Option<u16> {
+    if player_code.len() > MAX_PLAYER_CODE_BYTES {
+        return None;
+    }
+    let project = claim_scratch(scratch_root).ok()?;
+    let harness = format!(
+        "fn main() {{ println!(\"{{}}\", write_in::improvise({})); }}",
+        crate::battle::WRITE_IN_POWER
+    );
+    let assembled = (|| -> std::io::Result<()> {
+        std::fs::create_dir_all(project.join("src"))?;
+        std::fs::write(
+            project.join("Cargo.toml"),
+            crate::content::WRITE_IN_CARGO_TOML,
+        )?;
+        let lib = format!("#![forbid(unsafe_code)]\n{player_code}");
+        std::fs::write(project.join("src/lib.rs"), lib)?;
+        std::fs::write(project.join("src/main.rs"), harness)?;
+        Ok(())
+    })();
+    let value = assembled.ok().and_then(|()| {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+        let run = run_bounded(&cargo, &["run", "--offline", "--quiet"], &project, limits).ok()?;
+        if run.timed_out || run.exit_code != Some(0) {
+            return None;
+        }
+        run.stdout
+            .lines()
+            .rev()
+            .find_map(|line| line.trim().parse::<u16>().ok())
+    });
+    let _ = std::fs::remove_dir_all(&project);
+    value
+}
+
+/// What a serviced snippet run hands back: the gate's
+/// verdict and, for the write-in, the value read at the
+/// probe power.
+pub type SnippetVerdict = (GateReport, Option<u16>);
+
+/// File a snippet by its programme id (the shells' one entry
+/// point): ids 0..=3 are the authored actions, id 4 the
+/// write-in. Returns the verdict and, for the write-in, the
+/// value read at the contract's power.
+pub fn run_snippet_by_id(
+    scratch_root: &Path,
+    player_code: &str,
+    limits: &GateLimits,
+    id: u8,
+) -> SnippetVerdict {
+    match id {
+        0..=3 => (
+            run_snippet(
+                scratch_root,
+                player_code,
+                limits,
+                &SNIPPET_SPECS[id as usize],
+            ),
+            None,
+        ),
+        SNIPPET_ID_WRITE_IN => {
+            let outcome = run_write_in(scratch_root, player_code, limits);
+            (outcome.report, outcome.value)
+        }
+        _ => (
+            GateReport::refused(format!("The vault knows no snippet filing {id}.")),
+            None,
+        ),
+    }
+}
+
 /// The format lantern's verdict on a draft: rustfmt, bounded,
 /// asked only whether the draft as written is the draft it
 /// would leave.

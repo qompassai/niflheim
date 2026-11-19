@@ -164,6 +164,12 @@ struct GateChannel(std::sync::Mutex<Option<Receiver<GateReport>>>);
 #[derive(Resource, Default)]
 struct LanternChannel(std::sync::Mutex<Option<Receiver<crate::gate::LanternReport>>>);
 
+/// The in-flight snippet run's result channel (chamber
+/// battle programme v2): the verdict and, for a write-in,
+/// the value read at the contract's power.
+#[derive(Resource, Default)]
+struct SnippetChannel(std::sync::Mutex<Option<Receiver<crate::gate::SnippetVerdict>>>);
+
 /// Whether a touch contact is currently down (mouse/touch arbiter).
 #[derive(Resource, Default)]
 struct TouchActive(bool);
@@ -215,6 +221,7 @@ pub fn run_app() {
         .insert_resource(TouchActive::default())
         .insert_resource(GateChannel::default())
         .insert_resource(LanternChannel::default())
+        .insert_resource(SnippetChannel::default())
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -643,6 +650,7 @@ fn io_system(
     mut game: ResMut<GameRes>,
     gate_channel: ResMut<GateChannel>,
     lantern_channel: ResMut<LanternChannel>,
+    snippet_channel: ResMut<SnippetChannel>,
 ) {
     let game = &mut game.0;
     while let Some(request) = game.io.take() {
@@ -720,6 +728,27 @@ fn io_system(
                     let _ = sender.send(report);
                 });
             }
+            IoRequest::RunSnippet { code, spec } => {
+                let (sender, receiver): (
+                    Sender<crate::gate::SnippetVerdict>,
+                    Receiver<crate::gate::SnippetVerdict>,
+                ) = std::sync::mpsc::channel();
+                *snippet_channel
+                    .0
+                    .lock()
+                    .unwrap_or_else(|poison| poison.into_inner()) = Some(receiver);
+                let root = platform::gate_scratch_root();
+                platform::log_line("snippet_run_started".to_string());
+                std::thread::spawn(move || {
+                    let outcome = crate::gate::run_snippet_by_id(
+                        &root,
+                        &code,
+                        &crate::gate::GateLimits::default(),
+                        spec,
+                    );
+                    let _ = sender.send(outcome);
+                });
+            }
             IoRequest::RunLantern { kind, code } => {
                 let (sender, receiver): (
                     Sender<crate::gate::LanternReport>,
@@ -779,6 +808,24 @@ fn io_system(
     if let Some(report) = finished {
         platform::log_line(format!("gate_run_finished passed={}", report.passed()));
         game.on_gate_result(report);
+    }
+
+    let snippet_finished = {
+        let mut slot = snippet_channel
+            .0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        match slot.as_ref().map(|receiver| receiver.try_recv()) {
+            Some(Ok(outcome)) => {
+                *slot = None;
+                Some(outcome)
+            }
+            _ => None,
+        }
+    };
+    if let Some((report, value)) = snippet_finished {
+        platform::log_line(format!("snippet_run_finished passed={}", report.passed()));
+        game.on_snippet_result(report, value);
     }
 }
 
@@ -6769,6 +6816,14 @@ fn build_case_chamber(
         Justify::Left,
         fonts,
     );
+    if game.expedition.battle_standing(1, 0) {
+        // The room is held (chamber battle programme v2):
+        // the fight stands in the room, and the proof's
+        // stations wait behind it.
+        build_battle_c1(commands, game, pal, fonts, stage);
+        build_status_line(commands, game, pal, fonts, stage);
+        return;
+    }
     spawn_case_button(
         commands,
         stage,
@@ -6801,6 +6856,303 @@ fn build_case_chamber(
     build_status_line(commands, game, pal, fonts, stage);
 }
 
+/// Floor 1 Chamber 1 held (chamber battle programme v2):
+/// the turn-based fight standing in the room — the monster
+/// cards on the west floor with their intents, the party's
+/// cards below them, the battle band with the round and the
+/// fight's story, and the two action rows on the south
+/// floor. No panel is drawn; the proof's stations return
+/// when the room clears (see `build_case_chamber`).
+fn build_battle_c1(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
+    let def = crate::content::chamber_encounter(1, 0).expect("the pilot row");
+    let encounter = game
+        .expedition
+        .battle_state(1, 0)
+        .expect("the pilot encounter");
+    let intents = game.expedition.battle_intents(1, 0);
+    let judged = game.expedition.settings.combat_mode == crate::core::CombatMode::Judged;
+    spawn_case_button(
+        commands,
+        stage,
+        geom::case_reset(),
+        "Withdraw",
+        pal,
+        CaseBtn {
+            active: false,
+            size: 15.0,
+        },
+        fonts,
+    );
+    // The monsters, standing in the room.
+    for (index, monster) in def.monsters.iter().enumerate() {
+        let rect = geom::battle_monster(index);
+        let hp = encounter.monsters[index];
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.plate),
+            Some((2.0, pal.plate_edge)),
+            0.0,
+        );
+        if game.fight_monster() == index && hp > 0 {
+            spawn_box(commands, stage, rect, None, Some((3.0, pal.accent)), 0.0);
+        }
+        spawn_text(
+            commands,
+            stage,
+            rect.x + 12.0,
+            rect.y + 8.0,
+            Some(rect.w - 24.0),
+            monster.name,
+            15.0,
+            true,
+            if hp > 0 { pal.paper_ink } else { pal.paper_dim },
+            Justify::Left,
+            fonts,
+        );
+        if hp == 0 {
+            spawn_text(
+                commands,
+                stage,
+                rect.x + 12.0,
+                rect.y + 34.0,
+                Some(rect.w - 24.0),
+                "Fallen. The room is that much clearer.",
+                11.5,
+                false,
+                pal.paper_dim,
+                Justify::Left,
+                fonts,
+            );
+            continue;
+        }
+        spawn_text(
+            commands,
+            stage,
+            rect.x + 12.0,
+            rect.y + 32.0,
+            Some(rect.w - 24.0),
+            monster.epithet,
+            11.5,
+            false,
+            pal.paper_dim,
+            Justify::Left,
+            fonts,
+        );
+        // The hit-point track: the number stands in text
+        // beside it (never colour alone).
+        let track = Rect::new(rect.x + 12.0, rect.y + 58.0, rect.w - 110.0, 10.0);
+        spawn_box(commands, stage, track, Some(pal.bg), None, 0.0);
+        let filled = track.w * f32::from(hp) / f32::from(monster.hp.max(1));
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(track.x, track.y, filled, track.h),
+            Some(pal.bad),
+            None,
+            0.0,
+        );
+        spawn_text(
+            commands,
+            stage,
+            track.x + track.w + 8.0,
+            rect.y + 54.0,
+            None,
+            &format!("HP {hp} / {}", monster.hp),
+            11.5,
+            true,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+        let (target, damage) = intents.get(index).copied().unwrap_or((0, 0));
+        let intent = if judged {
+            format!(
+                "Intent: {} on {} — a verdict in Judged.",
+                monster.attack_name,
+                crate::state::battle_actor_name(1, target)
+            )
+        } else {
+            format!(
+                "Intent: {} on {} for {damage}.",
+                monster.attack_name,
+                crate::state::battle_actor_name(1, target)
+            )
+        };
+        spawn_text(
+            commands,
+            stage,
+            rect.x + 12.0,
+            rect.y + 78.0,
+            Some(rect.w - 24.0),
+            &intent,
+            11.5,
+            false,
+            pal.paper_bad,
+            Justify::Left,
+            fonts,
+        );
+    }
+    // The party, below the monsters.
+    for actor in 0..crate::state::PARTY_SIZE {
+        let rect = geom::battle_party(actor);
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.plate),
+            Some((2.0, pal.plate_edge)),
+            0.0,
+        );
+        if game.fight_ally() == actor {
+            spawn_box(commands, stage, rect, None, Some((3.0, pal.accent)), 0.0);
+        }
+        let poise = encounter.poise[actor];
+        let standing = if poise == 0 {
+            "fallen"
+        } else if encounter.acted[actor] {
+            "has acted"
+        } else {
+            "to act"
+        };
+        spawn_text(
+            commands,
+            stage,
+            rect.x + 12.0,
+            rect.y + 7.0,
+            Some(rect.w - 24.0),
+            &format!("{} — {standing}", crate::state::battle_actor_name(1, actor)),
+            13.5,
+            true,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+        let track = Rect::new(rect.x + 12.0, rect.y + 34.0, rect.w - 110.0, 9.0);
+        spawn_box(commands, stage, track, Some(pal.bg), None, 0.0);
+        let filled = track.w * f32::from(poise) / f32::from(crate::battle::POISE_MAX);
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(track.x, track.y, filled, track.h),
+            Some(pal.good),
+            None,
+            0.0,
+        );
+        spawn_text(
+            commands,
+            stage,
+            track.x + track.w + 8.0,
+            rect.y + 30.0,
+            None,
+            &format!("Poise {poise}"),
+            11.5,
+            true,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+    }
+    // The battle band: the round, and the fight's story.
+    let band = geom::battle_band();
+    spawn_box(
+        commands,
+        stage,
+        band,
+        Some(pal.plate),
+        Some((2.0, pal.plate_edge)),
+        0.0,
+    );
+    spawn_text(
+        commands,
+        stage,
+        band.x + 12.0,
+        band.y + 8.0,
+        Some(band.w - 24.0),
+        &format!("Round {}", encounter.round + 1),
+        13.5,
+        true,
+        pal.paper_ink,
+        Justify::Left,
+        fonts,
+    );
+    let tail: Vec<&String> = encounter.log.iter().rev().take(4).collect();
+    for (row, line) in tail.iter().rev().enumerate() {
+        // One display line per entry: the band is a ticker;
+        // the full text lives on the Log tab.
+        let shown: String = if line.chars().count() > 58 {
+            let mut cut: String = line.chars().take(57).collect();
+            cut.push('…');
+            cut
+        } else {
+            (*line).clone()
+        };
+        spawn_text(
+            commands,
+            stage,
+            band.x + 12.0,
+            band.y + 32.0 + row as f32 * 21.0,
+            Some(band.w - 24.0),
+            &shown,
+            11.5,
+            false,
+            pal.paper_dim,
+            Justify::Left,
+            fonts,
+        );
+    }
+    // The action rows: one per character, on the south floor.
+    let actions = crate::content::chamber_actions(1, 0).expect("the pilot actions");
+    for actor in 0..crate::state::PARTY_SIZE {
+        let label = geom::battle_action_label(actor);
+        let state_word = if encounter.poise[actor] == 0 {
+            "fallen"
+        } else if encounter.acted[actor] {
+            "has acted"
+        } else {
+            "to act"
+        };
+        spawn_text(
+            commands,
+            stage,
+            label.x,
+            label.y,
+            Some(label.w),
+            &format!(
+                "{} — {state_word}",
+                crate::state::battle_actor_name(1, actor)
+            ),
+            13.0,
+            true,
+            pal.paper_ink,
+            Justify::Left,
+            fonts,
+        );
+        for kind in 0..4usize {
+            let name = match kind {
+                0 => actions[actor * 2].name,
+                1 => actions[actor * 2 + 1].name,
+                2 => "Write in",
+                _ => "Hold",
+            };
+            let live = game.expedition.battle_may_act(1, 0, actor)
+                && !(kind == 2 && encounter.write_ins[actor]);
+            spawn_case_button(
+                commands,
+                stage,
+                geom::battle_action(actor, kind),
+                name,
+                pal,
+                CaseBtn {
+                    active: live,
+                    size: 13.5,
+                },
+                fonts,
+            );
+        }
+    }
+}
 /// The case's proof band: the desk's wants on the room's
 /// south wall, in the proof slot's own three states.
 fn build_case_slot(
@@ -14104,7 +14456,9 @@ fn build_editor(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         64.0,
         62.0,
         None,
-        if game.screen == Screen::Floor2Foe {
+        if game.fight_edit().is_some() {
+            "A snippet action — in your own hand"
+        } else if game.screen == Screen::Floor2Foe {
             "The Admission Desk — in your own hand"
         } else {
             "The Interner's Hoard — in your own hand"
@@ -14115,7 +14469,14 @@ fn build_editor(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         Justify::Left,
         fonts,
     );
-    let verdict = if game.gate_running {
+    let verdict = if game.fight_edit().is_some() {
+        if game.snippet_running() {
+            "The gate is running: cargo test first, then the clippy lanterns…".to_string()
+        } else {
+            "No verdict yet. The scaffold stands unfinished — mend it, then file the action."
+                .to_string()
+        }
+    } else if game.gate_running {
         "The gate is running: cargo test first, then the clippy lanterns…".to_string()
     } else if let Some(record) = game.gate_record() {
         record.to_string()
@@ -14255,7 +14616,13 @@ fn build_editor(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         commands,
         stage,
         RUN_GATE,
-        if game.gate_running {
+        if game.fight_edit().is_some() {
+            if game.snippet_running() {
+                "The gate is running…"
+            } else {
+                "File the action"
+            }
+        } else if game.gate_running {
             "The gate is running…"
         } else {
             "Run the gate"
