@@ -51,6 +51,29 @@ struct Fonts {
     mono: Handle<Font>,
 }
 
+/// The adopted presentation art (T2): the Delver's two anchors, the
+/// Oathwarden's N1a portrait, and the Stratum I vista (N2b). Hashes
+/// of record live in `assets/art/PROVENANCE.md`.
+#[derive(Resource)]
+struct Art {
+    delver_female: Handle<Image>,
+    delver_male: Handle<Image>,
+    oathwarden: Handle<Image>,
+    vista: Handle<Image>,
+}
+
+impl Art {
+    /// The portrait handle for a presentation speaker.
+    fn portrait(&self, speaker: crate::present::Speaker) -> Handle<Image> {
+        use crate::present::{Anchor, Speaker};
+        match speaker {
+            Speaker::Delver(Anchor::Female) => self.delver_female.clone(),
+            Speaker::Delver(Anchor::Male) => self.delver_male.clone(),
+            Speaker::Oathwarden => self.oathwarden.clone(),
+        }
+    }
+}
+
 /// The fixed 1280x800 stage node.
 #[derive(Resource)]
 struct Stage(pub Entity);
@@ -146,6 +169,12 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         regular,
         bold,
         mono,
+    });
+    commands.insert_resource(Art {
+        delver_female: asset_server.load("art/delver_female.png"),
+        delver_male: asset_server.load("art/delver_male.png"),
+        oathwarden: asset_server.load("art/oathwarden.png"),
+        vista: asset_server.load("art/vista_stratum1.png"),
     });
     let pal = palette(false);
     let stage = commands
@@ -960,6 +989,7 @@ fn rebuild_ui(
     mut commands: Commands,
     game: Res<GameRes>,
     fonts: Option<Res<Fonts>>,
+    art: Option<Res<Art>>,
     stage: Option<Res<Stage>>,
     children: Query<&Children>,
     dynamic: Query<Entity, With<DynNode>>,
@@ -976,7 +1006,14 @@ fn rebuild_ui(
         return;
     }
     last.0 = Some(fp);
-    rebuild_now(&mut commands, &game.0, &fonts, stage_box, &dynamic);
+    rebuild_now(
+        &mut commands,
+        &game.0,
+        &fonts,
+        art.as_deref(),
+        stage_box,
+        &dynamic,
+    );
     if !metrics.floor_done
         && let Some(at) = metrics.floor_at
         && game.0.screen != Screen::Title
@@ -991,6 +1028,7 @@ fn rebuild_now(
     commands: &mut Commands,
     game: &Game,
     fonts: &Fonts,
+    art: Option<&Art>,
     stage: Entity,
     dynamic: &Query<Entity, With<DynNode>>,
 ) {
@@ -1052,6 +1090,9 @@ fn rebuild_now(
         Screen::Foe => build_foe(commands, game, &pal, fonts, stage),
         Screen::Floor2Foe => build_foe2(commands, game, &pal, fonts, stage),
     }
+    if let (Some(presentation), Some(art)) = (game.presentation(), art) {
+        build_presentation(commands, game, presentation, &pal, fonts, art, stage);
+    }
     match game.overlay {
         Overlay::None => {}
         Overlay::Reading(kind) => build_reading(commands, game, &pal, fonts, stage, kind),
@@ -1063,6 +1104,172 @@ fn rebuild_now(
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
     }
     build_focus(commands, game, &pal, stage);
+}
+
+/// Spawn an image plate in design coordinates. In high-contrast
+/// mode the plate is dimmed toward the background, so bright art
+/// cannot undercut the contrast the setting promises.
+fn spawn_image(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    pal: &Pal,
+) -> Entity {
+    let mut node = ImageNode::new(image);
+    if pal.bg == Color::srgb_u8(0, 0, 0) {
+        node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
+    }
+    commands
+        .spawn((box_node(rect), DynNode, ChildOf(parent), node))
+        .id()
+}
+
+/// Spawn a framed image plate: an edge-bordered backing box with
+/// the image inset on it — the shell's plate idiom (the art bible's
+/// declared frame: art carries a frame drawn by code).
+fn spawn_plate(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    pal: &Pal,
+) -> Entity {
+    spawn_box(
+        commands,
+        parent,
+        Rect::new(rect.x - 5.0, rect.y - 5.0, rect.w + 10.0, rect.h + 10.0),
+        Some(pal.panel),
+        Some((2.0, pal.edge)),
+        0.0,
+    );
+    spawn_image(commands, parent, rect, image, pal)
+}
+
+/// The presentation surface (T2): portrait + menu over the living
+/// world view. The room stays; over it, the vista plate, the
+/// speaker's framed portrait (shifted inside its plate by the face's
+/// gaze framing; the blink's lid band as the declared construction
+/// treatment), and the declared menu plate — speaker, line, and
+/// bracketed verb rows (N3a's declared-plate finish).
+#[allow(clippy::too_many_arguments)]
+fn build_presentation(
+    commands: &mut Commands,
+    game: &Game,
+    presentation: &crate::game::Presentation,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &Art,
+    stage: Entity,
+) {
+    use crate::present;
+    spawn_plate(commands, stage, present::VISTA_RECT, art.vista.clone(), pal);
+    let (dx, dy) = presentation.face.framing_offset();
+    let portrait = Rect::new(
+        present::PORTRAIT_RECT.x + dx,
+        present::PORTRAIT_RECT.y + dy,
+        present::PORTRAIT_RECT.w,
+        present::PORTRAIT_RECT.h,
+    );
+    spawn_plate(
+        commands,
+        stage,
+        portrait,
+        art.portrait(presentation.row.speaker),
+        pal,
+    );
+    let lid = presentation.blink.lid_level() as f32 / 4.0;
+    if lid > 0.0 {
+        spawn_box(
+            commands,
+            stage,
+            present::eye_band(portrait, lid),
+            Some(Color::srgb_u8(58, 52, 44)),
+            None,
+            0.0,
+        );
+    }
+    let menu = present::MENU_RECT;
+    spawn_box(
+        commands,
+        stage,
+        menu,
+        Some(pal.panel),
+        Some((2.0, pal.edge)),
+        0.0,
+    );
+    spawn_text(
+        commands,
+        stage,
+        menu.x + 24.0,
+        menu.y + 16.0,
+        Some(560.0),
+        &presentation
+            .row
+            .speaker
+            .label(game.expedition.display_name()),
+        19.0,
+        true,
+        pal.ink,
+        Justify::Left,
+        fonts,
+    );
+    spawn_text(
+        commands,
+        stage,
+        menu.x + 600.0,
+        menu.y + 20.0,
+        Some(220.0),
+        presentation.row.recipe,
+        13.0,
+        false,
+        pal.ink_dim,
+        Justify::Right,
+        fonts,
+    );
+    spawn_text(
+        commands,
+        stage,
+        menu.x + 24.0,
+        menu.y + 52.0,
+        Some(menu.w - 48.0),
+        &presentation.row.text,
+        15.5,
+        false,
+        pal.ink,
+        Justify::Left,
+        fonts,
+    );
+    if presentation.row.speaker == present::Speaker::Oathwarden {
+        spawn_text(
+            commands,
+            stage,
+            menu.x + 24.0,
+            menu.y + 122.0,
+            Some(menu.w - 48.0),
+            &present::attendance_line(game.expedition.display_name()),
+            13.0,
+            false,
+            pal.ink_dim,
+            Justify::Left,
+            fonts,
+        );
+    }
+    for (index, verb) in game.verbs().iter().take(5).enumerate() {
+        spawn_text(
+            commands,
+            stage,
+            menu.x + 24.0 + index as f32 * 164.0,
+            menu.y + menu.h - 34.0,
+            Some(160.0),
+            &present::bracketed(verb.label()),
+            13.0,
+            false,
+            pal.accent,
+            Justify::Left,
+            fonts,
+        );
+    }
 }
 
 /// The keyboard focus outline around the focused element.
@@ -1443,6 +1650,19 @@ fn build_bottom(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         false,
         color,
         Justify::Left,
+        fonts,
+    );
+    spawn_text(
+        commands,
+        stage,
+        716.0,
+        718.0,
+        Some(532.0),
+        &game.header_name_line(),
+        12.0,
+        false,
+        pal.ink_dim,
+        Justify::Right,
         fonts,
     );
 }

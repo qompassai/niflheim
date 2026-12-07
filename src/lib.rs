@@ -30,6 +30,7 @@ pub mod core;
 pub mod game;
 pub mod gate;
 pub mod platform;
+pub mod present;
 pub mod puzzles;
 pub mod shell;
 pub mod state;
