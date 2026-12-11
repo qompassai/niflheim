@@ -1419,6 +1419,10 @@ struct SaveFile {
     pack: Vec<String>,
     editor_code: String,
     gate_record: Option<String>,
+    /// The Delver's player-supplied name (D-1677). Serde-defaulted:
+    /// saves written before the name existed load unnamed.
+    #[serde(default)]
+    delver_name: String,
     #[serde(default)]
     floor2: Floor2Progress,
     #[serde(default)]
@@ -1436,6 +1440,9 @@ struct SaveFile {
     #[serde(default)]
     floor9: Floor9Progress,
 }
+
+/// The longest Delver name the guild book holds, in characters.
+pub const MAX_DELVER_NAME_CHARS: usize = 24;
 
 /// The whole expedition: the campaign's one source of truth.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1460,6 +1467,10 @@ pub struct Expedition {
     pub editor_code: String,
     /// The last gate verdict's summary, for the gate record.
     pub gate_record: Option<String>,
+    /// The Delver's name, supplied by the player at game start
+    /// (D-1677). Empty until named; UI text and dialogue treat the
+    /// name as player-supplied, never as authored text.
+    pub delver_name: String,
     /// Floor 2's progress record.
     pub floor2: Floor2Progress,
     /// Floor 3's progress record.
@@ -1508,6 +1519,7 @@ impl Expedition {
             pack: Vec::new(),
             editor_code: GATE_SCAFFOLD.to_string(),
             gate_record: None,
+            delver_name: String::new(),
             floor2: Floor2Progress::new(),
             floor3: Floor3Progress::new(),
             floor4: Floor4Progress::new(),
@@ -5352,6 +5364,7 @@ impl Expedition {
             pack: self.pack.clone(),
             editor_code: self.editor_code.clone(),
             gate_record: self.gate_record.clone(),
+            delver_name: self.delver_name.clone(),
             floor2: self.floor2.clone(),
             floor3: self.floor3.clone(),
             floor4: self.floor4.clone(),
@@ -5423,6 +5436,7 @@ impl Expedition {
             pack: file.pack,
             editor_code: file.editor_code,
             gate_record: file.gate_record,
+            delver_name: file.delver_name,
             floor2: file.floor2,
             floor3: file.floor3,
             floor4: file.floor4,
@@ -5436,11 +5450,63 @@ impl Expedition {
         Ok(expedition)
     }
 
+    /// Set the Delver's name from player-supplied text. The name is
+    /// trimmed; an empty name, a name past
+    /// `MAX_DELVER_NAME_CHARS`, or a name carrying a control
+    /// character is refused and the stored name is left unchanged.
+    pub fn set_delver_name(&mut self, name: &str) -> Result<(), Refusal> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(Refusal(
+                "The guild book refuses a blank name: the Delver must be named.".to_string(),
+            ));
+        }
+        if trimmed.chars().count() > MAX_DELVER_NAME_CHARS {
+            return Err(Refusal(format!(
+                "The guild book refuses the name: {MAX_DELVER_NAME_CHARS} characters                  is the longest name its line holds."
+            )));
+        }
+        if trimmed.chars().any(char::is_control) {
+            return Err(Refusal(
+                "The guild book refuses the name: it carries a mark that is not                  a letter of any name."
+                    .to_string(),
+            ));
+        }
+        self.delver_name = trimmed.to_string();
+        Ok(())
+    }
+
+    /// The name the game addresses the Delver by: the player-supplied
+    /// name once set, and the bare title before that.
+    pub fn display_name(&self) -> &str {
+        if self.delver_name.is_empty() {
+            "Delver"
+        } else {
+            &self.delver_name
+        }
+    }
+
+    /// Whether a stored name obeys the naming rules. The empty name
+    /// (a save from before naming existed) is legal; a non-empty
+    /// stored name must be exactly what `set_delver_name` would have
+    /// stored — trimmed, bounded, and free of control characters.
+    fn delver_name_is_legal(name: &str) -> bool {
+        name.is_empty()
+            || (name == name.trim()
+                && name.chars().count() <= MAX_DELVER_NAME_CHARS
+                && !name.chars().any(char::is_control))
+    }
+
     /// The design's invariants, checked on every load: a repaired
     /// chamber's proof must actually hold, a fallen FOE's awards
     /// must be on the record, facets must have been earned at full
     /// standard, and every work vector must be its authored length.
     fn validate_invariants(&self) -> Result<(), SaveError> {
+        if !Self::delver_name_is_legal(&self.delver_name) {
+            return Err(SaveError::Corrupt {
+                reason: format!("delver name {:?} breaks the naming rules", self.delver_name),
+            });
+        }
         let corrupt = |reason: &str| SaveError::Corrupt {
             reason: reason.to_string(),
         };
@@ -5901,6 +5967,106 @@ mod tests {
         let text = expedition.save_json().expect("save");
         let loaded = Expedition::load_json(&text).expect("load");
         assert_eq!(loaded.editor_code, "pub fn proof() {}");
+    }
+
+    /// Validation: a player-supplied name is trimmed, stored, and
+    /// survives the save round trip; before naming, the Delver is
+    /// addressed by the bare title.
+    #[test]
+    fn delver_name_round_trips() {
+        let mut expedition = Expedition::new();
+        assert_eq!(expedition.display_name(), "Delver");
+        expedition
+            .set_delver_name("  Sigrun  ")
+            .expect("name accepted");
+        assert_eq!(expedition.delver_name, "Sigrun");
+        assert_eq!(expedition.display_name(), "Sigrun");
+        let text = expedition.save_json().expect("save");
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert_eq!(loaded.delver_name, "Sigrun");
+        assert_eq!(loaded, expedition);
+    }
+
+    /// Validation: a save written before the name existed (the
+    /// field absent) loads with the Delver unnamed.
+    #[test]
+    fn delver_name_absent_in_old_save_loads_unnamed() {
+        let expedition = Expedition::new();
+        let text = expedition.save_json().expect("save");
+        assert!(
+            text.contains("\"delver_name\""),
+            "the field must be present to remove"
+        );
+        // Remove the field through Value so the JSON stays
+        // well-formed.
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("save parses");
+        value
+            .as_object_mut()
+            .expect("save is an object")
+            .remove("delver_name");
+        let old_text = serde_json::to_string(&value).expect("re-serialize");
+        let loaded = Expedition::load_json(&old_text).expect("old save loads");
+        assert_eq!(loaded.delver_name, "");
+        assert_eq!(loaded.display_name(), "Delver");
+    }
+
+    /// Adversarial: blank, over-long, and control-carrying names
+    /// are refused at the naming desk, and a refused name never
+    /// replaces the stored one.
+    #[test]
+    fn delver_name_refusals_leave_state_intact() {
+        let mut expedition = Expedition::new();
+        expedition.set_delver_name("Sigrun").expect("name set");
+        for bad in [
+            "",
+            "   ",
+            "a name far longer than the guild line holds",
+            "Sig\u{7}run",
+        ] {
+            assert!(expedition.set_delver_name(bad).is_err(), "refused: {bad:?}");
+            assert_eq!(expedition.delver_name, "Sigrun");
+        }
+        // The bound itself is legal: exactly the limit is a name.
+        let at_limit = "x".repeat(MAX_DELVER_NAME_CHARS);
+        expedition
+            .set_delver_name(&at_limit)
+            .expect("a name at the bound is legal");
+    }
+
+    /// Adversarial (positive control): a forged save whose stored
+    /// name breaks the naming rules is refused on load — the load
+    /// check must bite, not merely exist.
+    #[test]
+    fn forged_save_with_illegal_delver_name_is_refused() {
+        let expedition = Expedition::new();
+        let text = expedition.save_json().expect("save");
+        let forged = text.replace(
+            "\"delver_name\":\"\"",
+            "\"delver_name\":\"a name far longer than the guild line holds\"",
+        );
+        assert_ne!(forged, text, "the forgery must change the save");
+        assert!(
+            Expedition::load_json(&forged).is_err(),
+            "an over-long stored name must refuse the load"
+        );
+        let forged_control =
+            text.replace("\"delver_name\":\"\"", "\"delver_name\":\"Sig\\u0007run\"");
+        assert_ne!(forged_control, text);
+        assert!(
+            Expedition::load_json(&forged_control).is_err(),
+            "a control-carrying stored name must refuse the load"
+        );
+    }
+
+    /// Determinism: naming does not disturb the save's byte shape —
+    /// the same named expedition saves byte-identically twice.
+    #[test]
+    fn named_save_is_byte_deterministic() {
+        let mut expedition = Expedition::new();
+        expedition.set_delver_name("Sigrun").expect("name set");
+        let first = expedition.save_json().expect("save");
+        let second = expedition.save_json().expect("save again");
+        assert_eq!(first, second);
     }
 
     /// Adversarial: repairing before proof is refused, state intact.

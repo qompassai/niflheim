@@ -897,6 +897,23 @@ pub struct Game {
     revision: u64,
     /// Floor 9's ephemeral attribution cursor, never part of the proof.
     f9_operation: u8,
+    /// The open presentation surface, if any (T2: portrait-over-world).
+    pub presentation: Option<Presentation>,
+}
+
+/// An open presentation (T2): one joint reaction row (STD-F6)
+/// presented portrait-over-world, with its face and blink state.
+pub struct Presentation {
+    /// The screen the surface opened on; it presents only there.
+    pub screen: Screen,
+    /// The joint row being presented.
+    pub row: crate::present::ReactionRow,
+    /// The speaker's face under the row's recipe.
+    pub face: crate::present::FaceState,
+    /// The blink clock, seeded at open.
+    pub blink: crate::present::BlinkClock,
+    /// The row recipe's blink-suppression weight, copied at open.
+    pub blink_suppress: f32,
 }
 
 impl Default for Game {
@@ -940,12 +957,30 @@ impl Game {
             selected_record: None,
             revision: 1,
             f9_operation: 0,
+            presentation: None,
         }
     }
 
     /// The visible-state revision.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// The open presentation, when it belongs to the current screen
+    /// and no overlay covers it.
+    pub fn presentation(&self) -> Option<&Presentation> {
+        if self.overlay != Overlay::None {
+            return None;
+        }
+        self.presentation
+            .as_ref()
+            .filter(|p| p.screen == self.screen)
+    }
+
+    /// The bottom bar's name line: the expedition is the named
+    /// Delver's (D-1677 — the name renders on menu surfaces).
+    pub fn header_name_line(&self) -> String {
+        crate::present::header_name_line(self.expedition.display_name())
     }
 
     /// Mark a visual change (no save implied).
@@ -960,6 +995,72 @@ impl Game {
         if self.io.is_none() {
             self.io = Some(IoRequest::WriteSave { announce: false });
         }
+    }
+
+    /// Open the presentation surface for an Examine line (T2):
+    /// the floor's keeper where adopted art exists (Floor 1: the
+    /// Oathwarden), the Delver elsewhere. The status line keeps the
+    /// plain text; the surface presents the joint row over it.
+    fn open_presentation(&mut self, text: &str) {
+        use crate::present::{Anchor, ReactionRow, Speaker};
+        let foe = matches!(
+            self.screen,
+            Screen::Foe
+                | Screen::Floor2Foe
+                | Screen::Floor3Foe
+                | Screen::Floor4Foe
+                | Screen::Floor5Foe
+                | Screen::Floor6Foe
+                | Screen::Floor7Foe
+                | Screen::Floor8Foe
+                | Screen::Floor9Foe
+        );
+        let (speaker, recipe, body): (Speaker, &str, &'static str) = match self.screen {
+            Screen::Hub | Screen::Chamber(_) => (
+                Speaker::Oathwarden,
+                "Teaching",
+                "standing at the chamber desk, ledger in hand",
+            ),
+            Screen::Foe => (
+                Speaker::Oathwarden,
+                "Stern",
+                "barring the door, ledger shut",
+            ),
+            _ if foe => (
+                Speaker::Delver(Anchor::Female),
+                "Grave",
+                "token planted, tally brooch catching the light",
+            ),
+            _ => (
+                Speaker::Delver(Anchor::Female),
+                "Neutral",
+                "token planted on the chamber floor",
+            ),
+        };
+        // On her own hub the Oathwarden greets the Delver by name;
+        // everywhere else the surface presents the examined line.
+        let line = if self.screen == Screen::Hub {
+            crate::present::OATHWARDEN_GREETING
+        } else {
+            text
+        };
+        let name = self.expedition.display_name().to_string();
+        let Ok(row) = ReactionRow::compose(speaker, recipe, body, None, line, &name) else {
+            return;
+        };
+        let mut face = crate::present::FaceState::new(speaker);
+        if face.apply_recipe(recipe).is_err() {
+            return;
+        }
+        let blink_suppress = face.blink_suppress();
+        let seed = 0x9E37_79B9_7F4A_7C15 ^ self.revision;
+        self.presentation = Some(Presentation {
+            screen: self.screen,
+            row,
+            face,
+            blink: crate::present::BlinkClock::new(seed),
+            blink_suppress,
+        });
     }
 
     /// Set the status line.
@@ -2127,6 +2228,19 @@ impl Game {
 
     /// Advance the token.
     pub fn update(&mut self, dt: f32) {
+        // The presentation's blink clock (T2): advance it while the
+        // surface is visible, and bump the revision when the lid
+        // level moves so the shell re-renders the band.
+        if self.overlay == Overlay::None
+            && let Some(p) = &mut self.presentation
+            && p.screen == self.screen
+        {
+            let before = p.blink.lid_level();
+            p.blink.advance(dt, p.blink_suppress);
+            if p.blink.lid_level() != before {
+                self.bump();
+            }
+        }
         if self.overlay != Overlay::None {
             return;
         }
@@ -2337,6 +2451,9 @@ impl Game {
             return;
         }
         self.disarm_unless_seal();
+        if verb != Verb::Examine {
+            self.presentation = None;
+        }
         match verb {
             Verb::Examine => {
                 let text = match self.screen {
@@ -2429,6 +2546,7 @@ impl Game {
                     }
                     Screen::Title => return,
                 };
+                self.open_presentation(text);
                 self.say(StatusKind::Info, text);
             }
             Verb::Read => {
@@ -13366,5 +13484,99 @@ mod floor9_step4_gui_tests {
         assert!(!g.expedition.floor9_foe_rewrite());
         g.activate(El::SealConfirm);
         assert_ne!(g.expedition.floor9.foe.state, FoeState::Fallen);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// T2 wiring tests: the presentation surface, and the Delver's name in
+// dialogue and menu surfaces.
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod t2_tests {
+    use super::*;
+
+    fn named_game() -> Game {
+        let mut game = Game::new();
+        game.expedition
+            .set_delver_name("  Sigrun  ")
+            .expect("a lawful name is accepted");
+        game
+    }
+
+    #[test]
+    fn examine_on_the_hub_opens_the_presentation_and_the_keeper_names_the_delver() {
+        let mut game = named_game();
+        game.screen = Screen::Hub;
+        game.do_verb(Verb::Examine);
+        let presentation = game.presentation().expect("the surface opens");
+        assert_eq!(
+            presentation.row.text,
+            "Mind the holds, Sigrun — the Vaults audit every hand that signs."
+        );
+        assert_eq!(
+            presentation
+                .row
+                .speaker
+                .label(game.expedition.display_name()),
+            "The Oathwarden"
+        );
+        assert_eq!(presentation.face.recipe(), "Teaching");
+    }
+
+    #[test]
+    fn the_delver_speaks_under_the_players_own_name() {
+        let mut game = named_game();
+        game.screen = Screen::Floor2Chamber(0);
+        game.do_verb(Verb::Examine);
+        let presentation = game.presentation().expect("the surface opens");
+        assert_eq!(
+            presentation
+                .row
+                .speaker
+                .label(game.expedition.display_name()),
+            "Sigrun",
+            "the Delver's name plate is the player-supplied name"
+        );
+    }
+
+    #[test]
+    fn the_menu_name_line_carries_the_player_name() {
+        let game = named_game();
+        assert_eq!(game.header_name_line(), "Delver · Sigrun");
+        let unnamed = Game::new();
+        assert_eq!(unnamed.header_name_line(), "Delver · Delver");
+    }
+
+    #[test]
+    fn another_verb_closes_the_surface() {
+        let mut game = named_game();
+        game.screen = Screen::Hub;
+        game.do_verb(Verb::Examine);
+        assert!(game.presentation().is_some());
+        game.do_verb(Verb::Prove);
+        assert!(game.presentation.is_none(), "the stored surface is cleared");
+    }
+
+    #[test]
+    fn the_blink_clock_runs_while_the_surface_is_open() {
+        let mut game = named_game();
+        game.screen = Screen::Hub;
+        game.do_verb(Verb::Examine);
+        let mut saw_lid = false;
+        for _ in 0..240 {
+            game.update(0.05);
+            if game
+                .presentation()
+                .expect("surface stays")
+                .blink
+                .lid_level()
+                > 0
+            {
+                saw_lid = true;
+                break;
+            }
+        }
+        assert!(saw_lid, "an unsuppressed blink fires within 12 seconds");
     }
 }

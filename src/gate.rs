@@ -909,6 +909,27 @@ mod gate3_tests {
         assert!(report.passed(), "{}", report.summary);
     }
 
+    /// Regression: every gate manifest carries an empty
+    /// `[workspace]` table, so a scratch project assembled under
+    /// a directory that happens to hold a stray manifest (the
+    /// 2026-12-07 /tmp/Cargo.toml incident) is never adopted
+    /// into that foreign workspace. Gates 1 and 2 always carried
+    /// the table; Gate 3's manifest lacked it and its reference
+    /// tests failed wherever such a parent manifest existed.
+    #[test]
+    fn every_gate_manifest_is_self_contained() {
+        for manifest in [
+            crate::content::GATE_CARGO_TOML,
+            crate::content::GATE2_CARGO_TOML,
+            crate::content::GATE3_CARGO_TOML,
+        ] {
+            assert!(
+                manifest.contains("[workspace]"),
+                "a gate manifest without [workspace] is not self-contained"
+            );
+        }
+    }
+
     /// The first two gates never take the format verdict.
     #[test]
     fn earlier_gates_leave_format_unchecked() {

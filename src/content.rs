@@ -2276,7 +2276,8 @@ pub const GATE3_CARGO_TOML: &str = "[package]\n\
      name = \"the_gatehouse_release\"\n\
      version = \"0.1.0\"\n\
      edition = \"2024\"\n\n\
-     [dependencies]\n";
+     [dependencies]\n\n\
+     [workspace]\n";
 
 /// The third gate's scaffold, as the clerk left it.
 pub const GATE3_SCAFFOLD: &str = "// The Gatehouse Release, as the clerk left it: two claims\n\
