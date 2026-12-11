@@ -17,13 +17,17 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::combat::{
+    CombatRecord, FightEffect, FightEvent, FightSnapshot, StrikeContext, apply_event,
+    strike_for_gate,
+};
 use crate::content::{
     ADMISSION_SERVICES, BEASTS, BRASS_EYE_STONE, FOE_ADMISSIONS, FOE_CHALLENGE, GATE_SCAFFOLD,
     GATE2_SCAFFOLD, GATEHOUSE_KEY, HERALD_LETTERS, ICE_STONE, INTERNERS_HOARD, LANTERN_STONE,
     LEASES_INITIAL, LENS_STONE, LOCKHEART_PAIR, LOCKHEART_STONE, PACK_ITEMS, PLACARDS, PLANK_STONE,
     PLUGIN_MENAGERIE, PLUMB_LINE, ROSTER_GROUPS, VEILWALKERS_BUFFER,
 };
-use crate::core::{SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveError, Settings, TextScale};
+use crate::core::{CombatMode, SAVE_FORMAT_VERSION, SAVE_MAGIC, SaveError, Settings, TextScale};
 use crate::puzzles::{
     RecordKind, bound_exact, bound_missing, bound_unjustified, collar_route_ok,
     collision_reading_ok, day_plan_overlap, errand_choice_ok, foe_card_repaired, foe_census,
@@ -1535,6 +1539,23 @@ struct SaveSettings {
     text_scale: String,
     high_contrast: bool,
     reduced_motion: bool,
+    /// The combat mode travels by name, like the text scale.
+    /// Pre-combat saves carry no such field: they load Dynamic,
+    /// the new-save default (DP-1), under the serde-default
+    /// discipline — no save-format version is spent on it.
+    #[serde(default = "default_combat_mode")]
+    combat_mode: String,
+}
+
+/// The save form's combat-mode default: Dynamic (DP-1).
+fn default_combat_mode() -> String {
+    CombatMode::Dynamic.as_save_str().to_string()
+}
+
+/// Whether the combat record is pristine: every fight at its
+/// authored start (see the `combat` field of `SaveFile`).
+fn combat_record_is_pristine(record: &CombatRecord) -> bool {
+    *record == CombatRecord::new()
 }
 
 /// The save file itself: fixed field order, unknown fields refused.
@@ -1577,6 +1598,18 @@ struct SaveFile {
     floor10: Floor10Progress,
     #[serde(default)]
     floor11: Floor11Progress,
+    #[serde(default)]
+    floor12: Floor12Progress,
+    /// The combat layer's record (D-1535): one cross-cutting
+    /// field, defaulted, so pre-combat saves load whole with
+    /// fresh fights and no version is spent. A pristine record
+    /// is not written at all, so a save with no combat progress
+    /// stays byte-for-byte a pre-combat save and loads in
+    /// pre-combat builds (whose SaveFile refuses unknown
+    /// fields); a record with any fight progress is written
+    /// whole.
+    #[serde(default, skip_serializing_if = "combat_record_is_pristine")]
+    combat: CombatRecord,
 }
 
 /// The longest Delver name the guild book holds, in characters.
@@ -1622,6 +1655,9 @@ pub struct Expedition {
     pub floor9: Floor9Progress,
     pub floor10: Floor10Progress,
     pub floor11: Floor11Progress,
+    pub floor12: Floor12Progress,
+    /// The combat layer's record: every built FOE's fight.
+    pub combat: CombatRecord,
 }
 
 impl Default for Expedition {
@@ -1670,6 +1706,8 @@ impl Expedition {
             floor9: Floor9Progress::new(),
             floor10: Floor10Progress::new(),
             floor11: Floor11Progress::new(),
+            floor12: Floor12Progress::new(),
+            combat: CombatRecord::new(),
         }
     }
 
@@ -2499,6 +2537,19 @@ impl Expedition {
                             .to_string(),
                     ));
                 }
+                // Dynamic mode (D-1535): the seal also waits on
+                // the ward — an engaged fight must stand broken
+                // before the strike may be armed. A fight never
+                // engaged is not a fight, and Judged mode never
+                // refuses here: the shipped arc, untouched.
+                if self.settings.combat_mode == CombatMode::Dynamic {
+                    let fight = &self.combat.fights[0];
+                    if fight.engaged && !fight.broken {
+                        return Err(Refusal(
+                            "the FOE still stands at full ward; break it first".to_string(),
+                        ));
+                    }
+                }
                 self.foe.strike = StrikePhase::Armed;
                 Ok(())
             }
@@ -2537,6 +2588,130 @@ impl Expedition {
             of a lesser chart the vault legitimately holds."
                 .to_string(),
         )
+    }
+
+    // ------------------------------------------------------------------
+    // The combat layer (D-1535) — the seams. Every method here
+    // is a no-op in Judged mode: no beats, no filings, no
+    // verdicts, no transcript. In Dynamic mode the methods
+    // translate the game's standing acts into fight events and
+    // hand them to the pure transition in `combat.rs`; nothing
+    // here grades, and nothing here touches progress state —
+    // a fight's outcomes live entirely inside the combat
+    // record, plus one log line when the player is Driven Back.
+    // ------------------------------------------------------------------
+
+    /// Whether the combat layer is live in this expedition.
+    fn combat_live(&self) -> bool {
+        self.settings.combat_mode == CombatMode::Dynamic
+    }
+
+    /// The Driven Back log line: the scar's public record.
+    /// Only Floor 1 is wired in Rung 1; later rungs name their
+    /// own FOEs here.
+    fn combat_log_driven_back(&mut self, floor: usize) {
+        let name = if floor == 1 {
+            crate::content::FOE_NAME
+        } else {
+            "the FOE"
+        };
+        self.log_push(format!(
+            "Driven back by {name}: the FOE re-arms, bolder than before."
+        ));
+    }
+
+    /// One idle beat for `floor`'s fight (1-based). Returns
+    /// true when the beat was applied (the caller autosaves).
+    /// Beats are refused by the transition itself while a gate
+    /// run is in flight — the frozen clock.
+    pub fn combat_beat(&mut self, floor: usize) -> bool {
+        if !self.combat_live() {
+            return false;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return false;
+        };
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return false;
+        };
+        let before = fight.tick;
+        let effect = apply_event(fight, behaviour, FightEvent::Beat);
+        let changed = fight.tick != before || effect != FightEffect::Quiet;
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+        changed
+    }
+
+    /// A gate run for `floor` was filed: the filing cost is
+    /// paid and the fight's clock freezes until the verdict.
+    pub fn combat_gate_filed(&mut self, floor: usize) {
+        if !self.combat_live() {
+            return;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return;
+        };
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return;
+        };
+        let effect = apply_event(fight, behaviour, FightEvent::GateFiled);
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+    }
+
+    /// A gate verdict for `floor` arrived: translate it through
+    /// the strike table and apply it. The context is assembled
+    /// from the expedition's own records — Floor 1's hint ladder
+    /// and no lanterns; later rungs assemble their own floors'.
+    pub fn combat_gate_verdict(&mut self, floor: usize, report: &crate::gate::GateReport) {
+        if !self.combat_live() {
+            return;
+        }
+        let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1)) else {
+            return;
+        };
+        let (clean_strike_available, foe_hints_used) = match floor {
+            1 => {
+                let fight = &self.combat.fights[0];
+                (
+                    fight.verdicts_this_attempt == 0 && !fight.clean_forfeited,
+                    self.foe_hints_used,
+                )
+            }
+            _ => return,
+        };
+        let strike = strike_for_gate(
+            report,
+            &StrikeContext {
+                clean_strike_available,
+                foe_hints_used,
+                lanterns_lit: 0,
+            },
+        );
+        let Some(fight) = self.combat.fight_mut(floor) else {
+            return;
+        };
+        let effect = apply_event(
+            fight,
+            behaviour,
+            FightEvent::GateVerdict {
+                damage: strike.damage,
+                surge: strike.surge,
+            },
+        );
+        if effect == FightEffect::DrivenBack {
+            self.combat_log_driven_back(floor);
+        }
+    }
+
+    /// The fight snapshot for `floor` (1-based): everything a
+    /// shell may draw, computed in the combat module.
+    pub fn fight_snapshot(&self, floor: usize) -> Option<FightSnapshot> {
+        let behaviour = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1))?;
+        let fight = self.combat.fight(floor)?;
+        Some(crate::combat::snapshot(fight, behaviour))
     }
 
     // ------------------------------------------------------------------
@@ -5717,6 +5892,7 @@ impl Expedition {
                 text_scale: self.settings.text_scale.as_save_str().to_string(),
                 high_contrast: self.settings.high_contrast,
                 reduced_motion: self.settings.reduced_motion,
+                combat_mode: self.settings.combat_mode.as_save_str().to_string(),
             },
             log: self.log.clone(),
             chambers: self.chambers.clone(),
@@ -5737,6 +5913,8 @@ impl Expedition {
             floor9: self.floor9.clone(),
             floor10: self.floor10.clone(),
             floor11: self.floor11.clone(),
+            floor12: self.floor12.clone(),
+            combat: self.combat.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5785,11 +5963,18 @@ impl Expedition {
                 reason: format!("unknown text scale {}", file.settings.text_scale),
             }
         })?;
-        let expedition = Self {
+        let combat_mode =
+            CombatMode::from_save_str(&file.settings.combat_mode).ok_or_else(|| {
+                SaveError::Corrupt {
+                    reason: format!("unknown combat mode {}", file.settings.combat_mode),
+                }
+            })?;
+        let mut expedition = Self {
             settings: Settings {
                 text_scale,
                 high_contrast: file.settings.high_contrast,
                 reduced_motion: file.settings.reduced_motion,
+                combat_mode,
             },
             ambient_seed: file.ambient_seed,
             log: file.log,
@@ -5811,7 +5996,16 @@ impl Expedition {
             floor9: file.floor9,
             floor10: file.floor10,
             floor11: file.floor11,
+            floor12: file.floor12,
+            combat: file.combat,
         };
+        // A save may be written mid-gate-run (filing triggers
+        // the autosave path), but a fight never loads as
+        // in-flight: the verdict that never arrived simply
+        // never happened, and the filing cost stays paid.
+        for fight in &mut expedition.combat.fights {
+            fight.gate_in_flight = false;
+        }
         expedition.validate_invariants()?;
         Ok(expedition)
     }
@@ -6030,6 +6224,47 @@ impl Expedition {
         {
             return Err(corrupt(
                 "the Floor 11 Second Tongue proof, gate, or strike is forged",
+            ));
+        }
+        // Floor 12 — recompute its proofs, ordering, domains, and facets.
+        if self.floor12.chambers.len() != 5 {
+            return Err(corrupt("the save does not hold five Floor 12 chambers"));
+        }
+        for (index, p) in self.floor12.chambers.iter().enumerate() {
+            let w = &p.work;
+            if p.hints_used > 4
+                || w.audit.iter().any(|&v| v > 1)
+                || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
+                || (p.state != ChamberState::Unworked
+                    && (!self.floor12_diagnosed(index)
+                        || (index > 0
+                            && self.floor12.chambers[index - 1].state != ChamberState::Repaired)))
+            {
+                return Err(corrupt(
+                    "the Floor 12 work, ordered proof, or facet is forged",
+                ));
+            }
+        }
+        let f12 = &self.floor12.foe;
+        if self.floor12.foe_hints_used > 4
+            || (f12.exhibits[1] && !f12.exhibits[0])
+            || (f12.exhibits[2] && !f12.exhibits[1])
+            || (f12.exhibits.iter().any(|v| *v) && self.floor12_chambers_repaired() != 5)
+            || (f12.gate_passed && !self.floor12_foe_gate())
+            || (f12.strike == StrikePhase::Armed && f12.state != FoeState::Exposed)
+            || (f12.fallen_date.is_some() != (f12.state == FoeState::Fallen))
+            || (f12.state != FoeState::Standing && !self.floor12_foe_proof())
+            || (f12.state == FoeState::Fallen
+                && (f12.strike != StrikePhase::Idle
+                    || !f12.gate_passed
+                    || !self
+                        .codex
+                        .iter()
+                        .any(|s| s == crate::content::CELLSTONE_TEXT)
+                    || !self.pack.iter().any(|s| s == "The Anchorite's Cell")))
+        {
+            return Err(corrupt(
+                "the Floor 12 Cell proof, gate, or strike is forged",
             ));
         }
         if self.floor10.chambers.len() != 5 {
@@ -6256,6 +6491,23 @@ impl Expedition {
                 return Err(corrupt("the FOE fell without a date on the chart"));
             }
         }
+        // The combat record (D-1535): every fight within its
+        // authored bounds. The bounds are the behaviour table's,
+        // so a forged ward or an over-cap transcript is corrupt
+        // on its face.
+        for (index, fight) in self.combat.fights.iter().enumerate() {
+            let Some(behaviour) = crate::content::FOE_BEHAVIOURS.get(index) else {
+                return Err(corrupt("the combat record holds an unbuilt floor"));
+            };
+            if fight.ward > behaviour.ward_max
+                || fight.poise > crate::combat::POISE_MAX
+                || fight.advance > crate::combat::ADVANCE_MAX
+                || fight.emboldened > crate::combat::EMBOLDEN_CAP
+                || fight.transcript.len() > crate::combat::TRANSCRIPT_CAP
+            {
+                return Err(corrupt("a fight stands outside its authored bounds"));
+            }
+        }
         Ok(())
     }
 }
@@ -6382,6 +6634,195 @@ mod tests {
         assert!(expedition.codex.iter().any(|s| s == PLANK_STONE));
         assert!(expedition.pack.iter().any(|s| s == INTERNERS_HOARD));
         assert_eq!(expedition.foe.fallen_date.as_deref(), Some("2026-11-09"));
+    }
+
+    /// A gate report for combat tests, built from its discrete
+    /// fields only.
+    fn foe_gate_report(
+        tests_passed: bool,
+        tests_run: u32,
+        clippy_passed: bool,
+    ) -> crate::gate::GateReport {
+        crate::gate::GateReport {
+            tests_passed,
+            tests_run,
+            tests_failed: 0,
+            clippy_passed,
+            fmt_checked: false,
+            fmt_passed: false,
+            timed_out: false,
+            summary: String::new(),
+            detail: String::new(),
+        }
+    }
+
+    /// Validation (D-1535 Rung 1): in Dynamic mode the seal
+    /// waits on the ward — an engaged, unbroken FOE refuses the
+    /// arm; verdicts break the ward; then the shipped arc lands.
+    #[test]
+    fn dynamic_arm_strike_waits_for_the_ward() {
+        let mut expedition = Expedition::new();
+        assert_eq!(expedition.settings.combat_mode, CombatMode::Dynamic);
+        expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        expedition.foe_exhibit_row(double).expect("exhibit");
+        for row in foe_uncopiable_rows() {
+            expedition.foe_verify_row(row).expect("verify");
+        }
+        assert_eq!(expedition.foe.state, FoeState::Exposed);
+        expedition.foe_mark_gate_passed();
+        // Engage the fight with a failed verdict: surge, no damage.
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(false, 0, false));
+        let fight = &expedition.combat.fights[0];
+        assert!(fight.engaged);
+        assert_eq!(fight.advance, 25, "the failed verdict surges");
+        assert_eq!(fight.ward, 60);
+        let refusal = expedition.foe_arm_strike().expect_err("the ward stands");
+        assert!(
+            refusal.message().contains("break it first"),
+            "{}",
+            refusal.message()
+        );
+        // Two passing verdicts at 55 (unhinted; the clean bonus
+        // went with the first verdict) break the ward.
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert_eq!(expedition.combat.fights[0].ward, 5);
+        assert!(expedition.foe_arm_strike().is_err(), "still standing at 5");
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert!(expedition.combat.fights[0].broken);
+        expedition.foe_arm_strike().expect("arm once broken");
+        expedition
+            .foe_confirm_strike("2026-11-15")
+            .expect("strike lands");
+        assert_eq!(expedition.foe.state, FoeState::Fallen);
+    }
+
+    /// Validation (D-1535 Rung 1): in Judged mode every combat
+    /// seam is a no-op — the record stays fresh, untouched.
+    #[test]
+    fn judged_mode_combat_seams_are_noops() {
+        let mut expedition = Expedition::new();
+        expedition.settings.combat_mode = CombatMode::Judged;
+        assert!(!expedition.combat_beat(1));
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 12, true));
+        assert_eq!(expedition.combat, CombatRecord::new());
+        assert!(expedition.fight_snapshot(1).is_some());
+    }
+
+    /// Adversarial (D-1535 Rung 1): Driven Back spends nothing
+    /// earned — the design's never-touched list, carried here:
+    /// chambers, facets, exhibits, hints, the editor draft
+    /// verbatim, and every reachability predicate.
+    #[test]
+    fn driven_back_preserves_progress_and_the_draft() {
+        let mut expedition = Expedition::new();
+        solve_c1(&mut expedition);
+        expedition.file_proof(0).expect("proof");
+        expedition.repair_chamber(0).expect("repair");
+        expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        expedition.foe_exhibit_row(double).expect("exhibit");
+        expedition.view_hint(5);
+        expedition.editor_code = "pub fn mine() { /* verbatim */ }".to_string();
+        let log_before = expedition.log.len();
+        let reachable_before = expedition.floor2_reachable();
+        // Stand the fight on the edge and fail a verdict into it:
+        // the surge fills the meter, the strike lands, poise ends.
+        {
+            let fight = &mut expedition.combat.fights[0];
+            fight.engaged = true;
+            fight.poise = 10;
+            fight.advance = 90;
+            fight.ward = 30;
+        }
+        expedition.combat_gate_verdict(1, &foe_gate_report(false, 0, false));
+        let fight = &expedition.combat.fights[0];
+        assert_eq!(fight.driven_back, 1);
+        assert_eq!(fight.ward, 60, "re-armed at full ward");
+        assert_eq!(fight.poise, crate::combat::POISE_MAX);
+        assert_eq!(fight.emboldened, 1);
+        assert_eq!(fight.advance, 0);
+        // Everything earned stands exactly as it stood.
+        assert_eq!(expedition.chambers[0].state, ChamberState::Repaired);
+        assert!(expedition.chambers[0].facet);
+        assert_eq!(expedition.editor_code, "pub fn mine() { /* verbatim */ }");
+        assert!(expedition.foe.enumerated);
+        assert!(expedition.foe.exhibited);
+        assert_eq!(expedition.foe_hints_used, 1);
+        assert_eq!(expedition.floor2_reachable(), reachable_before);
+        assert!(!expedition.floor_complete());
+        assert_eq!(expedition.log.len(), log_before + 1, "one scar line");
+        assert!(expedition.log.last().expect("line").contains("Driven back"));
+    }
+
+    /// Validation (D-1535 Rung 1): a pre-combat save — no combat
+    /// record, no combat mode in its settings — loads whole:
+    /// fresh fights, Dynamic by the serde default, and no
+    /// save-format version spent on the layer.
+    #[test]
+    fn pre_combat_save_loads_with_fresh_fights() {
+        let expedition = Expedition::new();
+        let text = expedition.save_json().expect("save");
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value.as_object_mut().expect("object").remove("combat");
+        value["settings"]
+            .as_object_mut()
+            .expect("settings")
+            .remove("combat_mode");
+        let stripped = serde_json::to_string(&value).expect("json");
+        let loaded = Expedition::load_json(&stripped).expect("loads");
+        assert_eq!(loaded.settings.combat_mode, CombatMode::Dynamic);
+        assert_eq!(loaded.combat, CombatRecord::new());
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+    }
+
+    /// Validation (D-1535 Rung 1): a fight in progress survives
+    /// the save round trip byte-identically — and a fight never
+    /// loads in flight, though its filing cost stays paid.
+    #[test]
+    fn fight_state_round_trips_in_the_save() {
+        let mut expedition = Expedition::new();
+        expedition.combat_beat(1);
+        expedition.combat_beat(1);
+        expedition.combat_gate_filed(1);
+        expedition.combat_gate_verdict(1, &foe_gate_report(true, 9, false));
+        assert_eq!(expedition.combat.fights[0].ward, 40, "the lantern strike");
+        let first = expedition.save_json().expect("save");
+        let loaded = Expedition::load_json(&first).expect("load");
+        assert_eq!(loaded.combat, expedition.combat);
+        assert_eq!(loaded.save_json().expect("re-save"), first);
+        // Filed but never judged.
+        let mut mid_flight = Expedition::new();
+        mid_flight.combat_gate_filed(1);
+        let text = mid_flight.save_json().expect("save");
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert!(!loaded.combat.fights[0].gate_in_flight);
+        assert_eq!(
+            loaded.combat.fights[0].tick,
+            u64::from(crate::combat::FILING_COST_TICKS)
+        );
+    }
+
+    /// Adversarial (D-1535 Rung 1): a fight outside its authored
+    /// bounds is corrupt on its face and refused on load.
+    #[test]
+    fn corrupt_fight_is_refused_on_load() {
+        let mut expedition = Expedition::new();
+        // Engage the fight so the record is written (a pristine
+        // record is not serialized — see `SaveFile::combat`).
+        expedition.combat_beat(1);
+        let text = expedition.save_json().expect("save");
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["combat"]["fights"][0]["ward"] = serde_json::json!(9999);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
     }
 
     /// Validation: a save round-trips byte-identically.
@@ -6571,7 +7012,7 @@ mod tests {
     fn load_refuses_future_versions() {
         let expedition = Expedition::new();
         let text = expedition.save_json().expect("save");
-        let future = text.replace("\"version\":11", "\"version\":99");
+        let future = text.replace("\"version\":12", "\"version\":99");
         assert_eq!(
             Expedition::load_json(&future),
             Err(SaveError::FutureVersion { found: 99 })
@@ -6641,7 +7082,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v1 loads");
         assert_eq!(loaded.floor2, Floor2Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 2 opens only when the Hoard has fallen.
@@ -6674,7 +7115,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v2 loads");
         assert_eq!(loaded.floor3, Floor3Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: a version-3 save (no floor4 field at all)
@@ -6689,7 +7130,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v3 loads");
         assert_eq!(loaded.floor4, Floor4Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: a version-4 save (no floor5 field at all)
@@ -6704,7 +7145,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v4 loads");
         assert_eq!(loaded.floor5, Floor5Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 5 opens only when Floor 4 stands
@@ -7118,7 +7559,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).unwrap();
         assert_eq!(loaded.floor8, Floor8Progress::new());
         assert_eq!(loaded.floor6, e.floor6);
-        assert!(loaded.save_json().unwrap().contains("\"version\":11"));
+        assert!(loaded.save_json().unwrap().contains("\"version\":12"));
     }
 
     fn hour_test_walk_gate(e: &mut Expedition) {
@@ -7402,7 +7843,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v6 loads");
         assert_eq!(loaded.floor7, Floor7Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 7 opens when the Veilworks stands
@@ -7501,7 +7942,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v5 loads");
         assert_eq!(loaded.floor6, Floor6Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":11"));
+        assert!(resaved.contains("\"version\":12"));
     }
 
     /// Validation: Floor 6 opens when the Veilworks stands
@@ -8878,7 +9319,7 @@ mod floor9_scaffolding_tests {
         assert_eq!(loaded.floor7, expedition.floor7);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 11);
+        assert_eq!(resaved["version"], 12);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -9440,7 +9881,7 @@ mod floor10_scaffolding_tests {
         assert_eq!(loaded.floor9, expedition.floor9);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 11);
+        assert_eq!(resaved["version"], 12);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -9684,6 +10125,140 @@ impl Default for Floor11Progress {
     }
 }
 
+/// Floor 12's work record: what the Cell's trials are made of.
+/// Step 1 lands the watched flag; each chamber's fields land
+/// with its step, always serde-defaulted.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CellWork {
+    #[serde(default)]
+    pub watched: bool,
+    /// C1: the six store audits (0 = core-only, 1 = std-tainted).
+    #[serde(default)]
+    pub audit: [u8; 6],
+    /// C1: the port trial walked on the Cell.
+    #[serde(default)]
+    pub ported: bool,
+    /// C2: the boot walked, step by step (entry, greeting, halt).
+    #[serde(default)]
+    pub boot: [bool; 3],
+    /// C2: the induced panic, handled per the handler's contract.
+    #[serde(default)]
+    pub panic_walked: bool,
+    /// C3: the four register touches, walked in order.
+    #[serde(default)]
+    pub ops: [bool; 4],
+    /// C3: the caching twin's failure, exhibited.
+    #[serde(default)]
+    pub twin_failed: bool,
+    /// C3: the frozen class named (#10 The Ice Ledger).
+    #[serde(default)]
+    pub class_named: bool,
+    /// C4: the storm's six beats, walked in order.
+    #[serde(default)]
+    pub storm: [bool; 6],
+    /// C4: the storm judged (the ledger read against the sim).
+    #[serde(default)]
+    pub judged: bool,
+    /// C5: the driver run on each road.
+    #[serde(default)]
+    pub roads: [bool; 2],
+    /// C5: the two readings compared equal.
+    #[serde(default)]
+    pub readings_match: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12ChamberProgress {
+    #[serde(default = "floor12_unworked")]
+    pub state: ChamberState,
+    #[serde(default)]
+    pub work: CellWork,
+    #[serde(default)]
+    pub hints_used: u8,
+    #[serde(default)]
+    pub facet: bool,
+}
+fn floor12_unworked() -> ChamberState {
+    ChamberState::Unworked
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    /// The boot trial log, walked line by line in order.
+    #[serde(default)]
+    pub log: [bool; 5],
+    /// The four parts assembled under one contract.
+    #[serde(default)]
+    pub parts: [bool; 4],
+    /// A half-built dwelling offered and refused, exhibited.
+    #[serde(default)]
+    pub half_refused: bool,
+    #[serde(default = "floor12_standing")]
+    pub state: FoeState,
+    #[serde(default)]
+    pub gate_passed: bool,
+    #[serde(default = "floor12_idle")]
+    pub strike: StrikePhase,
+    #[serde(default)]
+    pub fallen_date: Option<String>,
+}
+fn floor12_standing() -> FoeState {
+    FoeState::Standing
+}
+fn floor12_idle() -> StrikePhase {
+    StrikePhase::Idle
+}
+impl Default for Floor12FoeProgress {
+    fn default() -> Self {
+        Self {
+            exhibits: [false; 3],
+            log: [false; 5],
+            parts: [false; 4],
+            half_refused: false,
+            state: FoeState::Standing,
+            gate_passed: false,
+            strike: StrikePhase::Idle,
+            fallen_date: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor12Progress {
+    #[serde(default = "floor12_chambers")]
+    pub chambers: Vec<Floor12ChamberProgress>,
+    #[serde(default)]
+    pub foe: Floor12FoeProgress,
+    #[serde(default)]
+    pub foe_hints_used: u8,
+}
+fn floor12_chambers() -> Vec<Floor12ChamberProgress> {
+    (0..5)
+        .map(|_| Floor12ChamberProgress {
+            state: ChamberState::Unworked,
+            work: CellWork::default(),
+            hints_used: 0,
+            facet: false,
+        })
+        .collect()
+}
+impl Floor12Progress {
+    pub fn new() -> Self {
+        Self {
+            chambers: floor12_chambers(),
+            foe: Floor12FoeProgress::default(),
+            foe_hints_used: 0,
+        }
+    }
+}
+impl Default for Floor12Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Expedition {
     pub fn floor11_reachable(&self) -> bool {
         self.stairs_23() && self.floor2.foe.state == FoeState::Fallen
@@ -9697,6 +10272,26 @@ impl Expedition {
     }
     pub fn floor11_complete(&self) -> bool {
         self.floor11_chambers_repaired() == 5 && self.floor11.foe.state == FoeState::Fallen
+    }
+}
+
+impl Expedition {
+    /// Whether the Cell stands open: Stratum III entry
+    /// (stairs_23) AND the Veilworks complete (SPEC §4
+    /// Floor 12 — the contract's form governs over the
+    /// brief's simpler floor5-only predicate).
+    pub fn floor12_reachable(&self) -> bool {
+        self.stairs_23() && self.floor5_complete()
+    }
+    pub fn floor12_chambers_repaired(&self) -> usize {
+        self.floor12
+            .chambers
+            .iter()
+            .filter(|c| c.state == ChamberState::Repaired)
+            .count()
+    }
+    pub fn floor12_complete(&self) -> bool {
+        self.floor12_chambers_repaired() == 5 && self.floor12.foe.state == FoeState::Fallen
     }
 }
 
@@ -9812,6 +10407,117 @@ impl Expedition {
     }
 }
 
+impl Expedition {
+    /// Whether the Cell's whole proof stands: five repairs,
+    /// all diagnosed (Chamber 1's diagnosis recomputed here
+    /// is the poverty proof re-exhibited — its manifest
+    /// reaches nothing past core), three exhibits in
+    /// sequence, and the gate exact.
+    pub fn floor12_foe_proof(&self) -> bool {
+        let f = &self.floor12.foe;
+        self.floor12_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor12_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && self.floor12_foe_gate()
+    }
+
+    /// Whether the gate accepts the dwelling: the boot
+    /// trial log walked line by line, the four parts
+    /// assembled under one contract, and a half offered and
+    /// refused. Wholes only.
+    pub fn floor12_foe_gate(&self) -> bool {
+        let f = &self.floor12.foe;
+        crate::puzzles::cell_gate_exact(&f.log, &f.parts, f.half_refused)
+    }
+
+    /// Exhibit one of the Cell's three diagnosis exhibits, in
+    /// sequence.
+    pub fn floor12_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor12.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor12_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor12.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit {}.",
+                crate::content::F12_FOE_EXHIBITS[index - 1]
+            )));
+        }
+        self.floor12.foe.exhibits[index] = true;
+        Ok(crate::content::F12_FOE_EXHIBIT_TEXTS[index].into())
+    }
+
+    /// File the FOE proof: the Cell Without Windows stands
+    /// exposed.
+    pub fn floor12_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor12_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits, walk the boot trial log, \
+                 exhibit the half's refusal, and assemble the four parts \
+                 after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor12.foe.state == FoeState::Standing {
+            self.floor12.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "The Cell Without Windows is EXPOSED: each half passed alone; the whole was never built."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and gate stand complete.
+    pub fn floor12_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor12.foe.gate_passed = self.floor12_foe_gate();
+        if self.floor12.foe.state != FoeState::Exposed
+            || !self.floor12_foe_proof()
+            || !self.floor12_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and the boot trial log walked exactly.".into(),
+            ));
+        }
+        self.floor12.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: the Cell Without Windows falls.
+    pub fn floor12_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor12.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor12_foe_arm_strike()?;
+        self.floor12.foe.strike = StrikePhase::Idle;
+        self.floor12.foe.state = FoeState::Fallen;
+        self.floor12.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::CELLSTONE_TEXT)
+        {
+            self.codex.push(crate::content::CELLSTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Anchorite's Cell") {
+            self.pack.push("The Anchorite's Cell".into());
+        }
+        Ok("The Cell Without Windows falls. The Cellstone enters the codex; The Anchorite's Cell enters the pack. What is built whole cannot be delivered in halves.".into())
+    }
+
+    /// How many of the Cell's hint rungs have been read.
+    pub fn floor12_foe_hints_used(&self) -> u8 {
+        self.floor12.foe_hints_used
+    }
+
+    /// Read the next rung of the Cell's ladder (the count is
+    /// the ladder's memory, as on every floor).
+    pub fn floor12_foe_view_hint(&mut self) {
+        self.floor12.foe_hints_used = (self.floor12.foe_hints_used + 1).min(4);
+    }
+}
+
 #[cfg(test)]
 mod floor11_scaffolding_tests {
     use super::*;
@@ -9825,7 +10531,7 @@ mod floor11_scaffolding_tests {
         let loaded = Expedition::load_json(&old.to_string()).unwrap();
         assert_eq!(loaded.floor11, Floor11Progress::new());
         let saved: serde_json::Value = serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(saved["version"], 11);
+        assert_eq!(saved["version"], 12);
         for (key, value) in old.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&saved[key], value, "{key}");
@@ -9877,10 +10583,10 @@ mod floor11_scaffolding_tests {
         }
         let mut v: serde_json::Value =
             serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
-        v["version"] = serde_json::json!(12);
+        v["version"] = serde_json::json!(13);
         assert_eq!(
             Expedition::load_json(&v.to_string()),
-            Err(SaveError::FutureVersion { found: 12 })
+            Err(SaveError::FutureVersion { found: 13 })
         );
     }
 }
@@ -9972,6 +10678,92 @@ impl Expedition {
             p.facet = false;
         }
         self.floor11.foe = Floor11FoeProgress::default();
+    }
+}
+
+impl Expedition {
+    pub fn floor12_diagnosed(&self, index: usize) -> bool {
+        let Some(p) = self.floor12.chambers.get(index) else {
+            return false;
+        };
+        match index {
+            0 => crate::puzzles::cell_audit_exact(&p.work.audit) && p.work.ported,
+            1 => crate::puzzles::cell_boot_exact(&p.work.boot, p.work.panic_walked),
+            2 => {
+                crate::puzzles::cell_door_exact(&p.work.ops, p.work.twin_failed, p.work.class_named)
+            }
+            3 => crate::puzzles::cell_storm_exact(&p.work.storm, p.work.judged),
+            4 => crate::puzzles::cell_roads_exact(&p.work.roads, p.work.readings_match),
+            _ => false,
+        }
+    }
+    pub fn floor12_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor12_reachable()
+            || (index > 0 && self.floor12.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "This proof is unavailable: open the floor and repair the prior chamber first."
+                    .into(),
+            ));
+        }
+        if !self.floor12_diagnosed(index) {
+            return Err(Refusal(if index == 0 {
+                "STORE AUDIT + PORT WALK mismatch: audit all six stores against their mechanisms — one secretly reaches for std — and run the port trial on the Cell."
+            } else if index == 1 {
+                "BOOT SEQUENCE + PANIC HANDLED mismatch: walk entry, greeting, and halt in order, then induce the panic the handler names and stops."
+            } else if index == 2 {
+                "REGISTER OPS + TWIN FAILURE + CLASS NAMED mismatch: walk the four touches in order until the real count reconciles, exhibit the caching twin's failure, and name the frozen class on the door's card."
+            } else if index == 3 {
+                "STORM LEDGER + ONE PRODUCER mismatch: walk the six beats in order and judge the ledger — complete, nothing lost, one producer at every beat."
+            } else if index == 4 {
+                "TWO ROADS + EQUAL READINGS mismatch: run the one driver on both roads and compare the readings."
+            } else {
+                "This trial awaits its commission: the Cell's proof cannot be filed yet."
+            }.into()));
+        }
+        let p = &mut self.floor12.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Anchorite: the current work proves its claim.".into())
+    }
+    pub fn floor12_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor12_reachable()
+            || !self.floor12_diagnosed(index)
+            || (index > 0 && self.floor12.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor12.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repair cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A Cellstone facet is earned."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
+    }
+    pub fn floor12_reset_chamber(&mut self, index: usize) {
+        if index >= 5 {
+            return;
+        }
+        for p in self.floor12.chambers.iter_mut().skip(index) {
+            p.work = CellWork::default();
+            p.state = ChamberState::Unworked;
+            p.facet = false;
+        }
+        self.floor12.foe = Floor12FoeProgress::default();
     }
 }
 
@@ -10433,5 +11225,431 @@ mod floor11_foe_state_tests {
         let mut e = prepared();
         e.floor11.foe.state = FoeState::Fallen;
         assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_scaffolding_tests {
+    use super::*;
+    // validation: a v11 save loads with the Cell fresh and every
+    // older record preserved byte-for-byte.
+    #[test]
+    fn version_eleven_loads_fresh_cell_preserving_earned_records() {
+        let e =
+            Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap();
+        let mut old: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        old["version"] = serde_json::json!(11);
+        old.as_object_mut().unwrap().remove("floor12");
+        let loaded = Expedition::load_json(&old.to_string()).unwrap();
+        assert_eq!(loaded.floor12, Floor12Progress::new());
+        let saved: serde_json::Value = serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
+        assert_eq!(saved["version"], 12);
+        for (key, value) in old.as_object().unwrap() {
+            if key != "version" {
+                assert_eq!(&saved[key], value, "{key}");
+            }
+        }
+    }
+    // validation: omitted Cell fields default and roundtrip.
+    #[test]
+    fn omitted_cell_fields_default_and_roundtrip() {
+        let mut saved: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        for partial in [
+            serde_json::json!({}),
+            serde_json::json!({"chambers":[{},{},{},{},{}],"foe":{}}),
+        ] {
+            saved["floor12"] = partial;
+            let e = Expedition::load_json(&saved.to_string()).unwrap();
+            assert_eq!(e.floor12, Floor12Progress::new());
+            assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        }
+    }
+    // validation: reachability needs BOTH legs — Stratum III
+    // entry and the Veilworks complete.
+    #[test]
+    fn reachability_requires_each_independent_leg() {
+        let mut e = Expedition::new();
+        e.floor4.foe.state = FoeState::Fallen;
+        e.floor5.foe.state = FoeState::Fallen;
+        e.floor6.foe.state = FoeState::Fallen;
+        e.floor7.foe.state = FoeState::Fallen;
+        for c in e.floor5.chambers.iter_mut() {
+            c.state = ChamberState::Repaired;
+        }
+        assert!(e.stairs_23());
+        assert!(e.floor5_complete());
+        assert!(e.floor12_reachable());
+        e.floor5.chambers[4].state = ChamberState::Unworked;
+        assert!(!e.floor12_reachable(), "Veilworks incomplete bars the Cell");
+        e.floor5.chambers[4].state = ChamberState::Repaired;
+        e.floor7.foe.state = FoeState::Standing;
+        e.floor6.foe.state = FoeState::Standing;
+        assert!(!e.stairs_23());
+        assert!(!e.floor12_reachable(), "Stratum III shut bars the Cell");
+    }
+    // adversarial: forged scaffolding refuses; a v13 writer is
+    // refused by version, not by shape.
+    #[test]
+    fn forged_scaffolding_and_future_writer_refuse() {
+        for kind in 0..5 {
+            let mut e = Expedition::new();
+            match kind {
+                0 => {
+                    e.floor12.chambers.pop();
+                }
+                1 => e.floor12.chambers[0].state = ChamberState::Diagnosed,
+                2 => e.floor12.chambers[0].facet = true,
+                3 => e.floor12.foe.state = FoeState::Fallen,
+                _ => e.floor12.chambers[0].hints_used = 5,
+            }
+            assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+        }
+        let mut v: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        v["version"] = serde_json::json!(13);
+        assert_eq!(
+            Expedition::load_json(&v.to_string()),
+            Err(SaveError::FutureVersion { found: 13 })
+        );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step2_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first(e: &mut Expedition) {
+        e.floor12.chambers[0].work.audit = content::CELL_AUDIT_KEY;
+        e.floor12.chambers[0].work.ported = true;
+        e.floor12_file_proof(0).unwrap();
+        e.floor12_repair_chamber(0).unwrap();
+    }
+    // validation: a v11-era partial CellWork (watched only)
+    // loads with the Step 2 fields defaulted and undiagnosed.
+    #[test]
+    fn partial_v12_work_defaults_step2_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][0]["work"] = serde_json::json!({"watched": true});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[0].work;
+        assert!(w.watched);
+        assert_eq!(w.audit, [0; 6]);
+        assert!(!w.ported);
+        assert_eq!(w.boot, [false; 3]);
+        assert!(!w.panic_walked);
+        assert!(!loaded.floor12_diagnosed(0));
+        assert!(!puzzles::cell_audit_exact(&w.audit));
+    }
+    // validation: ordered proofs roundtrip; the fourth hint
+    // forfeits only its own chamber's facet.
+    #[test]
+    fn ordered_proofs_roundtrip_and_fourth_hint_forfeits_only_its_facet() {
+        let mut e = ready();
+        first(&mut e);
+        let p = &mut e.floor12.chambers[1];
+        p.work.boot = [true, true, true];
+        p.work.panic_walked = true;
+        p.hints_used = 4;
+        e.floor12_file_proof(1).unwrap();
+        e.floor12_repair_chamber(1).unwrap();
+        assert!(e.floor12.chambers[0].facet);
+        assert!(!e.floor12.chambers[1].facet);
+        assert_eq!(e.floor12_chambers_repaired(), 2);
+        assert!(!e.floor12_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor12_repair_chamber(1).is_err());
+    }
+    // adversarial: forged proofs, order, facets, and
+    // out-of-domain work refuse the load.
+    #[test]
+    fn forged_proofs_order_facets_and_out_of_domain_work_refuse_load() {
+        let mut e = ready();
+        first(&mut e);
+        e.floor12.chambers[1].work.boot = [true, true, true];
+        e.floor12.chambers[1].work.panic_walked = true;
+        e.floor12_file_proof(1).unwrap();
+        e.floor12_repair_chamber(1).unwrap();
+        for forge in 0..8 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.chambers[0].work.audit[5] = 0,
+                1 => bad.floor12.chambers[0].work.ported = false,
+                2 => bad.floor12.chambers[1].work.boot = [true, false, true],
+                3 => bad.floor12.chambers[1].work.panic_walked = false,
+                4 => bad.floor12.chambers[0].state = ChamberState::Unworked,
+                5 => bad.floor12.chambers[1].hints_used = 4,
+                6 => bad.floor12.chambers[2].state = ChamberState::Diagnosed,
+                _ => bad.floor12.chambers[2].work.audit[0] = 2,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: premature, unreachable, and invalid-index
+    // proofs refuse; the audit without the port cannot file.
+    #[test]
+    fn premature_unwalked_unreachable_and_invalid_index_proofs_refuse() {
+        let mut e = ready();
+        assert!(e.floor12_repair_chamber(0).is_err());
+        assert!(e.floor12_file_proof(1).is_err());
+        for i in [2, 4, 5, usize::MAX] {
+            assert!(!e.floor12_diagnosed(i));
+            assert!(e.floor12_file_proof(i).is_err());
+            assert!(e.floor12_repair_chamber(i).is_err());
+            e.floor12_reset_chamber(i);
+        }
+        e.floor12.chambers[0].work.audit = content::CELL_AUDIT_KEY;
+        assert!(e.floor12_file_proof(0).is_err(), "the port must be walked");
+        e.floor12.chambers[0].work.ported = true;
+        e.floor5.chambers[0].state = ChamberState::Unworked;
+        assert!(!e.floor12_reachable());
+        assert!(e.floor12_file_proof(0).is_err());
+        assert!(e.floor12_repair_chamber(0).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step3_state_tests {
+    use super::*;
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn earn(e: &mut Expedition, index: usize) {
+        let w = &mut e.floor12.chambers[index].work;
+        match index {
+            0 => {
+                w.audit = crate::content::CELL_AUDIT_KEY;
+                w.ported = true;
+            }
+            1 => {
+                w.boot = [true; 3];
+                w.panic_walked = true;
+            }
+            2 => {
+                w.ops = [true; 4];
+                w.twin_failed = true;
+                w.class_named = true;
+            }
+            _ => {
+                w.storm = [true; 6];
+                w.judged = true;
+            }
+        }
+        e.floor12_file_proof(index).unwrap();
+        e.floor12_repair_chamber(index).unwrap();
+    }
+    fn through_three(e: &mut Expedition) {
+        for i in 0..3 {
+            earn(e, i);
+        }
+    }
+    // validation: a partial CellWork loads with the Step 3
+    // fields defaulted and undiagnosed.
+    #[test]
+    fn partial_v12_work_defaults_step3_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][2]["work"] =
+            serde_json::json!({"ops": [true, true, false, false]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[2].work;
+        assert_eq!(w.ops, [true, true, false, false]);
+        assert!(!w.twin_failed);
+        assert!(!w.class_named);
+        assert_eq!(w.storm, [false; 6]);
+        assert!(!w.judged);
+        assert!(!loaded.floor12_diagnosed(2));
+        assert!(!loaded.floor12_diagnosed(3));
+    }
+    // validation: ordered proofs through C4 roundtrip; the
+    // fourth hint forfeits only C4's facet.
+    #[test]
+    fn ordered_proofs_through_storm_roundtrip_and_facet_forfeit() {
+        let mut e = ready();
+        through_three(&mut e);
+        e.floor12.chambers[3].hints_used = 4;
+        earn(&mut e, 3);
+        assert!(e.floor12.chambers[2].facet);
+        assert!(!e.floor12.chambers[3].facet);
+        assert_eq!(e.floor12_chambers_repaired(), 4);
+        assert!(!e.floor12_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor12_repair_chamber(3).is_err());
+    }
+    // adversarial: forged door and storm work refuses the
+    // load — each filed truth is recomputed.
+    #[test]
+    fn forged_door_and_storm_work_refuse_load() {
+        let mut e = ready();
+        through_three(&mut e);
+        earn(&mut e, 3);
+        for forge in 0..7 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.chambers[2].work.ops[3] = false,
+                1 => bad.floor12.chambers[2].work.twin_failed = false,
+                2 => bad.floor12.chambers[2].work.class_named = false,
+                3 => bad.floor12.chambers[3].work.storm[5] = false,
+                4 => bad.floor12.chambers[3].work.judged = false,
+                5 => bad.floor12.chambers[2].state = ChamberState::Unworked,
+                _ => bad.floor12.chambers[4].state = ChamberState::Diagnosed,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: C4 cannot file before C3, and an
+    // unjudged storm cannot file at all.
+    #[test]
+    fn premature_and_unjudged_proofs_refuse() {
+        let mut e = ready();
+        earn(&mut e, 0);
+        earn(&mut e, 1);
+        e.floor12.chambers[3].work.storm = [true; 6];
+        e.floor12.chambers[3].work.judged = true;
+        assert!(e.floor12_file_proof(3).is_err(), "prior chamber first");
+        earn(&mut e, 2);
+        e.floor12.chambers[3].work.judged = false;
+        assert!(!e.floor12_diagnosed(3));
+        assert!(e.floor12_file_proof(3).is_err(), "the storm must be judged");
+        assert!(e.floor12_repair_chamber(3).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step4_state_tests {
+    use super::*;
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn earn(e: &mut Expedition, index: usize) {
+        let w = &mut e.floor12.chambers[index].work;
+        match index {
+            0 => {
+                w.audit = crate::content::CELL_AUDIT_KEY;
+                w.ported = true;
+            }
+            1 => {
+                w.boot = [true; 3];
+                w.panic_walked = true;
+            }
+            2 => {
+                w.ops = [true; 4];
+                w.twin_failed = true;
+                w.class_named = true;
+            }
+            3 => {
+                w.storm = [true; 6];
+                w.judged = true;
+            }
+            _ => {
+                w.roads = [true; 2];
+                w.readings_match = true;
+            }
+        }
+        e.floor12_file_proof(index).unwrap();
+        e.floor12_repair_chamber(index).unwrap();
+    }
+    fn earn_all(e: &mut Expedition) {
+        for i in 0..5 {
+            earn(e, i);
+        }
+    }
+    fn fall_foe(e: &mut Expedition) {
+        for i in 0..3 {
+            e.floor12_foe_exhibit(i).unwrap();
+        }
+        e.floor12.foe.log = [true; 5];
+        e.floor12.foe.parts = [true; 4];
+        e.floor12.foe.half_refused = true;
+        e.floor12_foe_prove().unwrap();
+        e.floor12_foe_arm_strike().unwrap();
+        e.floor12_foe_confirm_strike("2026-11-15").unwrap();
+    }
+    // validation: partial v12 records load with the Step 4
+    // fields defaulted — C5 work and the foe filings.
+    #[test]
+    fn partial_v12_records_default_step4_fields() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor12"]["chambers"][4]["work"] = serde_json::json!({"roads": [true, false]});
+        v["floor12"]["foe"] = serde_json::json!({"exhibits": [false, false, false]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        let w = &loaded.floor12.chambers[4].work;
+        assert_eq!(w.roads, [true, false]);
+        assert!(!w.readings_match);
+        assert!(!loaded.floor12_diagnosed(4));
+        let f = &loaded.floor12.foe;
+        assert_eq!(f.exhibits, [false; 3]);
+        assert_eq!(f.log, [false; 5]);
+        assert_eq!(f.parts, [false; 4]);
+        assert!(!f.half_refused);
+        assert!(!loaded.floor12_foe_gate());
+    }
+    // validation: the whole floor completes at state level
+    // and roundtrips byte-stably.
+    #[test]
+    fn full_floor_completes_and_roundtrips() {
+        let mut e = ready();
+        earn_all(&mut e);
+        fall_foe(&mut e);
+        assert!(e.floor12_complete());
+        assert!(e.codex.iter().any(|s| s == crate::content::CELLSTONE_TEXT));
+        assert!(e.pack.iter().any(|s| s == "The Anchorite's Cell"));
+        assert_eq!(e.floor12.foe.fallen_date.as_deref(), Some("2026-11-15"));
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    // adversarial: forged foe filings refuse the load —
+    // every filed truth is recomputed.
+    #[test]
+    fn forged_foe_filings_refuse_load() {
+        let mut e = ready();
+        earn_all(&mut e);
+        fall_foe(&mut e);
+        for forge in 0..7 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor12.foe.log[4] = false,
+                1 => bad.floor12.foe.parts[0] = false,
+                2 => bad.floor12.foe.half_refused = false,
+                3 => bad.floor12.foe.exhibits[2] = false,
+                4 => bad.floor12.foe.gate_passed = false,
+                5 => bad.floor12.chambers[4].work.readings_match = false,
+                _ => bad.floor12.chambers[4].work.roads[1] = false,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    // adversarial: the foe cannot be proven or struck early —
+    // exhibits, gate pieces, and chambers each refuse.
+    #[test]
+    fn premature_foe_steps_refuse() {
+        let mut e = ready();
+        assert!(e.floor12_foe_exhibit(0).is_err(), "chambers first");
+        earn_all(&mut e);
+        assert!(e.floor12_foe_exhibit(1).is_err(), "exhibits in sequence");
+        e.floor12_foe_exhibit(0).unwrap();
+        e.floor12_foe_exhibit(1).unwrap();
+        e.floor12_foe_exhibit(2).unwrap();
+        assert!(e.floor12_foe_prove().is_err(), "no gate yet");
+        e.floor12.foe.log = [true; 5];
+        e.floor12.foe.parts = [true; 4];
+        assert!(e.floor12_foe_prove().is_err(), "the half must be refused");
+        assert!(e.floor12_foe_arm_strike().is_err());
+        e.floor12.foe.half_refused = true;
+        e.floor12_foe_prove().unwrap();
+        assert_eq!(e.floor12.foe.state, FoeState::Exposed);
     }
 }

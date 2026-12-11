@@ -20,11 +20,15 @@
 //! engine: `core` (bounded text machinery), `content` (authored
 //! Floor 1 data), `puzzles` (pure proof validators), `state` (the
 //! campaign state machine and the save format), `gate` (the bounded
-//! cargo gate runner), and `game` (screens, input, layout) are all
+//! cargo gate runner), `combat` (the dynamic combat layer over the
+//! judges' verdicts), and `game` (screens, input, layout) are all
 //! engine-independent. Only `shell` (Bevy UI) and `platform` (save
 //! paths, clock, logging) touch the outside world.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "gui")]
+pub mod anim;
+pub mod combat;
 pub mod content;
 pub mod core;
 pub mod game;
@@ -32,12 +36,23 @@ pub mod gate;
 pub mod platform;
 pub mod present;
 pub mod puzzles;
+#[cfg(feature = "gui")]
+pub mod scene;
+#[cfg(feature = "gui")]
 pub mod shell;
+#[cfg(feature = "gui")]
+pub mod sprites;
+#[cfg(feature = "gui")]
+pub mod stage;
 pub mod state;
+#[cfg(feature = "tui")]
+pub mod tui;
 
+#[cfg(feature = "gui")]
 use bevy::prelude::*;
 
 /// Mobile entry point (Android `android_main` via `#[bevy_main]`).
+#[cfg(feature = "gui")]
 #[bevy_main]
 pub fn main() {
     shell::run_app();

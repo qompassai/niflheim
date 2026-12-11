@@ -1,13 +1,13 @@
 [target.x86_64-pc-windows-gnu]
 linker = "x86_64-w64-mingw32-gcc"
 
-# Android linkers (NDK LLVM wrappers, API 24): lets a plain
+# Android linkers (NDK LLVM wrappers, API 26): lets a plain
 # `cargo build --target *-linux-android` link without cargo-apk.
 [target.aarch64-linux-android]
-linker = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+linker = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
 
 [target.x86_64-linux-android]
-linker = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
+linker = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
 
 # C toolchain for crates with C sources (cc-rs derives an
 # unversioned `*-linux-android-clang` name that this NDK does not
@@ -15,7 +15,7 @@ linker = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_
 [env]
 AR_aarch64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
 AR_x86_64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-CC_aarch64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-CC_x86_64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
-CXX_aarch64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
-CXX_x86_64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++"
+CC_aarch64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+CC_x86_64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang"
+CXX_aarch64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+CXX_x86_64_linux_android = "/opt/android-sdk/ndk/28.0.12674087/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android26-clang++"

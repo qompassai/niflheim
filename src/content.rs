@@ -6,6 +6,8 @@
 //! Floor 1 — The Lending Vaults. Domain 1: Ownership, borrowing &
 //! lifetimes. Keeper: the Oathwarden. FOE: The Borrowed Hoard.
 
+use crate::combat::{FoeBehaviour, Posture};
+
 /// The floor's name.
 pub const FLOOR_NAME: &str = "The Lending Vaults";
 /// The domain this floor teaches.
@@ -3917,6 +3919,174 @@ pub const FOE6_CASES: [(&str, bool, &str); 4] = [
     ),
 ];
 
+/// The twelve built FOEs' combat rows, indexed by floor − 1
+/// (the dynamic combat layer, D-1535): posture, ward, pressure,
+/// and surge per FOE, authored as content so tuning never
+/// touches a code path. Floors 13+ append their row when their
+/// Step 4 authors it. Only Floor 1's row is wired in Rung 1;
+/// the rest stand ready for their rungs.
+pub const FOE_BEHAVIOURS: [FoeBehaviour; 12] = [
+    // Floor 1 — The Borrowed Hoard: the first fight teaches
+    // reading, then striking; thinking is free, failing is not.
+    FoeBehaviour {
+        posture: Posture::Sitter,
+        ward_max: 60,
+        advance_per_beat: 0,
+        advance_per_beat_phase2: 0,
+        surge: 25,
+        surge_phase2: 25,
+        foe_damage: 12,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 2 — The Menagerie.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 70,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 20,
+        surge_phase2: 20,
+        foe_damage: 10,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 3 — The Gatehouse Release: the lantern bonuses
+    // live here, in the strike translation, not in this row.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 80,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 20,
+        surge_phase2: 20,
+        foe_damage: 12,
+        case_strike: 0,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 4 — The Crooked Foundation.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 70,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 10,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 5 — The Thing Behind the Veil: five cases at 12.
+    FoeBehaviour {
+        posture: Posture::Lurker,
+        ward_max: 90,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 2,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 6 — The Heart Locked Twice: loom-walk cases at 10.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 80,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 7 — The Standing Seamstress.
+    FoeBehaviour {
+        posture: Posture::Weaver,
+        ward_max: 90,
+        advance_per_beat: 2,
+        advance_per_beat_phase2: 2,
+        surge: 8,
+        surge_phase2: 8,
+        foe_damage: 10,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 8 — The Suspended Hour.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 85,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 9 — The Hoard Beneath.
+    FoeBehaviour {
+        posture: Posture::Weaver,
+        ward_max: 100,
+        advance_per_beat: 2,
+        advance_per_beat_phase2: 2,
+        surge: 8,
+        surge_phase2: 8,
+        foe_damage: 12,
+        case_strike: 10,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 10 — The Treaty of Two Tongues.
+    FoeBehaviour {
+        posture: Posture::Duelist,
+        ward_max: 95,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 11 — The Second Tongue: die trials.
+    FoeBehaviour {
+        posture: Posture::Examiner,
+        ward_max: 100,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 1,
+        surge: 15,
+        surge_phase2: 15,
+        foe_damage: 14,
+        case_strike: 12,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+    // Floor 12 — The Cell Without Windows: boot-log lines at 8,
+    // and the hardest second phase on the descent.
+    FoeBehaviour {
+        posture: Posture::Lurker,
+        ward_max: 110,
+        advance_per_beat: 1,
+        advance_per_beat_phase2: 3,
+        surge: 10,
+        surge_phase2: 10,
+        foe_damage: 16,
+        case_strike: 8,
+        embolden_step: 1,
+        reseal_on_surge: 0,
+    },
+];
+
 /// The staff's issue-rule card, as the repair rewrites it:
 /// three lines, three phrasings each, exactly one checkable
 /// truth per line.
@@ -5678,4 +5848,288 @@ pub const F11_FOE_EXHIBIT_TEXTS: [&str; 3] = [
 /// every floor: rung 4 names the seam outright).
 pub fn floor11_foe_hints() -> [&'static str; 4] {
     FOE_HINTS
+}
+
+/// Floor 12 — The Cell Without Windows (SPEC §4 Floor 12;
+/// chamber tables authored under the D-1441 precedent where
+/// §4 pins names, fields, and judges but not prose).
+pub const FLOOR12_NAME: &str = "The Cell Without Windows";
+pub const FLOOR12_KEEPER: &str = "Anchorite";
+pub const FLOOR12_INTRO: &str = "Anchorite keeps five cells: a quarry ported to core alone, two panic doors, a register frozen as a whole, a storm bell with one producer, and a driver of two roads.";
+pub const CELL_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "The Quarry Ported",
+        room: "The Quarry Ported",
+        inscription_title: "Nothing Past Core",
+        inscription: "Floor 9's quarry is ported to core alone. Audit its six stores — core-only or std-tainted; one store secretly reaches for std — and walk the port.",
+        demonstration: "The arena runs its Floor 9 trial summary on the Cell, on core alone.",
+        slot_wants: "STORE AUDIT + PORT WALK",
+        prove_label: "File the audit",
+    },
+    ChamberMeta {
+        name: "The Two Panic Doors",
+        room: "The Two Panic Doors",
+        inscription_title: "Begin, Greet, Halt",
+        inscription: "Sequence the Cell's boot — entry, greeting, halt, three presses in order — then induce a panic: the handler names it and stops. There is no unwind.",
+        demonstration: "The Cell boots in three presses, in order, and its panic handler does its one job.",
+        slot_wants: "BOOT SEQUENCE + PANIC HANDLED",
+        prove_label: "File the boot",
+    },
+    ChamberMeta {
+        name: "The Volatile Door",
+        room: "The Volatile Door",
+        inscription_title: "Registers Are Not Memory",
+        inscription: "A door register is read volatile or not at all. Work four register touches under the discipline, watch the caching twin fail, and name the frozen class on the door's card.",
+        demonstration: "The honest door reconciles its count; the caching twin reads a stale count and fails the same test.",
+        slot_wants: "REGISTER OPS + TWIN FAILURE + CLASS NAMED",
+        prove_label: "File the touches",
+    },
+    ChamberMeta {
+        name: "The Storm Bell",
+        room: "The Storm Bell",
+        inscription_title: "One Producer, By Construction",
+        inscription: "Walk the storm in six beats while the ledger is mid-write: write begins, interrupt, handler queues, resume, interrupt, write completes. The queue's producer is exactly one at every beat; nothing is lost.",
+        demonstration: "The bell interrupts twice and the ledger still completes — the queue has one producer by construction.",
+        slot_wants: "STORM LEDGER + ONE PRODUCER",
+        prove_label: "File the storm",
+    },
+    ChamberMeta {
+        name: "The Two Roads Driver",
+        room: "The Two Roads Driver",
+        inscription_title: "One Driver, Two Roads",
+        inscription: "A sense-organ driver generic over two road kinds. Run it on both roads; the readings must agree — swapping the road changes nothing inside the driver.",
+        demonstration: "The same driver on the two-wire road and the four-wire road returns one reading.",
+        slot_wants: "BOTH ROADS + EQUAL READINGS",
+        prove_label: "File the roads",
+    },
+];
+
+/// The Quarry Ported's six stores: the Hoard arena's parts,
+/// in bench order, each with the mechanism the player reads
+/// to audit it. The manifest claims core for all six; five
+/// claims are true.
+pub const CELL_STORES: [(&str, &str); 6] = [
+    (
+        "The Shelf",
+        "Fixed blocks in a plain array; a push copies a seal into the next free block. Arrays and copying are core's own.",
+    ),
+    (
+        "The Chain",
+        "An index of borrowed line-slices over the source text; it copies nothing. Slices and str work are core's own.",
+    ),
+    (
+        "The Cellar",
+        "The overflow cellar: a second fixed array the shelf spills into, walked by index. Core arithmetic only.",
+    ),
+    (
+        "The Steward's Counter",
+        "One counter, incremented by the steward's hand and read back whole. A single integer, core to the bone.",
+    ),
+    (
+        "The Tally Scrolls",
+        "Stamped tallies kept in a fixed ring of slots; a stamp is a number and a mark. Core only.",
+    ),
+    (
+        "The Interner's Map",
+        "Each distinct string is stored once and named by a small symbol; the map that finds a string's symbol hashes it with a seed drawn fresh from the system random source each time the map is built.",
+    ),
+];
+
+/// The audit key over CELL_STORES: 0 = core-only,
+/// 1 = std-tainted. Five stores run on core alone. The
+/// Interner's Map secretly reaches for std: its hash seed
+/// is std's RandomState, drawn from the system random
+/// source — core has no random source, and no such map.
+pub const CELL_AUDIT_KEY: [u8; 6] = [0, 0, 0, 0, 0, 1];
+
+/// The Two Panic Doors' boot steps, in walking order.
+pub const BOOT_STEPS: [&str; 3] = ["entry", "greeting", "halt"];
+
+/// What each boot press exhibits, in walking order.
+pub const BOOT_STEP_TEXTS: [&str; 3] = [
+    "Entry: the cell wakes on its own rite — no loader, no servant; its first instruction is its own.",
+    "Greeting: the cell calls out of the speaking-tube: 'The Cell Without Windows keeps its own hours.'",
+    "Halt: the cell departs cleanly, on cue — its work done, its state its own.",
+];
+
+/// The panic handler's rite, exhibited when the red press
+/// is struck after a clean boot: the handler names the
+/// panic and stops. There is no unwind.
+pub const PANIC_RITE_TEXT: &str = "The red press is struck. The handler does its one job: it names the panic — 'panic at the speaking-tube: the bell was rung with no clapper' — writes the naming where the keeper can read it, and stops the cell. There is no unwind: nothing is caught, nothing resumes.";
+
+/// The Volatile Door's four register touches, in walking
+/// order: (label, write value — Some for a write, None for
+/// a read). The real count reconciles at the last write.
+pub const DOOR_OPS: [(&str, Option<u8>); 4] = [
+    ("Write the count: 3", Some(3)),
+    ("Read the count back", None),
+    ("Write the count: 9", Some(9)),
+    ("Read the count back", None),
+];
+
+/// What each register touch exhibits, in walking order.
+pub const DOOR_OP_TEXTS: [&str; 4] = [
+    "You write 3 to the count register — volatile, as the door demands. The register holds 3.",
+    "You read the count register back, volatile. It reads 3: the write stands.",
+    "You write 9 to the count register — volatile. The register holds 9.",
+    "You read the count register back, volatile. It reads 9: the real count reconciles at 9.",
+];
+
+/// The caching twin's failure, exhibited: it caches its
+/// first read and reports the stale count after the
+/// second write. A register is not memory.
+pub const TWIN_EXHIBIT_TEXT: &str = "The caching twin runs the same four touches — but it caches. It writes 3 and reads 3, from its cache. It writes 9 and reads its cache again: 3. The door's real count is 9; the twin reports 3, and fails the test its honest twin passes. A register is not memory.";
+
+/// The classes offered on the Volatile Door's card. The
+/// register block is frozen as a whole under exactly one.
+pub const DOOR_CLASSES: [&str; 3] = [
+    "#4 The Twin Bells",
+    "#10 The Ice Ledger",
+    "#12 The Gentle Total",
+];
+
+/// The door's true class: #10, The Ice Ledger — during the
+/// critical section the whole register block is frozen as
+/// a whole (SPEC §4 Floor 12, Chamber 3's secondary).
+pub const DOOR_CLASS_INDEX: u8 = 1;
+
+/// The Storm Bell's six beats, in walking order (SPEC §4
+/// Floor 12, Chamber 4).
+pub const STORM_BEATS: [&str; 6] = [
+    "write begins",
+    "interrupt",
+    "handler queues",
+    "resume",
+    "interrupt",
+    "write completes",
+];
+
+/// What each storm beat exhibits, in walking order.
+pub const STORM_BEAT_TEXTS: [&str; 6] = [
+    "Write begins: the ledger's new count — 41 bells — is prepared in shadow. The ledger still reads 40.",
+    "Interrupt: the storm bell rings. The write is suspended mid-beat; the shadow holds, the ledger untouched.",
+    "Handler queues: the bell's keeper — the queue's only producer — enqueues the bell. One producer, by construction.",
+    "Resume: the write takes up its shadow again. Nothing was lost; nothing was written twice.",
+    "Interrupt: the bell rings again. The handler queues the second bell behind the first — still the only producer.",
+    "Write completes: the shadow commits. The ledger reads 41, and both bells stand in the queue. Nothing lost.",
+];
+
+/// The Two Roads: the one driver's two road kinds (SPEC §4
+/// Floor 12, Chamber 5).
+pub const ROAD_NAMES: [&str; 2] = ["The Polled Road", "The Interrupt Road"];
+
+/// The bell stream both roads carry: chime counts the
+/// driver reads, in order. One stream, two deliveries.
+pub const ROAD_STREAM: [u8; 3] = [4, 1, 7];
+
+/// What each road's run exhibits, in road order.
+pub const ROAD_RUN_TEXTS: [&str; 2] = [
+    "The driver polls the bell register: not ready, not ready — ready: 4. Again: 1. Again: 7. The polled road delivers the stream by asking.",
+    "The driver waits on the queue: the handler delivers 4, then 1, then 7. The interrupt road delivers the same stream by being told.",
+];
+
+/// The boot trial log of the repaired dwelling, walked
+/// line by line (SPEC §4 Floor 12 FOE): banner, one
+/// contract, the bell count reaching the stated threshold,
+/// clean exit.
+pub const BOOT_LOG: [&str; 5] = [
+    "Boot: THE CELL WITHOUT WINDOWS — built whole, under one contract.",
+    "Frame, walls, roof, and bell answer to the same contract: 4 parts, 1 contract.",
+    "First bell hung and rung: bell count 1.",
+    "Second bell hung and rung: bell count 2 — the threshold the card states.",
+    "Clean exit: the dwelling stands. Nothing was joined; it was built.",
+];
+
+/// The bell count standing after each boot log line.
+pub const BOOT_LOG_BELLS: [u8; 5] = [0, 0, 1, 2, 2];
+
+/// The threshold the foe's card states: the boot is proven
+/// when the bell count reaches two — the Twin Bells.
+pub const BELL_THRESHOLD: u8 = 2;
+
+/// The four parts of the single-construction dwelling,
+/// assembled under one contract (SPEC §4 Floor 12 FOE).
+pub const FOE_PARTS: [&str; 4] = ["The Frame", "The Walls", "The Roof", "The Bell"];
+
+/// What offering a half-built dwelling exhibits: the gate
+/// accepts only wholes.
+pub const HALF_REFUSAL_TEXT: &str = "You offer the gate a half-built dwelling — a bell half, sound on its own bench. The gate refuses it, plainly: wholes only. A half is not a smaller whole; it is not a dwelling at all.";
+
+pub const F12_EXAMINE_TEXTS: [&str; 5] = [
+    "The Hoard's arena stands in pieces on the bench: six stores, each labelled with what it draws on. One label lies.",
+    "A bare dwelling with a speaking-tube. Three brass presses — entry, greeting, halt — and a fourth, red, that induces a panic.",
+    "A practice door-frame with four registers, and its caching twin beside it. On the door's card a class is named: the register block, frozen as a whole.",
+    "A ledger mid-write, a bell on a timer, and a queue with a single producer's chair. Six beats are chalked on the slate.",
+    "One driver, one sense-organ, two roads — a two-wire road and a four-wire road. The organ reads the same on either.",
+];
+
+/// The Cell's chamber hint ladders. The frontier grows per
+/// step: an unbuilt chamber's ladder awaits its commission.
+pub fn floor12_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    match chamber {
+        0 => [
+            "Read each store's mechanism, not its label. The manifest claims core for all six; one claim is false.",
+            "Arrays, slices, and counters are core's own. Ask of each store: what does it reach for that core does not provide?",
+            "One store's mechanism names a seed drawn from the system random source. Core has no random source — that reach is std's.",
+            "The seam: the Interner's Map is std-tainted — its hash seed is std's RandomState. Audit it tainted, the other five core-only, and run the port trial: the arena's own summary, on the Cell.",
+        ],
+        1 => [
+            "The boot is a sequence, not a set: entry, then greeting, then halt. A press out of order is refused.",
+            "Walk the three presses in order. Only a booted cell can be made to panic on cue.",
+            "The panic is induced, not suffered: strike the red press and read what the handler does — one job, then a stop.",
+            "The seam: entry, greeting, halt, in that order, then the red press. The handler names the panic and stops; there is no unwind to file.",
+        ],
+        2 => [
+            "Work the four touches in order, each one volatile: a register is read as it is, never as it was.",
+            "The twin is not lying about what it saw — it is reading what it cached. Watch where its count stops.",
+            "The door's card names the class that freezes the register block as a whole. Three classes are offered; one is the door's.",
+            "The seam: walk write 3, read 3, write 9, read 9 — the real count reconciles at 9 while the twin still reads its cached 3. The frozen class is #10, The Ice Ledger.",
+        ],
+        3 => [
+            "Walk the beats in the chalked order. The write is two-phase: a shadow first, a commit last — an interrupt can only ever find it in one of those states.",
+            "Ask who can produce into the queue. The main line cannot; it has no enqueue. Only the handler produces.",
+            "Two bells ring during the write. If both stand in the queue at the end and the ledger holds the new count, nothing was lost.",
+            "The seam: write begins, interrupt, handler queues, resume, interrupt, write completes — then judge: the ledger holds 41, both bells are queued, and the producer was the handler alone at every beat.",
+        ],
+        4 => [
+            "One driver, two roads. The driver does not change; only the delivery does — asking, or being told.",
+            "Run the driver on each road and read what it reads. If the shape is honest, the readings cannot differ.",
+            "The stream is the same on both roads: three chimes. Add them on one road; check the other against it.",
+            "The seam: the stream is 4, 1, 7 — both roads read 12. Run both, compare the readings, and file.",
+        ],
+        _ => ["This trial awaits its commission."; 4],
+    }
+}
+
+/// The Cellstone's sentence, entered in the codex when the
+/// Cell Without Windows falls (SPEC Floor 12: Stone — The
+/// Cellstone).
+pub const CELLSTONE_TEXT: &str = "The Cellstone — Wholes that cannot be built in halves.";
+
+/// The Cell's examination text.
+pub const F12_FOE_EXAMINE: &str = "The Cell Without Windows stands at the hermitage gate. Two builders delivered it in halves — the bell half and the clapper half — and each half passes its own trials. Assembled, the whole fails to boot: the bell does not fit its clapper, and the join contract mismatches. Exhibit the halves, then the join; walk the boot trial log line by line; then rebuild the dwelling as one construction.";
+
+/// The Cell's three diagnosis exhibits, in sequence.
+pub const F12_FOE_EXHIBITS: [&str; 3] = [
+    "half A passes its trials",
+    "half B passes its trials",
+    "the join mismatch",
+];
+
+/// What each diagnosis exhibit shows, in sequence (SPEC §4
+/// Floor 12 FOE).
+pub const F12_FOE_EXHIBIT_TEXTS: [&str; 3] = [
+    "Half A — the bell half: the entry, the greeting, and the bell itself — is tried on its own bench and passes every trial its builder signed for.",
+    "Half B — the clapper half: the panic handler and the exit rite — is tried on its own bench and passes every trial its builder signed for.",
+    "The whole is booted. Its log walks the banner and stops at the join: the clapper's contract names a bell the bell half did not hang. The failing line names the join.",
+];
+
+/// The Cell's hint ladder (four rungs).
+pub fn floor12_foe_hints() -> [&'static str; 4] {
+    [
+        "Exhibit the halves in order: each one passes alone. The failure lives at the join, and nowhere else.",
+        "Walk the boot trial log line by line, in order. The gate is the log: banner, one contract, the bells, the clean exit.",
+        "A half offered to the gate is refused — exhibit the refusal. The gate accepts only wholes: four parts under one contract.",
+        "The seam: exhibits in order; log lines 1–5 in order — the bell count reaches the stated threshold of 2 at line 4; offer a half and be refused; assemble frame, walls, roof, bell under one contract. The poverty proof is Chamber 1's manifest, re-exhibited: nothing reaches past core.",
+    ]
 }

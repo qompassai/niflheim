@@ -24,10 +24,15 @@ use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::anim::{
+    AnimState, DoorLeafNode, GlowPulse, HoardNode, MoteNode, SwayNode, TransitionVeil,
+};
 use crate::core::SaveError;
 use crate::game::{DESIGN_H, DESIGN_W, Game, IoRequest, Key as GameKey, Overlay, Screen};
 use crate::gate::GateReport;
 use crate::platform;
+use crate::scene::Boundary;
+use crate::sprites;
 use crate::state::Expedition;
 
 /// The whole game state as a Bevy resource.
@@ -46,10 +51,52 @@ struct Metrics {
 
 /// The bundled faces.
 #[derive(Resource)]
-struct Fonts {
+pub(crate) struct Fonts {
     regular: Handle<Font>,
     bold: Handle<Font>,
     mono: Handle<Font>,
+    /// The serif faces (shell UI rung, 2026-11-18): the pop-up
+    /// menu's rows are serif, per the D-1677 standard.
+    pub(crate) serif: Handle<Font>,
+    pub(crate) serif_bold: Handle<Font>,
+}
+
+/// The art + audio assets (Tier 1 reattach): the adopted canon
+/// plates, the delver sprite, and the seven cues. The table Tier 2
+/// grows; loaded once in `setup()` beside the fonts.
+#[derive(Resource)]
+pub(crate) struct ArtAssets {
+    pub(crate) vista: Handle<Image>,
+    pub(crate) portrait: Handle<Image>,
+    /// The delver's sprite sheet: the NS1 pack's real art
+    /// since scene R3-S2 (the R2 placeholder's file, replaced
+    /// as the contract always said — the swap was the file
+    /// changing, never the code).
+    pub(crate) delver: Handle<Image>,
+    /// The sheet's atlas layout, from `sprites`' grid data.
+    pub(crate) delver_atlas: Handle<TextureAtlasLayout>,
+    /// The Oathwarden's sprite sheet (scene R3-S2, NS1 pack):
+    /// two idle frames in the same 48x64 cell.
+    pub(crate) oathwarden: Handle<Image>,
+    /// The Oathwarden sheet's atlas layout.
+    pub(crate) oathwarden_atlas: Handle<TextureAtlasLayout>,
+    /// The delver's lantern overlay (scene R3-S2): the estate
+    /// token's lantern pixels lifted into a transparent cell,
+    /// drawn registered to the delver's sheet cell and swung
+    /// about the hand pivot by the sheet system.
+    pub(crate) lantern: Handle<Image>,
+    /// The Floor 1 hub's projected vault (scene R3-S6): the
+    /// room's set, rasterised once at setup from the hub's
+    /// projection and the core's door geometry — code-drawn,
+    /// deterministic, no image generator.
+    pub(crate) hub_backdrop: Handle<Image>,
+    pub(crate) cue_click: Handle<AudioSource>,
+    pub(crate) cue_step: Handle<AudioSource>,
+    pub(crate) cue_proof: Handle<AudioSource>,
+    pub(crate) cue_refusal: Handle<AudioSource>,
+    pub(crate) cue_boss_fall: Handle<AudioSource>,
+    pub(crate) cue_delve: Handle<AudioSource>,
+    pub(crate) cue_extract: Handle<AudioSource>,
 }
 
 /// The adopted presentation art (T2): the Delver's two anchors, the
@@ -75,22 +122,6 @@ impl Art {
     }
 }
 
-/// The art + audio assets (Tier 1 reattach): the adopted canon
-/// plates, the delver sprite, and the seven cues. The table Tier 2
-/// grows; loaded once in `setup()` beside the fonts.
-#[derive(Resource)]
-struct ArtAssets {
-    vista: Handle<Image>,
-    portrait: Handle<Image>,
-    token: Handle<Image>,
-    cue_click: Handle<AudioSource>,
-    cue_step: Handle<AudioSource>,
-    cue_proof: Handle<AudioSource>,
-    cue_refusal: Handle<AudioSource>,
-    cue_boss_fall: Handle<AudioSource>,
-    cue_delve: Handle<AudioSource>,
-    cue_extract: Handle<AudioSource>,
-}
 
 /// The fixed 1280x800 stage node.
 #[derive(Resource)]
@@ -174,6 +205,15 @@ pub fn run_app() {
                     primary_window: Some(Window {
                         title: "Niflheim — Floor 1 · The Lending Vaults".to_string(),
                         resolution: (1280u32, 800u32).into(),
+                        // Borderless (boundaries rung, Owner
+                        // 2026-11-18): no window-manager title bar
+                        // is drawn over the game — the blue bar in
+                        // every capture was the capture display's
+                        // WM decoration, and the shipped game must
+                        // not grow one either. The title metadata
+                        // stays, so the window is still named for
+                        // taskbars and the harness's focus search.
+                        decorations: false,
                         ..default()
                     }),
                     ..default()
@@ -194,6 +234,7 @@ pub fn run_app() {
             floor_done: false,
         })
         .insert_resource(LastFingerprint::default())
+        .insert_resource(AnimState::default())
         .insert_resource(CueState::default())
         .insert_resource(TouchActive::default())
         .insert_resource(GateChannel::default())
@@ -211,7 +252,21 @@ pub fn run_app() {
                 io_system,
                 cue_system,
                 rebuild_ui,
+                anim_tick_system,
+                anim_motes_system,
+                anim_glows_system,
+                anim_sways_system,
+                anim_doors_system,
+                anim_hoard_system,
+                anim_veil_system,
                 token_system,
+                (
+                    stage_track_system,
+                    stage_camera_system,
+                    stage_figures_system,
+                    stage_sheet_figures_system,
+                )
+                    .chain(),
                 metrics_system,
             )
                 .chain(),
@@ -220,15 +275,24 @@ pub fn run_app() {
 }
 
 /// Spawn the camera, load the fonts, build the stage + token.
-fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn setup(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut layouts: ResMut<Assets<TextureAtlasLayout>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     commands.spawn(Camera2d);
     let regular: Handle<Font> = asset_server.load("fonts/LiberationSans-Regular.ttf");
     let bold: Handle<Font> = asset_server.load("fonts/LiberationSans-Bold.ttf");
     let mono: Handle<Font> = asset_server.load("fonts/LiberationMono-Regular.ttf");
+    let serif: Handle<Font> = asset_server.load("fonts/LiberationSerif-Regular.ttf");
+    let serif_bold: Handle<Font> = asset_server.load("fonts/LiberationSerif-Bold.ttf");
     commands.insert_resource(Fonts {
         regular,
         bold,
         mono,
+        serif,
+        serif_bold,
     });
     commands.insert_resource(Art {
         delver_female: asset_server.load("art/delver_female.png"),
@@ -236,10 +300,48 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         oathwarden: asset_server.load("art/oathwarden.png"),
         vista: asset_server.load("art/vista_stratum1.png"),
     });
+    // Sheet atlas layouts (scene R3-S3): the grid cells keep
+    // their indices, and each cell's in-figure band rects
+    // follow cell-major — the same order stage::band_index
+    // computes, so a band node is just an atlas index.
+    let sheet_layout = |kind: crate::stage::FigureKind, cols: u32, rows: u32| {
+        let mut layout = TextureAtlasLayout::from_grid(
+            UVec2::new(sprites::CELL_W, sprites::CELL_H),
+            cols,
+            rows,
+            None,
+            None,
+        );
+        let defs = crate::stage::band_defs(kind);
+        for cell in 0..(cols * rows) as usize {
+            let (cx, cy) = (
+                (cell as u32 % cols) * sprites::CELL_W,
+                (cell as u32 / cols) * sprites::CELL_H,
+            );
+            for (ix, _) in defs.iter().enumerate() {
+                let (x0, x1, y0, y1) = crate::stage::band_rect(kind, ix);
+                layout.add_texture(URect::new(cx + x0, cy + y0, cx + x1, cy + y1));
+            }
+        }
+        layout
+    };
     let art = ArtAssets {
         vista: asset_server.load("art/vista.png"),
         portrait: asset_server.load("art/portrait.png"),
-        token: asset_server.load("art/token.png"),
+        delver: asset_server.load("art/delver-sheet.png"),
+        delver_atlas: layouts.add(sheet_layout(
+            crate::stage::FigureKind::Delver,
+            sprites::COLS,
+            sprites::ROWS,
+        )),
+        oathwarden: asset_server.load("art/oathwarden-sheet.png"),
+        oathwarden_atlas: layouts.add(sheet_layout(
+            crate::stage::FigureKind::Keeper,
+            sprites::OATH_COLS,
+            sprites::OATH_ROWS,
+        )),
+        lantern: asset_server.load("art/delver-lantern.png"),
+        hub_backdrop: images.add(crate::scene::hub_backdrop_image()),
         cue_click: asset_server.load("audio/click.wav"),
         cue_step: asset_server.load("audio/step.wav"),
         cue_proof: asset_server.load("audio/proof.wav"),
@@ -248,7 +350,11 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         cue_delve: asset_server.load("audio/delve.wav"),
         cue_extract: asset_server.load("audio/extract.wav"),
     };
-    let token_image = art.token.clone();
+    let mut token_image = ImageNode::new(art.delver.clone());
+    token_image.texture_atlas = Some(TextureAtlas {
+        layout: art.delver_atlas.clone(),
+        index: 0,
+    });
     commands.insert_resource(art);
     let stage = commands
         .spawn(Node {
@@ -266,10 +372,11 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                 ..default()
             })
             .with_children(|stage| {
-                // The delver token: the 48x64 canon sprite on one
-                // image node (Tier 1; drawn 32x48, as the slice drew
-                // it at cell size), moved per frame, above the room
-                // and below the overlays.
+                // The delver token: one image node wearing the
+                // sprite sheet (scene R2; drawn 32x48, as the slice
+                // drew it at cell size), moved and re-framed per
+                // frame by the token system, above the room and
+                // below the overlays.
                 stage.spawn((
                     Node {
                         position_type: PositionType::Absolute,
@@ -282,7 +389,25 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
                     TokenNode,
                     ZIndex(5),
                     Visibility::Hidden,
-                    ImageNode::new(token_image),
+                    token_image,
+                ));
+                // The room-transition veil (scene R2): a
+                // persistent full-stage layer the animation
+                // system fades through on screen changes —
+                // never a DynNode, so rebuilds never tear it.
+                stage.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        top: Val::Px(0.0),
+                        width: Val::Px(DESIGN_W),
+                        height: Val::Px(DESIGN_H),
+                        ..default()
+                    },
+                    TransitionVeil,
+                    ZIndex(40),
+                    Visibility::Hidden,
+                    BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.0)),
                 ));
             });
         })
@@ -373,6 +498,9 @@ fn keyboard_input(
     if keys.just_pressed(KeyCode::KeyC) {
         game.key(GameKey::Codex);
     }
+    if keys.just_pressed(KeyCode::KeyG) {
+        game.key(GameKey::Menu);
+    }
     if keys.just_pressed(KeyCode::Tab) {
         game.key(GameKey::Tab);
     }
@@ -455,11 +583,13 @@ fn editor_input(
 }
 
 /// Mouse: press/release through the shared pointer handlers.
+#[allow(clippy::too_many_arguments)]
 fn pointer_input(
     buttons: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     touch_active: Res<TouchActive>,
+    anim: Res<AnimState>,
     mut game: ResMut<GameRes>,
     mut cues: ResMut<CueState>,
     mut last: Local<Option<Vec2>>,
@@ -475,6 +605,7 @@ fn pointer_input(
         return;
     };
     let (x, y) = to_design(window, ui_scale.0, cursor.x, cursor.y);
+    let (x, y) = stage_translate(game, &anim, x, y);
     if buttons.just_pressed(MouseButton::Left) {
         game.pointer_down(x, y);
     } else if buttons.just_released(MouseButton::Left) {
@@ -493,6 +624,7 @@ fn touch_input(
     mut events: MessageReader<TouchInput>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
+    anim: Res<AnimState>,
     mut touch_active: ResMut<TouchActive>,
     mut game: ResMut<GameRes>,
     mut cues: ResMut<CueState>,
@@ -503,6 +635,7 @@ fn touch_input(
     let game = &mut game.0;
     for event in events.read() {
         let (x, y) = to_design(window, ui_scale.0, event.position.x, event.position.y);
+        let (x, y) = stage_translate(game, &anim, x, y);
         match event.phase {
             TouchPhase::Started => {
                 touch_active.0 = true;
@@ -691,16 +824,46 @@ fn metrics_system(mut metrics: ResMut<Metrics>) {
     }
 }
 
-/// The delver token follows the game's player position every frame.
+/// The delver token follows the game's player position every
+/// frame, wearing the sprite sheet's current frame (scene
+/// R2): the walk cycle while the core's glide moves it —
+/// phased by the distance glided, facing quantized from the
+/// glide delta — and the idle breath while it stands. All
+/// shell-side presentation; the core's position is only read.
 fn token_system(
     game: Res<GameRes>,
-    mut tokens: Query<(&mut Node, &mut Visibility), With<TokenNode>>,
+    mut anim: ResMut<AnimState>,
+    mut tokens: Query<(&mut Node, &mut Visibility, &mut ImageNode), With<TokenNode>>,
 ) {
-    for (mut node, mut visibility) in &mut tokens {
+    for (mut node, mut visibility, mut image) in &mut tokens {
         let (px, py) = game.0.player_px();
         node.left = Val::Px(px - 16.0);
         node.top = Val::Px(py - 24.0);
-        let want = if game.0.token_visible() {
+        let mut moving = false;
+        if let Some((lx, ly)) = anim.last_px {
+            let (dx, dy) = (px - lx, py - ly);
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist > 0.01 {
+                moving = true;
+                anim.stride_units += dist;
+                if let Some(facing) = sprites::facing_from_delta(dx, dy) {
+                    anim.facing = facing;
+                }
+            }
+        }
+        anim.last_px = Some((px, py));
+        let index = if moving {
+            sprites::walk_index(
+                anim.facing,
+                (anim.stride_units / sprites::STRIDE_UNITS) as u64,
+            )
+        } else {
+            sprites::idle_index(anim.facing, anim.etick())
+        };
+        if let Some(atlas) = &mut image.texture_atlas {
+            atlas.index = index;
+        }
+        let want = if game.0.token_visible() && !crate::stage::is_stage_screen(game.0.screen) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -709,6 +872,829 @@ fn token_system(
             *visibility = want;
         }
     }
+}
+
+/// Translate a rendered pointer position back through the
+/// stage projection (Scene R3-S): on a stage screen with no
+/// overlay standing, a click inside the room means the core
+/// point its stage position represents — a doorway's core
+/// point, or the floor cell under the lane mapping. Anything
+/// else passes through untouched.
+fn stage_translate(game: &Game, anim: &AnimState, x: f32, y: f32) -> (f32, f32) {
+    if !crate::stage::is_stage_screen(game.screen) || game.overlay != Overlay::None {
+        return (x, y);
+    }
+    let cam = anim.stage.camera.at(anim.tick, anim.reduced_motion);
+    let room = crate::stage::stage_room(game.screen);
+    crate::stage::stage_to_core(&anim.stage.hits, cam, room, (x, y)).unwrap_or((x, y))
+}
+
+/// Scene R3-S tracking: the stage's discrete edges, stamped
+/// with the folded tick — screen and overlay changes (a room
+/// change and a dialogue opening are beats for the keeper),
+/// movement start/stop for the gait's anticipation and settle,
+/// and the hit map for the current screen.
+fn stage_track_system(game: Res<GameRes>, mut anim: ResMut<AnimState>) {
+    let game = &game.0;
+    let tick = anim.tick;
+    let st = &mut anim.stage;
+    if st.last_screen != Some(game.screen) {
+        st.last_screen = Some(game.screen);
+        st.screen_since = tick;
+        st.beat = Some(tick);
+        // Scene R3-S3: a new room is a new visit — the foe
+        // entry look re-arms, and entering the hub the keeper
+        // acknowledges the delver from wherever he stands.
+        st.foe_looked = false;
+        if game.screen == Screen::Hub {
+            let room = crate::stage::stage_room(game.screen);
+            let keeper_ground = crate::stage::keeper_ground(room);
+            let (delver_stage, _) = crate::stage::delver_ground(game.player_px(), room);
+            let dx = delver_stage.0 - keeper_ground.0;
+            st.ack_side = if dx < 0.0 { -1.0 } else { 1.0 };
+            st.ack = Some((tick, st.ack_side));
+        }
+        st.hits = if crate::stage::is_stage_screen(game.screen) {
+            crate::stage::hit_map(game)
+        } else {
+            Vec::new()
+        };
+    }
+    if st.last_overlay != Some(game.overlay) {
+        st.last_overlay = Some(game.overlay);
+        st.overlay_since = tick;
+        if game.overlay == Overlay::Reading(ReadingKind::FloorIntro) {
+            st.beat = Some(tick);
+        }
+    }
+    let px = game.player_px();
+    let moving = (px.0 - st.last_px.0).abs() > 0.01 || (px.1 - st.last_px.1).abs() > 0.01;
+    if moving && !st.moving {
+        st.move_start = Some(tick);
+    }
+    if !moving && st.moving {
+        st.move_stop = Some(tick);
+    }
+    st.moving = moving;
+    st.last_px = px;
+    track_glide(game, &mut anim, px, tick);
+    // Scene R3-S3: the keeper acknowledges a crossing too —
+    // when the delver's stage ground passes her ground point
+    // (past a small deadband, so standing on her doorstep
+    // does not retrigger), she turns to his new side.
+    if game.screen == Screen::Hub {
+        let st = &mut anim.stage;
+        let room = crate::stage::stage_room(game.screen);
+        let keeper_ground = crate::stage::keeper_ground(room);
+        let (delver_stage, _) = crate::stage::delver_ground(st.glide.at(tick), room);
+        let dx = delver_stage.0 - keeper_ground.0;
+        if dx.abs() > 4.0 {
+            let side = if dx < 0.0 { -1.0 } else { 1.0 };
+            if side != st.ack_side {
+                st.ack_side = side;
+                st.ack = Some((tick, side));
+            }
+        }
+    }
+}
+
+/// Scene R3-S2 glide tracking: the delver's presentation
+/// position, chained cell to cell at the step rhythm. The
+/// core's cell is quantized from its position; when it
+/// changes, a linear segment starts from wherever the glide
+/// currently stands toward the new cell's centre, lasting
+/// STEP_TICKS per tile of Chebyshev distance — so sustained
+/// travel flows at the rhythm and never teleports, and the
+/// figure arrives a beat after the core, with a settle. All
+/// stamps are folded ticks; the glide is a pure function of
+/// this discrete history. Under reduced motion the core
+/// itself steps cell to cell, and the glide snaps with it.
+fn track_glide(game: &Game, anim: &mut AnimState, px: (f32, f32), tick: u64) {
+    use crate::sprites::Facing;
+    let st = &mut anim.stage;
+    if !crate::stage::is_stage_screen(game.screen) {
+        st.glide_cell = None;
+        st.look = None;
+        return;
+    }
+    let cell = (
+        ((px.0 - crate::game::GRID_X) / crate::game::CELL).floor() as i32,
+        ((px.1 - crate::game::GRID_Y) / crate::game::CELL).floor() as i32,
+    );
+    if st.glide_cell.is_none() || st.screen_since == tick {
+        st.glide = crate::stage::Glide {
+            from: px,
+            to: px,
+            start: tick,
+            dur: 0,
+            active: false,
+        };
+        st.glide_cell = Some(cell);
+        st.rest_since = Some(tick);
+        st.walk_began = None;
+    } else if st.glide_cell != Some(cell) {
+        let now = st.glide.at(tick);
+        let centre = (
+            crate::game::GRID_X + (cell.0 as f32 + 0.5) * crate::game::CELL,
+            crate::game::GRID_Y + (cell.1 as f32 + 0.5) * crate::game::CELL,
+        );
+        let prev = st.glide_cell.unwrap_or(cell);
+        let tiles = (cell.0 - prev.0).abs().max((cell.1 - prev.1).abs()).max(1) as u64;
+        if let Some(face) = crate::sprites::facing_from_delta(centre.0 - now.0, centre.1 - now.1) {
+            if face != st.face {
+                let dir = match face {
+                    Facing::Right => 1.0,
+                    Facing::Left => -1.0,
+                    _ => {
+                        if centre.0 >= now.0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    }
+                };
+                st.turn = Some((tick, dir));
+            }
+            st.face = face;
+        }
+        if st.walk_began.is_none() {
+            st.walk_began = Some(tick);
+        }
+        st.glide = crate::stage::Glide {
+            from: if anim.reduced_motion { centre } else { now },
+            to: centre,
+            start: tick,
+            dur: crate::stage::STEP_TICKS * tiles,
+            active: !anim.reduced_motion,
+        };
+        st.glide_cell = Some(cell);
+    }
+    if st.glide.active && st.glide.done(tick) {
+        st.glide.active = false;
+        st.rest_since = Some(tick);
+        st.walk_began = None;
+        // The stop rings the lean and the lantern; its sign
+        // follows the travel's east-west sense.
+        let dir = match st.face {
+            Facing::Left => -1.0,
+            _ => 1.0,
+        };
+        st.turn = Some((tick, dir));
+    }
+    // The FOE glance: at rest in the foe room, on a slow
+    // deterministic beat, the delver looks toward the Hoard —
+    // a look target, held ~1.4 s every ~8.4 s. Scene R3-S3
+    // generalises it: the FIRST rest in the room each visit
+    // is a pause-and-look — he takes the room in (rested
+    // 12..47 ticks) before the periodic glance takes over.
+    st.look = None;
+    if game.screen == Screen::Foe && !st.glide.active {
+        let rested = st.rest_since.map_or(0, |r| tick.saturating_sub(r));
+        let entry_look = !st.foe_looked && (12..47).contains(&rested);
+        if rested >= 47 {
+            st.foe_looked = true;
+        }
+        if entry_look || (rested > 40 && (60..95).contains(&(tick % 211))) {
+            let hoard_x = crate::stage::mechanism_ground(crate::game::rects::ROOM).0;
+            let delver_x = crate::stage::delver_ground(st.glide.to, crate::game::rects::ROOM)
+                .0
+                .0;
+            st.look = Some(if hoard_x >= delver_x {
+                Facing::Right
+            } else {
+                Facing::Left
+            });
+        }
+    }
+}
+
+/// Scene R3-S camera: ease the world node's transform toward
+/// the framing the game state asks for. A target that drifts
+/// past a threshold restarts the ease from wherever the camera
+/// currently stands, so a walking delver is followed with a
+/// lag and an idle room settles still.
+fn stage_camera_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut worlds: Query<&mut UiTransform, With<crate::stage::WorldNode>>,
+    mut vistas: Query<&mut Node, With<crate::stage::VistaNode>>,
+    mut camera_room: Local<Option<Rect>>,
+) {
+    let room = crate::stage::stage_room(game.0.screen);
+    let target = crate::stage::desired_camera(&game.0, room);
+    let (tick, reduced) = (anim.tick, anim.reduced_motion);
+    let st = &mut anim.stage;
+    // R3-S6: crossing between the hub's full-width room and the
+    // core's room is a cut under the room veil, not a move — the
+    // rig snaps to the new room's framing instead of easing a
+    // focus across two coordinate frames.
+    if *camera_room != Some(room) {
+        *camera_room = Some(room);
+        st.camera.from = target;
+        st.camera.to = target;
+        st.camera.since = tick;
+    }
+    let drifted = (target.focus.0 - st.camera.to.focus.0).abs() > 16.0
+        || (target.focus.1 - st.camera.to.focus.1).abs() > 16.0
+        || (target.scale - st.camera.to.scale).abs() > 0.02;
+    if drifted {
+        st.camera.from = st.camera.at(tick, reduced);
+        st.camera.to = target;
+        st.camera.since = tick;
+    }
+    let cam = st.camera.at(tick, reduced);
+    let (tx, ty) = crate::stage::camera_translation(cam, room);
+    for mut transform in &mut worlds {
+        transform.translation = Val2::px(tx, ty);
+        transform.scale = Vec2::splat(cam.scale);
+    }
+    // Parallax (R3-S2): the vista drifts against the camera's
+    // focus travel at a fraction of its rate, so the far wall
+    // sits deeper than the floor. The factors keep the drift
+    // inside the vista's overscan at every legal focus.
+    for mut node in &mut vistas {
+        node.left = Val::Px(-10.0 - (cam.focus.0 - room.w / 2.0) * 0.10);
+        node.top = Val::Px(-4.0 - (cam.focus.1 - room.h / 2.0) * 0.05);
+    }
+}
+
+/// One figure's evaluated pose for this frame, from the game
+/// and the stage's tracked edges.
+fn evaluate_root(
+    game: &Game,
+    anim: &AnimState,
+    root: &crate::stage::FigureRoot,
+) -> crate::stage::FigurePose {
+    use crate::stage::{FigureSlot, HoardState, Perform};
+    let etick = anim.etick();
+    match root.slot {
+        FigureSlot::Keeper => crate::stage::evaluate_keeper_hub(&Perform {
+            beat: anim.stage.beat,
+            ..Perform::idle(etick)
+        }),
+        FigureSlot::ChamberKeeper => {
+            let index = match game.screen {
+                Screen::Chamber(i) => i,
+                _ => 0,
+            };
+            crate::stage::evaluate_keeper_chamber(&Perform {
+                diagnosed: game.expedition.chambers[index].state
+                    == crate::state::ChamberState::Diagnosed,
+                beat: anim.stage.beat,
+                ..Perform::idle(etick)
+            })
+        }
+        FigureSlot::Delver => {
+            let st = &anim.stage;
+            crate::stage::evaluate_delver(&Perform {
+                tick: etick,
+                gait_permille: ((anim.stride_units % crate::stage::GAIT_UNITS)
+                    / crate::stage::GAIT_UNITS
+                    * 1000.0) as u32,
+                moving: st.moving && !anim.reduced_motion,
+                since_move_start: st.move_start.map(|s| anim.tick.saturating_sub(s)),
+                since_move_stop: st.move_stop.map(|s| anim.tick.saturating_sub(s)),
+                facing: anim.facing,
+                beat: st.beat,
+                diagnosed: false,
+                turn: None,
+                ack: None,
+            })
+        }
+        FigureSlot::Hoard => {
+            let state = match game.expedition.foe.state {
+                crate::state::FoeState::Standing => HoardState::Standing,
+                crate::state::FoeState::Exposed => HoardState::Exposed,
+                crate::state::FoeState::Fallen => HoardState::Fallen,
+            };
+            crate::stage::evaluate_hoard(state, etick)
+        }
+    }
+}
+
+/// Scene R3-S performance: every figure root is performed
+/// from the folded tick — its root placed at its ground point
+/// (the delver's follows the core's player position through
+/// the lane mapping), its parts posed by the evaluator. A
+/// part's node is placed so its rendered centre lands where
+/// the pivot affine puts it: anchor plus the rotated, scaled
+/// offset of the rect centre from the pivot.
+#[allow(clippy::type_complexity)]
+fn stage_figures_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut roots: Query<
+        (
+            &crate::stage::FigureRoot,
+            &Children,
+            &mut Node,
+            &mut UiTransform,
+        ),
+        (
+            Without<crate::stage::PartNode>,
+            Without<crate::stage::SheetFigure>,
+        ),
+    >,
+    mut parts: Query<
+        (
+            &crate::stage::PartNode,
+            &mut Node,
+            &mut UiTransform,
+            &mut BackgroundColor,
+        ),
+        Without<crate::stage::FigureRoot>,
+    >,
+) {
+    let game = &game.0;
+    for (root, children, mut node, mut transform) in &mut roots {
+        let pose = evaluate_root(game, &anim, root);
+        let (ground, depth) = if root.slot == crate::stage::FigureSlot::Delver {
+            crate::stage::delver_ground(game.player_px(), crate::stage::stage_room(game.screen))
+        } else {
+            (root.ground, 1.0)
+        };
+        node.left = Val::Px(ground.0 + pose.root_dx);
+        node.top = Val::Px(ground.1 + pose.root_dy);
+        transform.scale = Vec2::new(depth * pose.root_sx, depth * pose.root_sy);
+        let defs = crate::stage::part_defs(root.kind);
+        for child in children.iter() {
+            let Ok((part, mut pnode, mut ptransform, mut bg)) = parts.get_mut(child) else {
+                continue;
+            };
+            let (Some(p), Some(def)) = (pose.parts.get(part.index), defs.get(part.index)) else {
+                continue;
+            };
+            let (ox, oy) = (
+                def.rect.0 + def.rect.2 / 2.0 - def.pivot.0,
+                def.rect.1 + def.rect.3 / 2.0 - def.pivot.1,
+            );
+            let rad = p.rot_deg.to_radians();
+            let (s, c) = (rad.sin(), rad.cos());
+            let centre = (
+                p.anchor.0 + c * (p.sx * ox) - s * (p.sy * oy),
+                p.anchor.1 + s * (p.sx * ox) + c * (p.sy * oy),
+            );
+            pnode.left = Val::Px(centre.0 - def.rect.2 / 2.0);
+            pnode.top = Val::Px(centre.1 - def.rect.3 / 2.0);
+            ptransform.rotation = Rot2::from_sin_cos(s, c);
+            ptransform.scale = Vec2::new(p.sx, p.sy);
+            bg.0 = part.base.with_alpha(p.opacity);
+        }
+    }
+}
+
+/// Scene R3-S2 performance: every sheet figure is performed
+/// from the folded tick and the glide's discrete history —
+/// its root placed at its ground point (the delver's follows
+/// the glide through the lane mapping), its body cell chosen
+/// by the sheet evaluator, its lantern swung about the hand
+/// pivot with the same pivot-affine placement the part system
+/// uses: the node's centre is put where the rotation about
+/// the pivot puts the cell's centre, and the node rotates
+/// about its own centre to match.
+#[allow(clippy::type_complexity)]
+fn stage_sheet_figures_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut roots: Query<
+        (
+            &crate::stage::FigureRoot,
+            &Children,
+            &mut Node,
+            &mut UiTransform,
+        ),
+        (
+            With<crate::stage::SheetFigure>,
+            Without<crate::stage::PartNode>,
+        ),
+    >,
+    mut layers: Query<
+        (
+            &crate::stage::SheetNode,
+            &mut Node,
+            &mut UiTransform,
+            &mut ImageNode,
+        ),
+        Without<crate::stage::FigureRoot>,
+    >,
+) {
+    use crate::stage::{FigureSlot, Perform, SheetRole};
+    let game = &game.0;
+    let etick = anim.etick();
+    let st = &anim.stage;
+    for (root, children, mut node, mut transform) in &mut roots {
+        let (pose, ground, depth) = match root.slot {
+            FigureSlot::Delver => {
+                let glide_px = st.glide.at(anim.tick);
+                let (ground, depth) =
+                    crate::stage::delver_ground(glide_px, crate::stage::stage_room(game.screen));
+                let input = Perform {
+                    tick: etick,
+                    gait_permille: (st.glide.progress(anim.tick) * 1000.0) as u32,
+                    moving: st.glide.active && !anim.reduced_motion,
+                    since_move_start: st.walk_began.map(|s| anim.tick.saturating_sub(s)),
+                    since_move_stop: st.rest_since.map(|s| anim.tick.saturating_sub(s)),
+                    facing: st.look.unwrap_or(st.face),
+                    beat: st.beat,
+                    diagnosed: false,
+                    turn: st.turn.and_then(|(t, d)| {
+                        let age = anim.tick.saturating_sub(t);
+                        if age < 28 { Some((age, d)) } else { None }
+                    }),
+                    ack: None,
+                };
+                (crate::stage::evaluate_delver_sheet(&input), ground, depth)
+            }
+            FigureSlot::Keeper => (
+                crate::stage::evaluate_keeper_sheet_hub(&Perform {
+                    beat: st.beat,
+                    ack: st.ack.and_then(|(t, d)| {
+                        let age = anim.tick.saturating_sub(t);
+                        if age < 40 { Some((age, d)) } else { None }
+                    }),
+                    ..Perform::idle(etick)
+                }),
+                root.ground,
+                // R3-S6: the keeper obeys the room's one scale
+                // law (1.0 in flat rooms, as before).
+                crate::stage::depth_scale(crate::stage::stage_room(game.screen), root.ground.1),
+            ),
+            FigureSlot::ChamberKeeper => {
+                let index = match game.screen {
+                    Screen::Chamber(i) => i,
+                    _ => 0,
+                };
+                (
+                    crate::stage::evaluate_keeper_sheet_chamber(&Perform {
+                        diagnosed: game.expedition.chambers[index].state
+                            == crate::state::ChamberState::Diagnosed,
+                        beat: st.beat,
+                        ..Perform::idle(etick)
+                    }),
+                    root.ground,
+                    1.0,
+                )
+            }
+            FigureSlot::Hoard => continue,
+        };
+        node.left = Val::Px(ground.0 + pose.root_dx);
+        node.top = Val::Px(ground.1 + pose.root_dy);
+        transform.scale = Vec2::new(depth * pose.root_sx, depth * pose.root_sy);
+        let rad = pose.root_rot_deg.to_radians();
+        transform.rotation = Rot2::from_sin_cos(rad.sin(), rad.cos());
+        let (cw, ch) = crate::stage::sheet_cell_size(root.kind);
+        for child in children.iter() {
+            let Ok((layer, mut lnode, mut ltransform, mut image)) = layers.get_mut(child) else {
+                continue;
+            };
+            match layer.role {
+                SheetRole::Band(ix) => {
+                    // Scene R3-S3: a slice of the figure,
+                    // offset inside it. The band's base
+                    // position is its rect's place in the
+                    // cell; the pose adds whole sheet pixels,
+                    // scaled by the cell's on-stage size. The
+                    // head also carries its own rotation.
+                    let defs = crate::stage::band_defs(root.kind);
+                    let Some(def) = defs.get(ix) else {
+                        continue;
+                    };
+                    if let Some(atlas) = &mut image.texture_atlas {
+                        atlas.index = crate::stage::band_index(root.kind, pose.cell, ix);
+                    }
+                    let upx = cw / sprites::CELL_W as f32;
+                    let upy = ch / sprites::CELL_H as f32;
+                    let (bdx, bdy, brot) = crate::stage::band_offset(&pose.bands, def.band);
+                    lnode.left = Val::Px(-cw / 2.0 + def.x0 as f32 * upx + bdx * upx);
+                    lnode.top = Val::Px(-ch + def.y0 as f32 * upy + bdy * upy);
+                    let brad = brot.to_radians();
+                    ltransform.rotation = Rot2::from_sin_cos(brad.sin(), brad.cos());
+                }
+                SheetRole::Lantern => {
+                    let Some(lantern) = pose.lantern else {
+                        continue;
+                    };
+                    let centre0 = (0.0, -ch / 2.0);
+                    let lrad = lantern.rot_deg.to_radians();
+                    let (s, c) = (lrad.sin(), lrad.cos());
+                    let rel = (centre0.0 - lantern.pivot.0, centre0.1 - lantern.pivot.1);
+                    let centre = (
+                        lantern.pivot.0 + c * rel.0 - s * rel.1,
+                        lantern.pivot.1 + s * rel.0 + c * rel.1,
+                    );
+                    lnode.left = Val::Px(centre.0 - cw / 2.0);
+                    lnode.top = Val::Px(centre.1 - ch / 2.0);
+                    ltransform.rotation = Rot2::from_sin_cos(s, c);
+                    ltransform.scale = Vec2::new(if lantern.flip { -1.0 } else { 1.0 }, 1.0);
+                }
+            }
+        }
+    }
+}
+
+/// The animation systems (scene R2): the first folds
+/// presented time into the fixed tick; the rest bring every
+/// marked node to life from the pure fields in `anim` —
+/// motes, glows, keeper sway, door leaves, the Hoard's
+/// breath, and the transition veil. They write only
+/// presentation properties of nodes the builders marked;
+/// game state is read, never written.
+fn anim_tick_system(time: Res<Time>, game: Res<GameRes>, mut anim: ResMut<AnimState>) {
+    anim.reduced_motion = game.0.expedition.settings.reduced_motion;
+    anim.fold(time.delta_secs());
+}
+
+/// Dust motes drift in the mural light (hub rooms).
+fn anim_motes_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut motes_q: Query<(&MoteNode, &mut Node, &mut BackgroundColor)>,
+) {
+    // R3-S6: the hub's room is the full stage width; its dust
+    // fills it.
+    let field_rect = if game.0.screen == Screen::Hub {
+        crate::stage::HUB_MOTE_FIELD
+    } else {
+        crate::anim::MOTE_FIELD
+    };
+    let field = crate::anim::motes(anim.etick(), field_rect, crate::anim::MOTE_COUNT);
+    for (mote, mut node, mut bg) in &mut motes_q {
+        if let Some(m) = field.get(mote.0) {
+            node.left = Val::Px(m.x);
+            node.top = Val::Px(m.y);
+            bg.0 = Color::srgba_u8(255, 240, 200, (m.alpha * 255.0) as u8);
+        }
+    }
+}
+
+/// Pulsing glows: the camp stone's halo, state plates. The
+/// pulse now carries a gentle flicker variance (R3-S2) — the
+/// vault's light is not metronomic — inside the OE-1b band.
+fn anim_glows_system(anim: Res<AnimState>, mut glows: Query<(&GlowPulse, &mut BackgroundColor)>) {
+    for (glow, mut bg) in &mut glows {
+        let tick = anim.etick();
+        bg.0 = glow.color.with_alpha(
+            crate::anim::glow_alpha(tick, glow.phase)
+                * crate::anim::flicker(tick, glow.phase * 13 + 5),
+        );
+    }
+}
+
+/// The keeper's whole-figure sway (hub camp).
+fn anim_sways_system(anim: Res<AnimState>, mut sways: Query<(&SwayNode, &mut Node)>) {
+    for (sway, mut node) in &mut sways {
+        let (dx, dy) = crate::anim::sway_offset(anim.etick() + sway.phase);
+        node.left = Val::Px(sway.base_left + dx);
+        node.top = Val::Px(sway.base_top + dy);
+    }
+}
+
+/// Door leaves run their open/close course from the core's
+/// door truth (mirrored by `scene::door_open`).
+fn anim_doors_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut leaves: Query<(&DoorLeafNode, &mut Node)>,
+) {
+    for (leaf, mut node) in &mut leaves {
+        let open = crate::scene::door_open(&game.0, leaf.key);
+        let openness = anim.door_openness(leaf.key, open);
+        node.height = Val::Px(leaf.base.h * (1000 - openness) as f32 / 1000.0);
+    }
+}
+
+/// The Borrowed Hoard's idle breath, only while it stands.
+fn anim_hoard_system(
+    game: Res<GameRes>,
+    anim: Res<AnimState>,
+    mut hoards: Query<(&HoardNode, &mut Node)>,
+) {
+    use crate::state::FoeState;
+    if game.0.expedition.foe.state != FoeState::Standing {
+        return;
+    }
+    let p = crate::anim::breath_permille(anim.etick()) as f32 / 1000.0;
+    for (hoard, mut node) in &mut hoards {
+        let new_h = hoard.base.h * p;
+        let new_w = hoard.base.w * (1.0 + (p - 1.0) * 0.5);
+        node.height = Val::Px(new_h);
+        node.width = Val::Px(new_w);
+        node.top = Val::Px(hoard.base.y - (new_h - hoard.base.h));
+        node.left = Val::Px(hoard.base.x - (new_w - hoard.base.w) / 2.0);
+    }
+}
+
+/// The room-transition veil: a slow, flicker-free dissolve
+/// over the raw tick (it runs under reduced motion too —
+/// a steady veil is the reduced-motion transition).
+fn anim_veil_system(
+    game: Res<GameRes>,
+    mut anim: ResMut<AnimState>,
+    mut veils: Query<(&mut Node, &mut BackgroundColor, &mut Visibility), With<TransitionVeil>>,
+) {
+    let Some(start) = anim.veil_start else {
+        return;
+    };
+    let elapsed = anim.tick.saturating_sub(start);
+    match crate::anim::veil_alpha(elapsed) {
+        Some(alpha) => {
+            let pal = palette(game.0.expedition.settings.high_contrast);
+            for (mut node, mut bg, mut visibility) in &mut veils {
+                *visibility = Visibility::Inherited;
+                bg.0 = pal.bg.with_alpha(alpha);
+                node.top = Val::Px(if anim.veil_drift { -30.0 * alpha } else { 0.0 });
+            }
+        }
+        None => {
+            anim.veil_start = None;
+            for (_, _, mut visibility) in &mut veils {
+                *visibility = Visibility::Hidden;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cues (Tier 1): shell-side derivation, one cue per frame at most.
+// ---------------------------------------------------------------------------
+
+/// Snapshot the shell-observable state the cue derivation diffs.
+fn cue_snapshot(game: &Game) -> CueSnapshot {
+    let e = &game.expedition;
+    let (px, py) = game.player_px();
+    let cell = (
+        ((px - GRID_X) / CELL).floor() as i32,
+        ((py - GRID_Y) / CELL).floor() as i32,
+    );
+    let repaired = e.chambers_repaired()
+        + e.floor2_chambers_repaired()
+        + e.floor3_chambers_repaired()
+        + e.floor4_chambers_repaired()
+        + e.floor5_chambers_repaired()
+        + e.floor6_chambers_repaired()
+        + e.floor7_chambers_repaired()
+        + e.floor8_chambers_repaired()
+        + e.floor9_chambers_repaired()
+        + e.floor10_chambers_repaired()
+        + e.floor11_chambers_repaired()
+        + e.floor12_chambers_repaired();
+    let foes_fallen = [
+        e.foe.state,
+        e.floor2.foe.state,
+        e.floor3.foe.state,
+        e.floor4.foe.state,
+        e.floor5.foe.state,
+        e.floor6.foe.state,
+        e.floor7.foe.state,
+        e.floor8.foe.state,
+        e.floor9.foe.state,
+        e.floor10.foe.state,
+        e.floor11.foe.state,
+        e.floor12.foe.state,
+    ]
+    .iter()
+    .filter(|state| **state == crate::state::FoeState::Fallen)
+    .count();
+    let floors_complete = [
+        e.floor_complete(),
+        e.floor2_complete(),
+        e.floor3_complete(),
+        e.floor4_complete(),
+        e.floor5_complete(),
+        e.floor6_complete(),
+        e.floor7_complete(),
+        e.floor8_complete(),
+        e.floor9_complete(),
+        e.floor10_complete(),
+        e.floor11_complete(),
+        e.floor12_complete(),
+    ]
+    .iter()
+    .filter(|done| **done)
+    .count();
+    CueSnapshot {
+        revision: game.revision(),
+        status_kind: game.status_kind,
+        status: game.status.clone(),
+        screen: game.screen,
+        cell,
+        repaired,
+        foes_fallen,
+        floors_complete,
+    }
+}
+
+/// The floor a hub screen belongs to, if it is a hub.
+fn hub_floor(screen: Screen) -> Option<i32> {
+    match screen {
+        Screen::Hub => Some(1),
+        Screen::Floor2Hub => Some(2),
+        Screen::Floor3Hub => Some(3),
+        Screen::Floor4Hub => Some(4),
+        Screen::Floor5Hub => Some(5),
+        Screen::Floor6Hub => Some(6),
+        Screen::Floor7Hub => Some(7),
+        Screen::Floor8Hub => Some(8),
+        Screen::Floor9Hub => Some(9),
+        Screen::Floor10Hub => Some(10),
+        Screen::Floor11Hub => Some(11),
+        Screen::Floor12Hub => Some(12),
+        _ => None,
+    }
+}
+
+/// The floor any screen belongs to (0 for the title).
+fn screen_floor(screen: Screen) -> i32 {
+    match screen {
+        Screen::Title => 0,
+        Screen::Hub | Screen::Chamber(_) | Screen::Foe => 1,
+        Screen::Floor2Hub | Screen::Floor2Chamber(_) | Screen::Floor2Foe => 2,
+        Screen::Floor3Hub | Screen::Floor3Chamber(_) | Screen::Floor3Foe => 3,
+        Screen::Floor4Hub | Screen::Floor4Chamber(_) | Screen::Floor4Foe => 4,
+        Screen::Floor5Hub | Screen::Floor5Chamber(_) | Screen::Floor5Foe => 5,
+        Screen::Floor6Hub | Screen::Floor6Chamber(_) | Screen::Floor6Foe => 6,
+        Screen::Floor7Hub | Screen::Floor7Chamber(_) | Screen::Floor7Foe => 7,
+        Screen::Floor8Hub | Screen::Floor8Chamber(_) | Screen::Floor8Foe => 8,
+        Screen::Floor9Hub | Screen::Floor9Chamber(_) | Screen::Floor9Foe => 9,
+        Screen::Floor10Hub | Screen::Floor10Chamber(_) | Screen::Floor10Foe => 10,
+        Screen::Floor11Hub | Screen::Floor11Chamber(_) | Screen::Floor11Foe => 11,
+        Screen::Floor12Hub | Screen::Floor12Chamber(_) | Screen::Floor12Foe => 12,
+    }
+}
+
+/// Derive at most one cue from this frame's transitions, in the
+/// scope's priority: a floor's completion, a FOE's fall, a proof,
+/// a refusal, a descent, a step, a click. Mirrors the slice's one
+/// cue per act.
+fn derive_cue(
+    prev: &CueSnapshot,
+    now: &CueSnapshot,
+    activated: bool,
+    token_visible: bool,
+) -> Option<Cue> {
+    let status_changed = prev.status_kind != now.status_kind || prev.status != now.status;
+    if now.floors_complete > prev.floors_complete {
+        return Some(Cue::Extract);
+    }
+    if now.foes_fallen > prev.foes_fallen {
+        return Some(Cue::BossFall);
+    }
+    if now.repaired > prev.repaired || (status_changed && now.status_kind == StatusKind::Good) {
+        return Some(Cue::Proof);
+    }
+    if status_changed && now.status_kind == StatusKind::Refusal {
+        return Some(Cue::Refusal);
+    }
+    if let Some(floor) = hub_floor(now.screen)
+        && floor >= 2
+        && prev.screen != now.screen
+        && screen_floor(prev.screen) < floor
+    {
+        return Some(Cue::Delve);
+    }
+    if token_visible && prev.screen == now.screen && prev.cell != now.cell {
+        return Some(Cue::Step);
+    }
+    if activated && now.revision != prev.revision {
+        return Some(Cue::Click);
+    }
+    None
+}
+
+/// Play a cue once, if the frame derived one.
+fn play_cue(commands: &mut Commands, art: &ArtAssets, cue: Cue) {
+    let handle = match cue {
+        Cue::Click => &art.cue_click,
+        Cue::Step => &art.cue_step,
+        Cue::Proof => &art.cue_proof,
+        Cue::Refusal => &art.cue_refusal,
+        Cue::BossFall => &art.cue_boss_fall,
+        Cue::Delve => &art.cue_delve,
+        Cue::Extract => &art.cue_extract,
+    };
+    commands.spawn((AudioPlayer(handle.clone()), PlaybackSettings::ONCE));
+}
+
+/// Diff the visible state and play the frame's cue, if any. Runs
+/// after the IO system so gate verdicts land in the same frame's
+/// derivation.
+fn cue_system(
+    mut commands: Commands,
+    game: Res<GameRes>,
+    art: Option<Res<ArtAssets>>,
+    mut state: ResMut<CueState>,
+) {
+    let Some(art) = art else { return };
+    let now = cue_snapshot(&game.0);
+    let activated = std::mem::take(&mut state.activated);
+    let Some(prev) = state.seen.take() else {
+        state.seen = Some(now);
+        return;
+    };
+    if let Some(cue) = derive_cue(&prev, &now, activated, game.0.token_visible()) {
+        play_cue(&mut commands, &art, cue);
+    }
+    state.seen = Some(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -894,20 +1880,38 @@ fn cue_system(
 // ---------------------------------------------------------------------------
 
 /// The shell palette as Bevy colours.
-struct Pal {
-    bg: Color,
-    panel: Color,
-    edge: Color,
-    floor_a: Color,
-    floor_b: Color,
-    ink: Color,
-    ink_dim: Color,
-    accent: Color,
-    card: Color,
-    good: Color,
-    bad: Color,
-    wax: Color,
-    dim: Color,
+pub(crate) struct Pal {
+    pub(crate) bg: Color,
+    pub(crate) panel: Color,
+    pub(crate) edge: Color,
+    pub(crate) floor_a: Color,
+    pub(crate) floor_b: Color,
+    pub(crate) ink: Color,
+    pub(crate) ink_dim: Color,
+    pub(crate) accent: Color,
+    pub(crate) card: Color,
+    pub(crate) good: Color,
+    pub(crate) bad: Color,
+    pub(crate) wax: Color,
+    pub(crate) dim: Color,
+    /// The pop-up menu's dark plate tone (shell UI rung): the
+    /// trigger chip's fill and the guide chart's empty squares
+    /// — dark, where the cream panel stood.
+    pub(crate) plate: Color,
+    /// The menu's thin edge tone.
+    pub(crate) plate_edge: Color,
+    /// The pop-up menu's dim: heavier than the overlays'
+    /// `dim`, so the menu's light rows stay legible even over
+    /// a chamber's bright working panel (the first capture
+    /// showed the shared 55% dim drowning them there).
+    pub(crate) menu_dim: Color,
+    /// Light inks for text that stands on the dark ground or
+    /// the dimmed room: the status line and the menu's rows.
+    pub(crate) paper_ink: Color,
+    pub(crate) paper_dim: Color,
+    pub(crate) paper_accent: Color,
+    pub(crate) paper_good: Color,
+    pub(crate) paper_bad: Color,
 }
 
 /// The palette for the current settings.
@@ -927,6 +1931,14 @@ fn palette(high_contrast: bool) -> Pal {
             bad: Color::srgb_u8(255, 154, 138),
             wax: Color::srgb_u8(255, 120, 90),
             dim: Color::srgba_u8(0, 0, 0, 184),
+            plate: Color::srgb_u8(8, 8, 8),
+            plate_edge: Color::srgb_u8(255, 255, 255),
+            menu_dim: Color::srgba_u8(0, 0, 0, 225),
+            paper_ink: Color::srgb_u8(255, 255, 255),
+            paper_dim: Color::srgb_u8(200, 200, 200),
+            paper_accent: Color::srgb_u8(255, 215, 0),
+            paper_good: Color::srgb_u8(125, 255, 138),
+            paper_bad: Color::srgb_u8(255, 154, 138),
         }
     } else {
         Pal {
@@ -943,6 +1955,14 @@ fn palette(high_contrast: bool) -> Pal {
             bad: Color::srgb_u8(156, 43, 30),
             wax: Color::srgb_u8(138, 51, 36),
             dim: Color::srgba_u8(10, 8, 4, 140),
+            plate: Color::srgb_u8(30, 26, 20),
+            plate_edge: Color::srgb_u8(150, 128, 92),
+            menu_dim: Color::srgba_u8(10, 8, 4, 205),
+            paper_ink: Color::srgb_u8(232, 226, 208),
+            paper_dim: Color::srgb_u8(168, 156, 132),
+            paper_accent: Color::srgb_u8(232, 184, 96),
+            paper_good: Color::srgb_u8(140, 210, 150),
+            paper_bad: Color::srgb_u8(232, 130, 118),
         }
     }
 }
@@ -966,7 +1986,7 @@ fn box_node(rect: Rect) -> Node {
 }
 
 /// Spawn a filled (optionally bordered, optionally rounded) box.
-fn spawn_box(
+pub(crate) fn spawn_box(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -994,7 +2014,7 @@ fn spawn_box(
 /// Spawn an image plate in design coordinates. In high-contrast
 /// mode the plate is dimmed toward the background, so bright art
 /// cannot undercut the contrast the setting promises.
-fn spawn_image(
+pub(crate) fn spawn_image(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1010,10 +2030,34 @@ fn spawn_image(
         .id()
 }
 
+/// Spawn a sheet figure's image layer (scene R3-S2): an image
+/// node in design coordinates, wearing a texture atlas when
+/// the layer is a sheet cell (the lantern overlay wears
+/// none). High-contrast dimming matches `spawn_image`.
+pub(crate) fn spawn_sheet_image(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    image: Handle<Image>,
+    layout: Option<Handle<TextureAtlasLayout>>,
+    pal: &Pal,
+) -> Entity {
+    let mut node = ImageNode::new(image);
+    if let Some(layout) = layout {
+        node.texture_atlas = Some(TextureAtlas { layout, index: 0 });
+    }
+    if pal.bg == Color::srgb_u8(0, 0, 0) {
+        node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
+    }
+    commands
+        .spawn((box_node(rect), DynNode, ChildOf(parent), node))
+        .id()
+}
+
 /// Spawn a framed image plate: an edge-bordered backing box with
 /// the image inset on it — the shell's plate idiom (bible S5.2:
 /// art carries a declared frame).
-fn spawn_plate(
+pub(crate) fn spawn_plate(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1076,7 +2120,7 @@ fn spawn_text_face(
 
 /// Spawn a text run (regular or bold).
 #[allow(clippy::too_many_arguments)]
-fn spawn_text(
+pub(crate) fn spawn_text(
     commands: &mut Commands,
     parent: Entity,
     x: f32,
@@ -1129,7 +2173,7 @@ fn spawn_text_mono(
 
 /// Centred text over a rect's horizontal centre at a top offset.
 #[allow(clippy::too_many_arguments)]
-fn spawn_text_centered(
+pub(crate) fn spawn_text_centered(
     commands: &mut Commands,
     parent: Entity,
     cx: f32,
@@ -1156,9 +2200,138 @@ fn spawn_text_centered(
     )
 }
 
+/// Spawn a serif text run (regular or bold) — the pop-up
+/// menu's face (shell UI rung; D-1677's serif rows).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif(
+    commands: &mut Commands,
+    parent: Entity,
+    x: f32,
+    y: f32,
+    width: Option<f32>,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    justify: Justify,
+    fonts: &Fonts,
+) -> Entity {
+    let face = if bold {
+        fonts.serif_bold.clone()
+    } else {
+        fonts.serif.clone()
+    };
+    spawn_text_face(
+        commands, parent, x, y, width, text, size, &face, color, justify,
+    )
+}
+
+/// Centred serif text over a rect's horizontal centre at a
+/// top offset.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif_centered(
+    commands: &mut Commands,
+    parent: Entity,
+    cx: f32,
+    y: f32,
+    width: f32,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    fonts: &Fonts,
+) -> Entity {
+    spawn_text_serif(
+        commands,
+        parent,
+        cx - width / 2.0,
+        y,
+        Some(width),
+        text,
+        size,
+        bold,
+        color,
+        Justify::Center,
+        fonts,
+    )
+}
+
+/// Right-aligned serif text ending at `right`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn spawn_text_serif_right(
+    commands: &mut Commands,
+    parent: Entity,
+    right: f32,
+    y: f32,
+    width: f32,
+    text: &str,
+    size: f32,
+    bold: bool,
+    color: Color,
+    fonts: &Fonts,
+) -> Entity {
+    spawn_text_serif(
+        commands,
+        parent,
+        right - width,
+        y,
+        Some(width),
+        text,
+        size,
+        bold,
+        color,
+        Justify::Right,
+        fonts,
+    )
+}
+
+/// One bracketed row of the pop-up menu at `rect`: "[ Label ]"
+/// in serif at the row's left, and the key hint, dim, at its
+/// right when the row is wide enough to carry both. The row
+/// is text over the dimmed room — no plate, no fill
+/// (D-1677's bracketed minimal menu).
+pub(crate) fn spawn_menu_row(
+    commands: &mut Commands,
+    parent: Entity,
+    rect: Rect,
+    label: &str,
+    key_hint: Option<&str>,
+    pal: &Pal,
+    fonts: &Fonts,
+) {
+    spawn_text_serif(
+        commands,
+        parent,
+        rect.x + 12.0,
+        rect.y + 9.0,
+        None,
+        &format!("[ {label} ]"),
+        18.0,
+        false,
+        pal.paper_ink,
+        Justify::Left,
+        fonts,
+    );
+    if let Some(hint) = key_hint.filter(|_| rect.w >= 200.0) {
+        spawn_text_serif(
+            commands,
+            parent,
+            rect.x + rect.w - 76.0,
+            rect.y + 11.0,
+            Some(64.0),
+            hint,
+            14.0,
+            false,
+            pal.paper_dim,
+            Justify::Right,
+            fonts,
+        );
+    }
+}
+
 /// Right-aligned text ending at `right`.
 #[allow(clippy::too_many_arguments)]
-fn spawn_text_right(
+pub(crate) fn spawn_text_right(
     commands: &mut Commands,
     parent: Entity,
     right: f32,
@@ -1186,7 +2359,7 @@ fn spawn_text_right(
 }
 
 /// A button: face, edge, centred bold label.
-fn spawn_button(
+pub(crate) fn spawn_button(
     commands: &mut Commands,
     parent: Entity,
     rect: Rect,
@@ -1272,6 +2445,26 @@ fn fingerprint(game: &Game) -> u64 {
     hasher.finish()
 }
 
+/// Whether a screen is a floor hub — the screens a stairs
+/// transition joins (the veil drifts between these).
+fn is_hub_screen(screen: Screen) -> bool {
+    matches!(
+        screen,
+        Screen::Hub
+            | Screen::Floor2Hub
+            | Screen::Floor3Hub
+            | Screen::Floor4Hub
+            | Screen::Floor5Hub
+            | Screen::Floor6Hub
+            | Screen::Floor7Hub
+            | Screen::Floor8Hub
+            | Screen::Floor9Hub
+            | Screen::Floor10Hub
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub
+    )
+}
+
 /// Rebuild the dynamic UI when the visible state changed.
 #[allow(clippy::too_many_arguments)]
 fn rebuild_ui(
@@ -1285,8 +2478,10 @@ fn rebuild_ui(
     dynamic: Query<Entity, With<DynNode>>,
     mut last: ResMut<LastFingerprint>,
     mut metrics: ResMut<Metrics>,
+    mut anim: ResMut<AnimState>,
 ) {
     let Some(fonts) = fonts else { return };
+    let Some(art) = art else { return };
     let Some(stage) = stage else { return };
     let Some(stage_box) = stage_box(&children, &stage) else {
         return;
@@ -1297,6 +2492,20 @@ fn rebuild_ui(
     }
     last.0 = Some(fp);
     let Some(art_assets) = art_assets else { return };
+    // A screen change is a room change: start the transition
+    // veil (scene R2) so the new room dissolves in through
+    // the fore layer instead of cutting. The first build is
+    // not a transition.
+    let screen = game.0.screen;
+    if let Some(prev) = anim.last_screen
+        && prev != screen
+    {
+        anim.veil_start = Some(anim.tick);
+        anim.veil_drift = !game.0.expedition.settings.reduced_motion
+            && is_hub_screen(prev)
+            && is_hub_screen(screen);
+    }
+    anim.last_screen = Some(screen);
     rebuild_now(
         &mut commands,
         &game.0,
@@ -1339,7 +2548,7 @@ fn rebuild_now(
     );
     match game.screen {
         Screen::Title => build_title(commands, game, &pal, fonts, art_assets, stage),
-        Screen::Hub => build_hub(commands, game, &pal, fonts, art_assets, stage),
+        Screen::Hub => crate::scene::build_scene_hub(commands, game, &pal, fonts, art_assets, stage),
         Screen::Floor2Hub => build_floor2_hub(commands, game, &pal, fonts, stage),
         Screen::Floor3Hub => build_floor3_hub(commands, game, &pal, fonts, stage),
         Screen::Floor4Hub => build_floor4_hub(commands, game, &pal, fonts, stage),
@@ -1350,11 +2559,16 @@ fn rebuild_now(
         Screen::Floor9Foe => build_floor9_foe(commands, game, &pal, fonts, stage),
         Screen::Floor10Foe => build_floor10_foe(commands, game, &pal, fonts, stage),
         Screen::Floor11Foe => build_floor11_foe(commands, game, &pal, fonts, stage),
+        Screen::Floor12Foe => build_floor12_foe(commands, game, &pal, fonts, stage),
         Screen::Floor9Hub => build_floor9_hub(commands, game, &pal, fonts, stage),
         Screen::Floor10Hub => build_floor10_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Hub => build_floor11_hub(commands, game, &pal, fonts, stage),
+        Screen::Floor12Hub => build_floor12_hub(commands, game, &pal, fonts, stage),
         Screen::Floor11Chamber(index) => {
             build_floor11_chamber(commands, game, &pal, fonts, stage, index)
+        }
+        Screen::Floor12Chamber(index) => {
+            build_floor12_chamber(commands, game, &pal, fonts, stage, index)
         }
         Screen::Floor9Chamber(index) => {
             build_floor9_chamber(commands, game, &pal, fonts, stage, index)
@@ -1389,8 +2603,8 @@ fn rebuild_now(
         Screen::Floor6Foe => build_floor6_foe(commands, game, &pal, fonts, stage),
         Screen::Floor8Foe => build_floor8_foe(commands, game, &pal, fonts, stage),
         Screen::Floor7Foe => build_floor7_foe(commands, game, &pal, fonts, stage),
-        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, stage, index),
-        Screen::Foe => build_foe(commands, game, &pal, fonts, stage),
+        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, art, stage, index),
+        Screen::Foe => build_foe(commands, game, &pal, fonts, art, stage),
         Screen::Floor2Foe => build_foe2(commands, game, &pal, fonts, stage),
     }
     if let (Some(presentation), Some(art)) = (game.presentation(), art) {
@@ -1398,15 +2612,29 @@ fn rebuild_now(
     }
     match game.overlay {
         Overlay::None => {}
-        Overlay::Reading(kind) => build_reading(commands, game, &pal, fonts, stage, kind),
+        Overlay::Reading(kind) => {
+            if game.screen == Screen::Hub && crate::scene::is_dialogue(kind) {
+                crate::scene::build_dialogue(commands, game, &pal, fonts, art, stage, kind)
+            } else {
+                build_reading(commands, game, &pal, fonts, stage, kind)
+            }
+        }
         Overlay::Map => build_map(commands, game, &pal, fonts, stage),
         Overlay::Log => build_log(commands, game, &pal, fonts, stage),
         Overlay::Pause => build_pause(commands, game, &pal, fonts, stage),
         Overlay::Codex => build_codex(commands, game, &pal, fonts, stage),
         Overlay::Editor => build_editor(commands, game, &pal, fonts, stage),
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
+        Overlay::Menu => crate::scene::build_menu(commands, game, &pal, fonts, stage),
     }
-    build_focus(commands, game, &pal, stage);
+    let stage_ring_drawn = crate::stage::is_stage_screen(game.screen)
+        && game.overlay == Overlay::None
+        && game
+            .focused_element()
+            .is_some_and(|el| crate::stage::hit_map(game).iter().any(|h| h.el == el));
+    if !stage_ring_drawn {
+        build_focus(commands, game, &pal, stage);
+    }
 }
 
 /// The presentation surface (T2): portrait + menu over the living
@@ -1675,11 +2903,10 @@ fn build_title(
     );
 }
 
-/// The header band for room screens.
-fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    use rects::*;
-    spawn_box(commands, stage, HEADER, Some(pal.panel), None, 0.0);
-    let title = match game.screen {
+/// The screen's place title — the header band's text, carried
+/// now by the pop-up menu (shell UI rung, 2026-11-18).
+pub(crate) fn place_title(game: &Game) -> String {
+    match game.screen {
         Screen::Hub => "Niflheim — Floor 1 · The Lending Vaults".to_string(),
         Screen::Chamber(index) => {
             format!("Floor 1 · Chamber {} — {}", index + 1, CHAMBERS[index].name)
@@ -1702,12 +2929,19 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         ),
         Screen::Floor10Foe => "Niflheim — The Treaty of Two Tongues · The Treatystone".into(),
         Screen::Floor11Foe => "Niflheim — The Second Tongue · The Runestone".into(),
+        Screen::Floor12Foe => "Niflheim — The Cell Without Windows · The Cellstone".into(),
         Screen::Floor10Hub => "Niflheim — Floor 10 · The Treaty of Two Tongues".into(),
         Screen::Floor11Hub => "Niflheim — Floor 11 · The Second Tongue".into(),
+        Screen::Floor12Hub => "Niflheim — Floor 12 · The Cell Without Windows".into(),
         Screen::Floor11Chamber(index) => format!(
             "Floor 11 · Chamber {} — {}",
             index + 1,
             content::RUNE_CHAMBERS[index].name
+        ),
+        Screen::Floor12Chamber(index) => format!(
+            "Floor 12 · Chamber {} — {}",
+            index + 1,
+            content::CELL_CHAMBERS[index].name
         ),
         Screen::Floor10Chamber(index) => format!(
             "Floor 10 · Chamber {} — {}",
@@ -1759,63 +2993,38 @@ fn build_header(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, 
         Screen::Floor7Foe => "Floor 7 · The Standing Seamstress".to_string(),
 
         Screen::Title => "Niflheim".to_string(),
-    };
-    spawn_text(
+    }
+}
+
+/// The menu trigger: a small dark chip at the frame's
+/// top-left — the one standing trace of the header band
+/// (shell UI rung, 2026-11-18). The pop-up it opens carries
+/// the band's title, its tabs and the status.
+pub(crate) fn build_menu_trigger(
+    commands: &mut Commands,
+    _game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    spawn_box(
         commands,
         stage,
-        20.0,
-        13.0,
-        None,
-        &title,
-        20.0,
-        true,
-        pal.ink,
-        Justify::Left,
-        fonts,
+        rects::MENU_TRIGGER,
+        Some(pal.plate),
+        Some((1.0, pal.plate_edge)),
+        4.0,
     );
-    spawn_button(
+    spawn_text_serif_centered(
         commands,
         stage,
-        TAB_FLOOR,
-        "Floor",
-        pal,
-        game.screen == Screen::Hub && game.overlay == Overlay::None,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_MAP,
-        "Map",
-        pal,
-        game.overlay == Overlay::Map,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_LOG,
-        "Log",
-        pal,
-        game.overlay == Overlay::Log,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        TAB_CODEX,
-        "Codex",
-        pal,
-        game.overlay == Overlay::Codex,
-        fonts,
-    );
-    spawn_button(
-        commands,
-        stage,
-        PAUSE_BTN,
-        "Pause",
-        pal,
-        game.overlay == Overlay::Pause,
+        rects::MENU_TRIGGER.cx(),
+        rects::MENU_TRIGGER.y + 10.0,
+        rects::MENU_TRIGGER.w,
+        "[ Menu ]",
+        17.0,
+        false,
+        pal.paper_ink,
         fonts,
     );
 }
@@ -1903,42 +3112,427 @@ fn build_block(
     }
 }
 
-/// The bottom bar: verb chips and the status line. The status
-/// carries a glyph as well as a colour — never colour alone.
-fn build_bottom(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    use rects::*;
+/// The stairs_23 gate as a seal boundary: FOE 4's seal, FOE 5's
+/// seal, and the tally seal for the FOE 6/7/8 group (two of
+/// three must fall), its ticks filled per fallen group member.
+fn stairs23_boundary(exp: &Expedition) -> Boundary {
+    use crate::state::FoeState;
+    let fallen = [
+        exp.floor6.foe.state,
+        exp.floor7.foe.state,
+        exp.floor8.foe.state,
+    ]
+    .iter()
+    .filter(|s| **s == FoeState::Fallen)
+    .count() as u8;
+    Boundary::Seals {
+        lit: vec![
+            exp.floor4.foe.state == FoeState::Fallen,
+            exp.floor5.foe.state == FoeState::Fallen,
+            fallen >= 2,
+        ],
+        tally: Some((fallen, 2)),
+    }
+}
+
+/// A barred floor door's boundary, composed from the same gate
+/// data its `floorN_reachable` reads (boundaries rung): the
+/// boundary kind is the bar's reason, never invented state.
+/// Call only for a door known barred.
+fn floor_boundary(exp: &Expedition, floor: usize) -> Vec<Boundary> {
+    use crate::state::{ChamberState, FoeState};
+    let standing = |state: FoeState| state != FoeState::Fallen;
+    match floor {
+        2 => vec![Boundary::Ward(1)],
+        3 => {
+            let n = [exp.foe.state, exp.floor2.foe.state]
+                .iter()
+                .filter(|s| standing(**s))
+                .count() as u8;
+            vec![Boundary::Ward(n)]
+        }
+        4 => vec![Boundary::Seals {
+            lit: exp.stairs_clauses().iter().map(|(lit, _)| *lit).collect(),
+            tally: None,
+        }],
+        // The gauze door: gauze hangings over Floor 4's slab.
+        5 => vec![Boundary::Gauze, Boundary::Slab(4)],
+        // The heart door: the wax heart and Floor 5's first
+        // three chambers as ticks.
+        6 => vec![Boundary::Heart([
+            exp.floor5.chambers[0].state == ChamberState::Repaired,
+            exp.floor5.chambers[1].state == ChamberState::Repaired,
+            exp.floor5.chambers[2].state == ChamberState::Repaired,
+        ])],
+        // The loom door: warp threads over Floor 5's slab.
+        7 => vec![Boundary::LoomWarp, Boundary::Slab(5)],
+        8 => {
+            let mut v = Vec::new();
+            if standing(exp.floor2.foe.state) {
+                v.push(Boundary::Ward(1));
+            }
+            v.push(Boundary::Slab(6));
+            v
+        }
+        9 => vec![Boundary::Slab(5)],
+        10 => vec![stairs23_boundary(exp)],
+        11 => {
+            let mut v = vec![stairs23_boundary(exp)];
+            if standing(exp.floor2.foe.state) {
+                v.push(Boundary::Ward(1));
+            }
+            v
+        }
+        12 => vec![stairs23_boundary(exp), Boundary::Slab(5)],
+        _ => Vec::new(),
+    }
+}
+
+/// The chain a locked chamber door wears on a panel hub: the
+/// same `Boundary::Chain` the scene hub draws.
+fn chamber_boundary(index: usize) -> Vec<Boundary> {
+    vec![Boundary::Chain(index as u8)]
+}
+
+/// Draw a barred way's boundary over a door block (boundaries
+/// rung): each kind in its own form, in the block's field below
+/// its label. Composite bars wear their marks together — seals
+/// and wards ride above a slab when both are worn.
+fn draw_boundary(
+    commands: &mut Commands,
+    stage: Entity,
+    rect: Rect,
+    pal: &Pal,
+    fonts: &Fonts,
+    boundary: &[Boundary],
+) {
+    const IRON: Color = Color::srgb_u8(100, 106, 116);
+    const STONE: Color = Color::srgb_u8(140, 140, 148);
+    let inner = Rect::new(rect.x + 6.0, rect.y + 36.0, rect.w - 12.0, rect.h - 42.0);
+    let has_slab = boundary.iter().any(|b| matches!(b, Boundary::Slab(_)));
+    // The marks' field: above the slab when one is worn.
+    let marks = if has_slab {
+        Rect::new(inner.x, inner.y, inner.w, inner.h - 30.0)
+    } else {
+        inner
+    };
+    let medallion = |commands: &mut Commands, cx: f32, cy: f32, size: f32, numeral: u8| {
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(cx - size / 2.0, cy - size / 2.0, size, size),
+            Some(pal.plate),
+            Some((1.0, pal.plate_edge)),
+            2.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            cx,
+            cy - size * 0.32,
+            size,
+            &numeral.to_string(),
+            size * 0.62,
+            true,
+            pal.paper_ink,
+            fonts,
+        );
+    };
+    for b in boundary {
+        match b {
+            Boundary::Chain(predecessor) => {
+                let cy = marks.cy();
+                let mut x = marks.x + 2.0;
+                let mut tall = true;
+                while x + 13.0 <= marks.x + marks.w - 2.0 {
+                    let h = if tall { 11.0 } else { 7.0 };
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(x, cy - h / 2.0, 13.0, h),
+                        Some(IRON),
+                        Some((1.0, pal.ink_dim)),
+                        3.0,
+                    );
+                    x += 15.0;
+                    tall = !tall;
+                }
+                medallion(
+                    commands,
+                    marks.cx(),
+                    cy,
+                    (marks.h + 4.0).min(22.0),
+                    *predecessor,
+                );
+            }
+            Boundary::Ward(count) => {
+                let cy = marks.cy();
+                let n = (*count).max(1);
+                let r = (marks.w / (2.6 * n as f32)).min(15.0);
+                for k in 0..n {
+                    let cx = marks.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * (2.6 * r);
+                    spawn_circle(commands, stage, cx, cy, r, pal.wax);
+                    spawn_circle(commands, stage, cx, cy, r * 0.55, pal.plate);
+                    spawn_circle(commands, stage, cx, cy, r * 0.2, pal.wax);
+                }
+            }
+            Boundary::Seals { lit, tally } => {
+                let cy = marks.cy();
+                let n = lit.len().max(1) as f32;
+                let s = 24.0_f32.min(marks.w / n - 6.0);
+                let total = n * s + (n - 1.0) * 6.0;
+                let mut x = marks.cx() - total / 2.0;
+                for (k, is_lit) in lit.iter().enumerate() {
+                    if *is_lit {
+                        // Split in two, with a gap.
+                        let half = (s - 3.0) / 2.0;
+                        for dy in [cy - s / 2.0, cy + 1.5] {
+                            spawn_box(
+                                commands,
+                                stage,
+                                Rect::new(x, dy, s, half),
+                                Some(STONE),
+                                Some((1.0, pal.ink_dim)),
+                                0.0,
+                            );
+                        }
+                    } else {
+                        spawn_box(
+                            commands,
+                            stage,
+                            Rect::new(x, cy - s / 2.0, s, s),
+                            Some(STONE),
+                            Some((1.0, pal.ink_dim)),
+                            0.0,
+                        );
+                        spawn_circle(commands, stage, x + s / 2.0, cy, 2.5, pal.wax);
+                    }
+                    if let Some((fallen, _)) = tally
+                        && k == lit.len() - 1
+                    {
+                        // The tally clause's ticks, under its
+                        // seal: one per group member.
+                        let ty = cy + s / 2.0 + 5.0;
+                        for t in 0..3 {
+                            let tx = x + s / 2.0 - 13.0 + t as f32 * 9.0;
+                            let filled = (t as u8) < *fallen;
+                            spawn_box(
+                                commands,
+                                stage,
+                                Rect::new(tx, ty, 7.0, 4.0),
+                                if filled { Some(STONE) } else { None },
+                                Some((1.0, pal.ink_dim)),
+                                0.0,
+                            );
+                        }
+                    }
+                    x += s + 6.0;
+                }
+            }
+            Boundary::Slab(floor) => {
+                let band = Rect::new(rect.x + 5.0, rect.y + rect.h - 32.0, rect.w - 10.0, 25.0);
+                spawn_box(
+                    commands,
+                    stage,
+                    band,
+                    Some(STONE),
+                    Some((1.5, pal.ink_dim)),
+                    0.0,
+                );
+                medallion(commands, band.cx(), band.cy(), 19.0, *floor);
+            }
+            Boundary::Gauze => {
+                // Three gauze hangings draped across the field.
+                for i in 0..3 {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(inner.x, inner.y + 2.0 + i as f32 * 10.0, inner.w, 6.5),
+                        Some(Color::srgb(0.93, 0.95, 0.97).with_alpha(0.35)),
+                        None,
+                        0.0,
+                    );
+                }
+                spawn_box(
+                    commands,
+                    stage,
+                    Rect::new(inner.x, inner.y + 32.0, inner.w, 3.0),
+                    Some(Color::srgb(0.93, 0.95, 0.97).with_alpha(0.5)),
+                    None,
+                    0.0,
+                );
+            }
+            Boundary::Heart(ticks) => {
+                let cx = marks.cx();
+                let cy = marks.cy() - 6.0;
+                spawn_circle(commands, stage, cx - 9.5, cy - 5.0, 10.5, pal.wax);
+                spawn_circle(commands, stage, cx + 9.5, cy - 5.0, 10.5, pal.wax);
+                for (i, w) in [26.0, 17.0, 8.0].iter().enumerate() {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(cx - w / 2.0, cy + 1.0 + i as f32 * 6.5, *w, 6.5),
+                        Some(pal.wax),
+                        None,
+                        0.0,
+                    );
+                }
+                // The gating chambers as ticks under the heart.
+                for (i, repaired) in ticks.iter().enumerate() {
+                    let tx = cx - 15.0 + i as f32 * 12.0;
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(tx, cy + 24.0, 9.0, 9.0),
+                        if *repaired { Some(pal.good) } else { None },
+                        Some((1.0, pal.ink_dim)),
+                        0.0,
+                    );
+                }
+            }
+            Boundary::LoomWarp => {
+                // Warp threads strung across the field, and a
+                // shuttle bar through them.
+                let mut x = inner.x + 4.0;
+                let mut stone = false;
+                while x < inner.x + inner.w - 4.0 {
+                    spawn_box(
+                        commands,
+                        stage,
+                        Rect::new(x, inner.y + 2.0, 2.0, inner.h - 4.0),
+                        Some(if stone { STONE } else { IRON }),
+                        None,
+                        0.0,
+                    );
+                    x += 8.0;
+                    stone = !stone;
+                }
+                spawn_box(
+                    commands,
+                    stage,
+                    Rect::new(inner.x + 2.0, marks.cy() - 3.0, inner.w - 4.0, 6.0),
+                    Some(Color::srgb_u8(120, 90, 60)),
+                    None,
+                    0.0,
+                );
+            }
+        }
+    }
+}
+
+/// The chain across a locked chamber's threshold on the
+/// small-block hubs (Floors 8–12): their blocks carry name and
+/// state inside a 58-high card, so the chain rides the strip
+/// under the block, where the other hubs put their tags.
+fn draw_chain_strip(
+    commands: &mut Commands,
+    stage: Entity,
+    rect: Rect,
+    pal: &Pal,
+    fonts: &Fonts,
+    predecessor: u8,
+) {
+    const IRON: Color = Color::srgb_u8(100, 106, 116);
+    let cy = rect.y + rect.h + 9.0;
+    let mut x = rect.x + 4.0;
+    let mut tall = true;
+    while x + 11.0 <= rect.x + rect.w - 4.0 {
+        let h = if tall { 9.0 } else { 6.0 };
+        spawn_box(
+            commands,
+            stage,
+            Rect::new(x, cy - h / 2.0, 11.0, h),
+            Some(IRON),
+            Some((1.0, pal.ink_dim)),
+            3.0,
+        );
+        x += 13.0;
+        tall = !tall;
+    }
     spawn_box(
         commands,
         stage,
-        BOTTOM,
-        Some(pal.panel),
-        Some((2.0, pal.edge)),
-        0.0,
+        Rect::new(rect.cx() - 8.0, cy - 8.0, 16.0, 16.0),
+        Some(pal.plate),
+        Some((1.0, pal.plate_edge)),
+        2.0,
     );
-    let verbs = game.verbs();
-    let count = verbs.len();
-    for (index, verb) in verbs.iter().enumerate() {
-        spawn_button(
-            commands,
-            stage,
-            rects::chip(index, count),
-            verb.label(),
-            pal,
-            false,
-            fonts,
-        );
-    }
-    let (glyph, color) = match game.status_kind {
-        StatusKind::Info => ("", pal.ink),
-        StatusKind::Refusal => ("× ", pal.bad),
-        StatusKind::Good => ("● ", pal.good),
-    };
-    spawn_text(
+    spawn_text_centered(
         commands,
         stage,
-        716.0,
+        rect.cx(),
+        cy - 5.0,
+        16.0,
+        &predecessor.to_string(),
+        10.0,
+        true,
+        pal.paper_ink,
+        fonts,
+    );
+}
+
+/// A floor door's block that wears its boundary when barred:
+/// the label keeps the place name, the sub-line keeps OPEN,
+/// and a barred door shows its boundary instead of the word.
+#[allow(clippy::too_many_arguments)]
+fn build_block_bounded(
+    commands: &mut Commands,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    rect: Rect,
+    fill: Color,
+    label: &str,
+    open: bool,
+    boundary: &[Boundary],
+) {
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        rect,
+        fill,
+        label,
+        if open { "OPEN" } else { "" },
+    );
+    if !open {
+        draw_boundary(commands, stage, rect, pal, fonts, boundary);
+    }
+}
+
+/// The status line's glyph and ink on a dark ground — the
+/// standing line below the room and the menu's head line.
+/// The status carries a glyph as well as a colour — never
+/// colour alone.
+pub(crate) fn status_glyph_color(game: &Game, pal: &Pal) -> (&'static str, Color) {
+    match game.status_kind {
+        StatusKind::Info => ("", pal.paper_ink),
+        StatusKind::Refusal => ("× ", pal.paper_bad),
+        StatusKind::Good => ("● ", pal.paper_good),
+    }
+}
+
+/// The status line, standing alone on the dark ground where
+/// the bottom bar stood (shell UI rung, 2026-11-18). The bar
+/// and its verb chips are gone — the chips live in the
+/// pop-up menu now — but the status is the game's narration:
+/// it keeps its place below the room and its moment, in
+/// serif on the dark ground, no band behind it.
+pub(crate) fn build_status_line(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    let (glyph, color) = status_glyph_color(game, pal);
+    spawn_text_serif(
+        commands,
+        stage,
+        28.0,
         688.0,
-        Some(532.0),
+        Some(1224.0),
         &format!("{glyph}{}", game.status),
         13.5,
         false,
@@ -2029,7 +3623,7 @@ fn build_seal(
 }
 
 /// The panel's title block and the reset-proof control.
-fn build_panel_header(
+pub(crate) fn build_panel_header(
     commands: &mut Commands,
     pal: &Pal,
     fonts: &Fonts,
@@ -2153,420 +3747,15 @@ fn build_slot(
 }
 
 // ---------------------------------------------------------------------------
-// The floor hub.
+// The floor hub is composed as a scene now: crate::scene (D-1538 R1).
 // ---------------------------------------------------------------------------
-
-/// The hub: camp stone, five chamber doors, the FOE's door, the
-/// stairs, and the floor's progress in the panel.
-fn build_hub(
-    commands: &mut Commands,
-    game: &Game,
-    pal: &Pal,
-    fonts: &Fonts,
-    art: &ArtAssets,
-    stage: Entity,
-) {
-    build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Vaults — five chambers, the Hoard, and the stairs",
-    );
-    // Chamber doors along the top wall.
-    for (index, meta) in CHAMBERS.iter().enumerate() {
-        let rect = geom::door_chamber(index);
-        let state = game.expedition.chambers[index].state;
-        let locked =
-            index > 0 && game.expedition.chambers[index - 1].state != ChamberState::Repaired;
-        spawn_box(
-            commands,
-            stage,
-            rect,
-            Some(pal.card),
-            Some((2.0, pal.edge)),
-            0.0,
-        );
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 6.0,
-            rect.w,
-            &format!("CHAMBER {}", index + 1),
-            10.5,
-            true,
-            pal.ink,
-            fonts,
-        );
-        spawn_text_centered(
-            commands,
-            stage,
-            rect.cx(),
-            rect.y + 24.0,
-            rect.w - 8.0,
-            meta.name,
-            10.5,
-            false,
-            pal.ink,
-            fonts,
-        );
-        let (tag, color) = match state {
-            ChamberState::Repaired => ("REPAIRED", pal.good),
-            ChamberState::Diagnosed => ("PROOF FILED", pal.accent),
-            ChamberState::Unworked => {
-                if locked {
-                    ("BARRED", pal.ink_dim)
-                } else {
-                    ("", pal.ink_dim)
-                }
-            }
-        };
-        if !tag.is_empty() {
-            spawn_text_centered(
-                commands,
-                stage,
-                rect.cx(),
-                rect.y + 64.0,
-                rect.w,
-                tag,
-                10.5,
-                true,
-                color,
-                fonts,
-            );
-        }
-    }
-    // The camp stone.
-    let stone = geom::camp_stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "FLOOR",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    // The stairs door.
-    let stairs = geom::door_stairs();
-    spawn_box(
-        commands,
-        stage,
-        stairs,
-        Some(pal.card),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 34.0,
-        stairs.w,
-        "STAIRS",
-        13.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 56.0,
-        stairs.w,
-        "to Stratum II",
-        11.0,
-        false,
-        pal.ink_dim,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stairs.cx(),
-        stairs.y + 76.0,
-        stairs.w,
-        "SHUT",
-        11.0,
-        true,
-        pal.bad,
-        fonts,
-    );
-    // The FOE's door.
-    let foe = geom::door_foe();
-    spawn_box(
-        commands,
-        stage,
-        foe,
-        Some(pal.card),
-        Some((2.5, pal.wax)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 26.0,
-        foe.w,
-        "THE BORROWED",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 46.0,
-        foe.w,
-        "HOARD",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    let (foe_tag, foe_color) = match game.expedition.foe.state {
-        FoeState::Standing => ("FOE · standing", pal.wax),
-        FoeState::Exposed => ("FOE · EXPOSED", pal.accent),
-        FoeState::Fallen => ("FOE · FALLEN", pal.good),
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        foe.cx(),
-        foe.y + 82.0,
-        foe.w,
-        foe_tag,
-        12.0,
-        true,
-        foe_color,
-        fonts,
-    );
-    // The Floor 2 door.
-    let floor2 = geom::door_floor2();
-    spawn_box(
-        commands,
-        stage,
-        floor2,
-        Some(pal.card),
-        Some((2.0, pal.edge)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 26.0,
-        floor2.w,
-        "FLOOR 2",
-        14.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 48.0,
-        floor2.w - 16.0,
-        "The Menagerie Grounds",
-        11.0,
-        false,
-        pal.ink,
-        fonts,
-    );
-    let (floor2_tag, floor2_color) = if game.expedition.floor2_reachable() {
-        ("OPEN", pal.good)
-    } else {
-        ("BARRED", pal.bad)
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        floor2.cx(),
-        floor2.y + 82.0,
-        floor2.w,
-        floor2_tag,
-        12.0,
-        true,
-        floor2_color,
-        fonts,
-    );
-    // The panel: the floor's progress.
-    build_panel_header(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Lending Vaults",
-        "Keeper: the Oathwarden · Domain 1 — Ownership",
-    );
-    // The keeper's portrait plate (canon N1a, D-840) in the
-    // panel's lower band, at the image's native 4:5 (Tier 1).
-    // Floors 2-11 hubs get none: their keepers have no art yet,
-    // and one face on eleven hubs would be a lie the player sees.
-    spawn_plate(
-        commands,
-        stage,
-        Rect::new(1104.0, 478.0, 144.0, 180.0),
-        art.portrait.clone(),
-        pal,
-    );
-    let mut y = 150.0;
-    for (index, meta) in CHAMBERS.iter().enumerate() {
-        let chamber = &game.expedition.chambers[index];
-        let (mark, color) = match chamber.state {
-            ChamberState::Repaired => ("■", pal.good),
-            ChamberState::Diagnosed => ("●", pal.accent),
-            ChamberState::Unworked => ("○", pal.ink_dim),
-        };
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            y,
-            None,
-            mark,
-            14.0,
-            true,
-            color,
-            Justify::Left,
-            fonts,
-        );
-        spawn_text(
-            commands,
-            stage,
-            834.0,
-            y,
-            None,
-            &format!("Chamber {} — {}", index + 1, meta.name),
-            13.5,
-            false,
-            pal.ink,
-            Justify::Left,
-            fonts,
-        );
-        if chamber.facet {
-            spawn_text_right(
-                commands, stage, 1240.0, y, 120.0, "facet", 12.0, true, pal.accent, fonts,
-            );
-        }
-        y += 30.0;
-    }
-    let (foe_mark, foe_color) = match game.expedition.foe.state {
-        FoeState::Fallen => ("■", pal.good),
-        FoeState::Exposed => ("●", pal.accent),
-        FoeState::Standing => ("○", pal.ink_dim),
-    };
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        None,
-        foe_mark,
-        14.0,
-        true,
-        foe_color,
-        Justify::Left,
-        fonts,
-    );
-    spawn_text(
-        commands,
-        stage,
-        834.0,
-        y,
-        None,
-        "The Borrowed Hoard — FOE",
-        13.5,
-        true,
-        pal.ink,
-        Justify::Left,
-        fonts,
-    );
-    y += 44.0;
-    spawn_text(
-        commands,
-        stage,
-        808.0,
-        y,
-        None,
-        "THE STAIRS GATE",
-        12.0,
-        true,
-        pal.ink_dim,
-        Justify::Left,
-        fonts,
-    );
-    y += 24.0;
-    for (lit, text) in game.expedition.stairs_clauses() {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            y,
-            Some(432.0),
-            &format!("{} {}", if lit { "[lit]" } else { "[unlit]" }, text),
-            11.5,
-            false,
-            if lit { pal.good } else { pal.ink_dim },
-            Justify::Left,
-            fonts,
-        );
-        y += 34.0;
-    }
-    if game.expedition.floor_complete() {
-        spawn_text(
-            commands,
-            stage,
-            808.0,
-            560.0,
-            Some(280.0),
-            "FLOOR 1 CHARTED — every chamber repaired, the Hoard fallen, the chart drawn.",
-            13.0,
-            true,
-            pal.good,
-            Justify::Left,
-            fonts,
-        );
-    }
-    build_bottom(commands, game, pal, fonts, stage);
-}
 
 // ---------------------------------------------------------------------------
 // Chambers.
 // ---------------------------------------------------------------------------
 
 fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -2628,6 +3817,11 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
                 color,
                 fonts,
             );
+        }
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor2.chambers[index - 1].state != ChamberState::Repaired {
+            draw_boundary(commands, stage, rect, pal, fonts, &chamber_boundary(index));
         }
     }
 
@@ -2755,7 +3949,7 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         );
     }
 
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -2763,11 +3957,8 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor11(),
         pal.card,
         "FLOOR 11 · Second Tongue",
-        if game.expedition.floor11_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor11_reachable(),
+        &floor_boundary(&game.expedition, 11),
     );
 
     // The Gatehouse's door, drawn on the grounds: the way down
@@ -2805,23 +3996,31 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         pal.ink,
         fonts,
     );
-    let (door3_tag, door3_color) = if game.expedition.floor3_reachable() {
-        ("OPEN", pal.good)
+    if game.expedition.floor3_reachable() {
+        spawn_text_centered(
+            commands,
+            stage,
+            floor3_door.cx(),
+            floor3_door.y + 76.0,
+            floor3_door.w,
+            "OPEN",
+            11.0,
+            true,
+            pal.good,
+            fonts,
+        );
     } else {
-        ("BARRED", pal.ink_dim)
-    };
-    spawn_text_centered(
-        commands,
-        stage,
-        floor3_door.cx(),
-        floor3_door.y + 76.0,
-        floor3_door.w,
-        door3_tag,
-        11.0,
-        true,
-        door3_color,
-        fonts,
-    );
+        // The ward of the two standing FOEs, pressed across
+        // the door in place of the word.
+        draw_boundary(
+            commands,
+            stage,
+            Rect::new(floor3_door.x, floor3_door.y + 24.0, floor3_door.w, 100.0),
+            pal,
+            fonts,
+            &floor_boundary(&game.expedition, 3),
+        );
+    }
 
     spawn_text(
         commands,
@@ -3070,7 +4269,7 @@ fn build_floor2_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             fonts,
         );
     }
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// One chamber screen: room, proof panel, seal, bottom bar.
@@ -3079,68 +4278,16 @@ fn build_chamber(
     game: &Game,
     pal: &Pal,
     fonts: &Fonts,
+    art: &ArtAssets,
     stage: Entity,
     index: usize,
 ) {
     let meta = &CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        &format!("Chamber {} — {} · {}", index + 1, meta.name, meta.room),
-    );
-    let subjects = [
-        "ISSUE DESK",
-        "THE CHART",
-        "THE CHARTER",
-        "STEWARD'S DESK",
-        "THE YARD GATE",
-    ];
-    build_block(
-        commands,
-        pal,
-        fonts,
-        stage,
-        geom::desk(),
-        Color::srgb_u8(166, 124, 58),
-        subjects[index],
-        "the demonstration",
-    );
-    let stone = geom::stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "RULE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    // The room as a scene (scene R2): mechanism, keeper,
+    // inscription stone — the panels below stand as they were.
+    let chamber_spec = crate::scene::compose_chamber(game, index);
+    crate::scene::build_stage_chamber_room(commands, game, pal, fonts, art, &chamber_spec, stage);
     build_panel_header(commands, pal, fonts, stage, meta.name, meta.room);
     let progress = &game.expedition.chambers[index];
     if index == 3 {
@@ -3169,7 +4316,7 @@ fn build_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 3 C3 — the Audit of Shouts: the charter, the ledger of
@@ -3385,7 +4532,7 @@ fn build_floor4_chamber(
     index: usize,
 ) {
     let meta = &content::FOUNDATION_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -3977,7 +5124,7 @@ fn build_floor3_chamber(
         3 => "the Sealed Request",
         _ => "the Inspection",
     };
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -4072,7 +5219,7 @@ fn build_floor3_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 3 C1 — the Named Failures desk: the charter, the four
@@ -4607,7 +5754,7 @@ fn build_f4c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// The Crooked Foundation's room: the dimension book and the
 /// re-survey, the two re-cuts under the line, and the strike.
 fn build_floor4_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -4930,7 +6077,7 @@ fn build_floor4_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 /// its verdicts, the stamp, the rite, the three lanterns, and
 /// the seal.
 fn build_floor3_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -5251,7 +6398,7 @@ fn build_floor3_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         ),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 fn build_floor2_chamber(
@@ -5263,7 +6410,7 @@ fn build_floor2_chamber(
     index: usize,
 ) {
     let meta = &content::MENAGERIE_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -5352,7 +6499,7 @@ fn build_floor2_chamber(
         ChamberState::Unworked => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 /// Floor 2 C1 — the Anvil Call: two performances to study, a blind
@@ -6538,58 +7685,20 @@ fn build_c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stag
 // ---------------------------------------------------------------------------
 
 /// The Borrowed Hoard's chamber: the audit, the census, the gate.
-fn build_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
-    build_room_base(
-        commands,
-        pal,
-        fonts,
-        stage,
-        "The Borrowed Hoard — the audit chamber",
-    );
-    build_block(
-        commands,
-        pal,
-        fonts,
-        stage,
-        geom::desk(),
-        Color::srgb_u8(120, 84, 96),
-        "HOARD-ENGINE",
-        "the demonstration",
-    );
-    let stone = geom::stone();
-    spawn_box(
-        commands,
-        stage,
-        stone,
-        Some(Color::srgb_u8(140, 140, 148)),
-        Some((2.0, pal.ink_dim)),
-        0.0,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 12.0,
-        stone.w,
-        "THE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
-    spawn_text_centered(
-        commands,
-        stage,
-        stone.cx(),
-        stone.y + 26.0,
-        stone.w,
-        "RULE",
-        11.0,
-        true,
-        pal.ink,
-        fonts,
-    );
+fn build_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    art: &ArtAssets,
+    stage: Entity,
+) {
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    // The room as a scene (scene R2): the Hoard standing on
+    // its ground, breathing while it stands — the encounter's
+    // panels below stand as they were; the battle view is R3.
+    let foe_spec = crate::scene::compose_foe_room(game);
+    crate::scene::build_stage_foe_room(commands, game, pal, fonts, art, &foe_spec, stage);
     build_panel_header(
         commands,
         pal,
@@ -6826,7 +7935,7 @@ fn build_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
         FoeState::Standing => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 
 // ---------------------------------------------------------------------------
@@ -6834,7 +7943,7 @@ fn build_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
 // ---------------------------------------------------------------------------
 
 fn build_floor3_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -7115,7 +8224,7 @@ fn build_floor5_chamber(
     index: usize,
 ) {
     let meta = &content::VEIL_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -7661,7 +8770,7 @@ fn build_f5c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// the referee's five cases on the room side; the beam's
 /// card, rewritten line by line, on the panel side.
 fn build_floor5_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -7885,7 +8994,7 @@ fn build_floor6_chamber(
     index: usize,
 ) {
     let meta = &content::LOCK_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8304,7 +9413,7 @@ fn build_f6c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// The FOE's chamber: the staff, the three sights, the
 /// loom's four cases, the rewritten card, and the standing.
 fn build_floor6_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8500,7 +9609,7 @@ fn build_floor6_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8747,7 +9856,7 @@ fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         Justify::Left,
         fonts,
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -8755,16 +9864,13 @@ fn build_floor6_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor8(),
         pal.card,
         content::FLOOR8_NAME,
-        if game.expedition.floor8_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor8_reachable(),
+        &floor_boundary(&game.expedition, 8),
     );
 }
 
 fn build_floor8_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8824,7 +9930,7 @@ fn build_floor8_chamber(
     index: usize,
 ) {
     let meta = &content::HOUR_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -8972,7 +10078,7 @@ fn build_floor7_chamber(
     index: usize,
 ) {
     let meta = &content::LOOM_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -9505,7 +10611,7 @@ fn build_f7c5(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
 /// loads and its pressure exhibit, and the posted order
 /// of the four claimables.
 fn build_floor7_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -9778,7 +10884,7 @@ fn build_floor7_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor7_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10027,7 +11133,7 @@ fn build_floor7_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
     );
 }
 fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10073,6 +11179,11 @@ fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor8.chambers[index - 1].state != ChamberState::Repaired {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -10097,7 +11208,7 @@ fn build_floor8_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
 }
 
 fn build_floor9_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10143,6 +11254,11 @@ fn build_floor9_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor9.chambers[index - 1].state != ChamberState::Repaired {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -10173,7 +11289,7 @@ fn build_floor10_hub(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10219,6 +11335,12 @@ fn build_floor10_hub(
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor10.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -10251,7 +11373,7 @@ fn build_floor10_chamber(
     index: usize,
 ) {
     let meta = &content::TREATY_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -10321,7 +11443,7 @@ fn build_floor10_foe(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10369,7 +11491,7 @@ fn build_floor11_foe(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10409,6 +11531,53 @@ fn build_floor11_foe(
         spawn_button(commands, stage, r, &label, pal, false, fonts);
     }
 }
+fn build_floor12_foe(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows — two halves, each signed complete, never built whole",
+    );
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows",
+        "Wholes that cannot be built in halves.",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        "CELL DESK",
+        "read the inscription",
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+    for (_, r, label) in crate::game::floor12_foe_controls(game) {
+        spawn_button(commands, stage, r, &label, pal, false, fonts);
+    }
+}
 fn build_floor9_chamber(
     commands: &mut Commands,
     game: &Game,
@@ -10418,7 +11587,7 @@ fn build_floor9_chamber(
     index: usize,
 ) {
     let meta = &content::HOARD_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -10696,7 +11865,7 @@ fn build_floor9_chamber(
 }
 
 fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -10944,7 +12113,7 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         Justify::Left,
         fonts,
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -10952,13 +12121,10 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor9(),
         pal.card,
         content::FLOOR9_NAME,
-        if game.expedition.floor9_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor9_reachable(),
+        &floor_boundary(&game.expedition, 9),
     );
-    build_block(
+    build_block_bounded(
         commands,
         pal,
         fonts,
@@ -10966,16 +12132,51 @@ fn build_floor5_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         geom::door_floor10(),
         pal.card,
         content::FLOOR10_NAME,
-        if game.expedition.floor10_reachable() {
-            "OPEN"
-        } else {
-            "BARRED"
-        },
+        game.expedition.floor10_reachable(),
+        &floor_boundary(&game.expedition, 10),
+    );
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor12(),
+        pal.card,
+        "FLOOR 12 · The Cell Without Windows",
+        game.expedition.floor12_reachable(),
+        &floor_boundary(&game.expedition, 12),
+    );
+    // The heart and loom doors stand on this hub too — until
+    // this rung they had hit targets and handlers but no drawn
+    // door at all (found gap, boundaries census). They are
+    // drawn now, as blocks like their siblings, wearing their
+    // named-material boundaries.
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor6(),
+        pal.card,
+        content::FLOOR6_NAME,
+        game.expedition.floor6_reachable(),
+        &floor_boundary(&game.expedition, 6),
+    );
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor7(),
+        pal.card,
+        content::FLOOR7_NAME,
+        game.expedition.floor7_reachable(),
+        &floor_boundary(&game.expedition, 7),
     );
 }
 
 fn build_floor4_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -11222,12 +12423,28 @@ fn build_floor4_hub(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fon
         Justify::Left,
         fonts,
     );
+    // The gauze door stands on this hub — until this rung it
+    // had a hit target and a handler but no drawn door at all
+    // (found gap, boundaries census). Drawn now, wearing its
+    // gauze and Floor 4's slab while the Foundation stands
+    // incomplete.
+    build_block_bounded(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_floor5(),
+        pal.card,
+        content::FLOOR5_NAME,
+        game.expedition.floor5_reachable(),
+        &floor_boundary(&game.expedition, 5),
+    );
 }
 
 /// Floor 2's FOE chamber: the admission desk — the audit table,
 /// the brazier calibration, and the Desk's gate.
 fn build_foe2(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -11564,7 +12781,7 @@ fn build_foe2(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, st
         FoeState::Standing => (false, "The seal sleeps until the proof is complete."),
     };
     build_seal(commands, game, pal, fonts, stage, active, caption);
-    build_bottom(commands, game, pal, fonts, stage);
+    build_status_line(commands, game, pal, fonts, stage);
 }
 /// The reading overlay (inscriptions, demonstrations, hints,
 /// the stairs gate, the floor intro, the master plan).
@@ -11714,6 +12931,7 @@ fn build_square(
     class: &str,
     status: &str,
     filled: bool,
+    boundary: &[Boundary],
 ) {
     spawn_box(
         commands,
@@ -11785,6 +13003,18 @@ fn build_square(
         Justify::Left,
         fonts,
     );
+    // A barred floor's square wears its boundary in miniature
+    // where the status word stood (boundaries rung). When the
+    // square carries other news (its own FOE fallen), that line
+    // keeps the strip and the boundary waits on the door.
+    if status.is_empty() && !boundary.is_empty() {
+        crate::scene::draw_boundary_mini(
+            commands,
+            stage,
+            Rect::new(rect.x + 12.0, rect.y + rect.h - 24.0, rect.w - 24.0, 16.0),
+            boundary,
+        );
+    }
 }
 
 /// The map overlay: the Ferronia chart. A cell fills only on a
@@ -11883,6 +13113,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor1_status,
                     game.expedition.foe.state == FoeState::Fallen,
+                    &[],
                 );
             } else if index == 1 {
                 let repaired2 = game.expedition.floor2_chambers_repaired();
@@ -11896,7 +13127,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor2_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor2_reachable() => String::new(),
                     _ if repaired2 > 0
                         || game
                             .expedition
@@ -11920,6 +13151,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor2_status,
                     game.expedition.floor2.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor2_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 2)
+                    },
                 );
             } else if index == 2 {
                 let repaired3 = game.expedition.floor3_chambers_repaired();
@@ -11933,7 +13169,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor3_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor3_reachable() => String::new(),
                     _ if repaired3 > 0
                         || game
                             .expedition
@@ -11957,6 +13193,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor3_status,
                     game.expedition.floor3.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor3_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 3)
+                    },
                 );
             } else if index == 3 {
                 let repaired4 = game.expedition.floor4_chambers_repaired();
@@ -11970,7 +13211,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor4_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor4_reachable() => String::new(),
                     _ if repaired4 > 0
                         || game
                             .expedition
@@ -11994,6 +13235,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor4_status,
                     game.expedition.floor4.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor4_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 4)
+                    },
                 );
             } else if index == 4 {
                 let repaired5 = game.expedition.floor5_chambers_repaired();
@@ -12007,7 +13253,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor5_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor5_reachable() => String::new(),
                     _ if repaired5 > 0
                         || game
                             .expedition
@@ -12031,6 +13277,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor5_status,
                     game.expedition.floor5.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor5_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 5)
+                    },
                 );
             } else if index == 5 {
                 let repaired6 = game.expedition.floor6_chambers_repaired();
@@ -12044,7 +13295,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor6_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor6_reachable() => String::new(),
                     _ if repaired6 > 0
                         || game
                             .expedition
@@ -12068,6 +13319,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor6_status,
                     game.expedition.floor6.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor6_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 6)
+                    },
                 );
             } else if index == 6 {
                 let repaired7 = game.expedition.floor7_chambers_repaired();
@@ -12081,7 +13337,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor7_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor7_reachable() => String::new(),
                     _ if repaired7 > 0
                         || game
                             .expedition
@@ -12105,6 +13361,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor7_status,
                     game.expedition.floor7.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor7_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 7)
+                    },
                 );
             } else if index == 7 {
                 let repaired8 = game.expedition.floor8_chambers_repaired();
@@ -12118,7 +13379,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor8_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor8_reachable() => String::new(),
                     _ if repaired8 > 0
                         || game
                             .expedition
@@ -12142,6 +13403,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor8_status,
                     game.expedition.floor8.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor8_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 8)
+                    },
                 );
             } else if index == 8 {
                 let repaired9 = game.expedition.floor9_chambers_repaired();
@@ -12155,7 +13421,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor9_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor9_reachable() => String::new(),
                     _ if repaired9 > 0
                         || game
                             .expedition
@@ -12179,6 +13445,11 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor9_status,
                     game.expedition.floor9.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor9_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 9)
+                    },
                 );
             } else if index == 9 {
                 let repaired10 = game.expedition.floor10_chambers_repaired();
@@ -12192,7 +13463,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                             .clone()
                             .unwrap_or_default()
                     ),
-                    _ if !game.expedition.floor10_reachable() => "BARRED".to_string(),
+                    _ if !game.expedition.floor10_reachable() => String::new(),
                     _ if repaired10 > 0
                         || game
                             .expedition
@@ -12216,11 +13487,16 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor10_status,
                     game.expedition.floor10.foe.state == FoeState::Fallen,
+                    &if game.expedition.floor10_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 10)
+                    },
                 );
             } else if index == 10 {
                 let repaired = game.expedition.floor11_chambers_repaired();
                 let status = if !game.expedition.floor11_reachable() {
-                    "BARRED".into()
+                    "".into()
                 } else if repaired > 0 {
                     format!("CHARTING ({repaired}/5)")
                 } else {
@@ -12237,6 +13513,37 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &status,
                     game.expedition.floor11_complete(),
+                    &if game.expedition.floor11_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 11)
+                    },
+                );
+            } else if index == 11 {
+                let repaired = game.expedition.floor12_chambers_repaired();
+                let status = if !game.expedition.floor12_reachable() {
+                    "".into()
+                } else if repaired > 0 {
+                    format!("CHARTING ({repaired}/5)")
+                } else {
+                    "UNCHARTED".into()
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    12,
+                    floor.domain,
+                    floor.class,
+                    &status,
+                    game.expedition.floor12_complete(),
+                    &if game.expedition.floor12_reachable() {
+                        Vec::new()
+                    } else {
+                        floor_boundary(&game.expedition, 12)
+                    },
                 );
             } else {
                 build_square(
@@ -12250,6 +13557,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     "UNCHARTED",
                     false,
+                    &[],
                 );
             }
         }
@@ -12998,7 +14306,7 @@ fn build_gate_record(
 }
 
 fn build_floor9_foe(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, stage: Entity) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -13118,7 +14426,7 @@ fn build_floor11_hub(
     fonts: &Fonts,
     stage: Entity,
 ) {
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(
         commands,
         pal,
@@ -13164,6 +14472,12 @@ fn build_floor11_hub(
             pal.ink_dim,
             fonts,
         );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor11.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
     }
     build_block(
         commands,
@@ -13196,7 +14510,7 @@ fn build_floor11_chamber(
     index: usize,
 ) {
     let meta = &content::RUNE_CHAMBERS[index];
-    build_header(commands, game, pal, fonts, stage);
+    build_menu_trigger(commands, game, pal, fonts, stage);
     build_room_base(commands, pal, fonts, stage, meta.name);
     build_panel_header(
         commands,
@@ -13236,6 +14550,160 @@ fn build_floor11_chamber(
         fonts,
     );
     for (_, rect, label) in crate::game::floor11_controls(game, index) {
+        spawn_button(commands, stage, rect, &label, pal, false, fonts);
+    }
+    spawn_button(
+        commands,
+        stage,
+        rects::RESET_BTN,
+        "Reset chamber",
+        pal,
+        false,
+        fonts,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::stone(),
+        pal.card,
+        "THE RULE",
+        "read the inscription",
+    );
+}
+
+fn build_floor12_hub(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+) {
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    build_room_base(
+        commands,
+        pal,
+        fonts,
+        stage,
+        "The Cell Without Windows — cells that run on almost nothing",
+    );
+    for (index, meta) in content::CELL_CHAMBERS.iter().enumerate() {
+        let rect = geom::door_chamber(index);
+        spawn_box(
+            commands,
+            stage,
+            rect,
+            Some(pal.card),
+            Some((2.0, pal.edge)),
+            0.0,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 4.0,
+            rect.w - 8.0,
+            meta.name,
+            10.0,
+            false,
+            pal.ink,
+            fonts,
+        );
+        spawn_text_centered(
+            commands,
+            stage,
+            rect.cx(),
+            rect.y + 42.0,
+            rect.w,
+            &format!(
+                "{} · {:?}",
+                index + 1,
+                game.expedition.floor12.chambers[index].state
+            ),
+            9.0,
+            true,
+            pal.ink_dim,
+            fonts,
+        );
+        // The predecessor chain, drawn across a locked
+        // chamber's block (boundaries rung).
+        if index > 0 && game.expedition.floor12.chambers[index - 1].state != ChamberState::Repaired
+        {
+            draw_chain_strip(commands, stage, rect, pal, fonts, index as u8);
+        }
+    }
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::door_foe(),
+        pal.wax,
+        "THE CELL WITHOUT WINDOWS — TRIALS PENDING",
+        &format!("{:?}", game.expedition.floor12.foe.state),
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::camp_stone(),
+        pal.card,
+        "CAMP",
+        "rest and save",
+    );
+}
+
+fn build_floor12_chamber(
+    commands: &mut Commands,
+    game: &Game,
+    pal: &Pal,
+    fonts: &Fonts,
+    stage: Entity,
+    index: usize,
+) {
+    let meta = &content::CELL_CHAMBERS[index];
+    build_menu_trigger(commands, game, pal, fonts, stage);
+    build_room_base(commands, pal, fonts, stage, meta.name);
+    build_panel_header(
+        commands,
+        pal,
+        fonts,
+        stage,
+        meta.name,
+        content::FLOOR12_KEEPER,
+    );
+    let progress = &game.expedition.floor12.chambers[index];
+    build_slot(
+        commands,
+        pal,
+        fonts,
+        stage,
+        progress.state,
+        meta.slot_wants,
+        progress.facet,
+    );
+    build_block(
+        commands,
+        pal,
+        fonts,
+        stage,
+        geom::desk(),
+        pal.card,
+        meta.inscription_title,
+        "read the inscription",
+    );
+    spawn_button(
+        commands,
+        stage,
+        geom::floor12_return(),
+        "Return to the Cell",
+        pal,
+        false,
+        fonts,
+    );
+    for (_, rect, label) in crate::game::floor12_controls(game, index) {
         spawn_button(commands, stage, rect, &label, pal, false, fonts);
     }
     spawn_button(

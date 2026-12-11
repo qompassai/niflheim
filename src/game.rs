@@ -32,6 +32,10 @@ pub const GRID_Y: f32 = 84.0;
 const MOVE_SPEED: f32 = 460.0;
 /// Seconds per cell step under reduced motion.
 const STEP_SECONDS: f32 = 0.14;
+/// Seconds of display time per combat beat (D-1535). The
+/// cadence is presentation; the integer tick it produces is
+/// the state.
+const BEAT_SECONDS: f32 = 0.5;
 /// Editor lines shown at once.
 pub const EDITOR_VISIBLE_LINES: usize = 26;
 
@@ -84,18 +88,23 @@ pub fn cell_rect(cx: i32, cy: i32) -> Rect {
 pub mod rects {
     use super::Rect;
 
-    /// The header band.
-    pub const HEADER: Rect = Rect::new(0.0, 0.0, 1280.0, 64.0);
-    /// Header tab: back to the floor hub.
-    pub const TAB_FLOOR: Rect = Rect::new(748.0, 10.0, 84.0, 44.0);
-    /// Header tab: the map.
-    pub const TAB_MAP: Rect = Rect::new(840.0, 10.0, 84.0, 44.0);
-    /// Header tab: the log.
-    pub const TAB_LOG: Rect = Rect::new(932.0, 10.0, 84.0, 44.0);
-    /// Header tab: the codex.
-    pub const TAB_CODEX: Rect = Rect::new(1024.0, 10.0, 84.0, 44.0);
-    /// Header button: pause & settings.
-    pub const PAUSE_BTN: Rect = Rect::new(1116.0, 10.0, 92.0, 44.0);
+    /// The menu trigger: a small dark chip at the frame's
+    /// top-left, where the header's title stood (shell UI rung,
+    /// 2026-11-18: the cream header band is gone; the pop-up
+    /// menu it opens carries everything the band carried).
+    pub const MENU_TRIGGER: Rect = Rect::new(16.0, 12.0, 110.0, 40.0);
+
+    /// Menu item `index` on the Floor 1 hub: a strip across the
+    /// top of the dimmed room, above the guide's content.
+    pub fn menu_strip(index: usize) -> Rect {
+        Rect::new(254.0 + index as f32 * 140.0, 30.0, 128.0, 40.0)
+    }
+
+    /// Menu item `index` on any other screen: a column of rows
+    /// centred in the frame.
+    pub fn menu_row(index: usize) -> Rect {
+        Rect::new(490.0, 216.0 + index as f32 * 48.0, 300.0, 42.0)
+    }
     /// The room.
     pub const ROOM: Rect = Rect::new(16.0, 76.0, 760.0, 588.0);
     /// The side panel.
@@ -110,8 +119,6 @@ pub mod rects {
     pub const SEAL_CONFIRM: Rect = Rect::new(808.0, 604.0, 200.0, 40.0);
     /// Strike stand-down.
     pub const SEAL_CANCEL: Rect = Rect::new(1016.0, 604.0, 200.0, 40.0);
-    /// The bottom bar.
-    pub const BOTTOM: Rect = Rect::new(16.0, 672.0, 1248.0, 112.0);
     /// Title panel.
     pub const TITLE_PANEL: Rect = Rect::new(340.0, 110.0, 600.0, 580.0);
     /// Title: begin.
@@ -146,13 +153,6 @@ pub mod rects {
     pub const HINT_DEEPER: Rect = Rect::new(262.0, 648.0, 280.0, 44.0);
     /// Chamber/FOE panel: reset this challenge's proof.
     pub const RESET_BTN: Rect = Rect::new(1096.0, 80.0, 152.0, 30.0);
-
-    /// Verb chip `index` of `count`, along the bottom bar.
-    pub fn chip(index: usize, count: usize) -> Rect {
-        let count = count.max(1) as f32;
-        let width = ((660.0 - (count - 1.0) * 6.0) / count).min(124.0);
-        Rect::new(28.0 + index as f32 * (width + 6.0), 688.0, width, 44.0)
-    }
 
     /// Pause/settings row `index`.
     pub fn setting(index: usize) -> Rect {
@@ -216,6 +216,9 @@ pub enum Screen {
     Floor11Hub,
     Floor11Chamber(usize),
     Floor11Foe,
+    Floor12Hub,
+    Floor12Chamber(usize),
+    Floor12Foe,
     Floor10Foe,
     Floor10Chamber(usize),
     /// A Floor 7 chamber, by index (0-4).
@@ -262,6 +265,15 @@ pub enum Overlay {
     Editor,
     /// The gate record: the last verdict in full.
     GateRecord,
+    /// The pop-up menu (scene R3-S6's Guide, generalised by
+    /// the shell UI rung, 2026-11-18): the one player-triggered
+    /// surface that carries what the cream header band, the
+    /// bottom bar and the guide plate carried — the place, the
+    /// status, the way to Floor/Map/Log/Codex/Pause, the
+    /// screen's verbs, and on the Floor 1 hub the Lending
+    /// Vaults' guide content (chambers, the Hoard, the stairs
+    /// clauses, the chart dock).
+    Menu,
 }
 
 /// The bottom-bar verbs.
@@ -323,15 +335,20 @@ pub enum El {
     Continue,
     /// A settings row (pause) or strip button (title), by index.
     Setting(usize),
-    /// Header: to the floor hub.
+    /// Menu row: to the floor hub.
     TabFloor,
-    /// Header: the map.
+    /// Menu row: the map.
     TabMap,
-    /// Header: the log.
+    /// Menu row: the log.
     TabLog,
-    /// Header: the codex.
+    /// Menu row: the codex.
     TabCodex,
-    /// Header: pause.
+    /// The standing menu trigger: a dark chip in the frame's
+    /// top-left corner (shell UI rung, 2026-11-18). It replaced
+    /// the header band's tabs; the tabs themselves live on as
+    /// rows inside the menu it opens.
+    TabMenu,
+    /// Menu row: pause.
     PauseBtn,
     /// Hub: a chamber door, by index.
     DoorChamber(u8),
@@ -365,9 +382,25 @@ pub enum El {
     DoorFloor9,
     DoorFloor10,
     DoorFloor11,
+    DoorFloor12,
     Floor11Door(u8),
+    Floor12Door(u8),
     F11Return,
     F11Watch,
+    F12Return,
+    F12Watch,
+    F12Audit(u8),
+    F12Judge,
+    F12Port,
+    F12Boot(u8),
+    F12Panic,
+    F12Op(u8),
+    F12Twin,
+    F12NameClass(u8),
+    F12Beat(u8),
+    F12Road(u8),
+    F12Compare,
+    F12Foe(CellAction),
     F11ReadPage(u8),
     F11Prediction(u8),
     F11Verdict(u8),
@@ -417,6 +450,7 @@ pub enum El {
     DoorFoe9,
     DoorFoe10,
     DoorFoe11,
+    DoorFoe12,
     F9Foe(HoardAction),
     /// A Floor 7 chamber door.
     Floor7Door(u8),
@@ -782,6 +816,9 @@ pub enum Key {
     Log,
     /// Codex overlay.
     Codex,
+    /// The pop-up menu (R3-S6's guide key, generalised by the
+    /// shell UI rung: the menu is the shell's, not the hub's).
+    Menu,
     /// Cycle keyboard focus.
     Tab,
     /// Activate the focused element.
@@ -856,6 +893,7 @@ enum ArmedFor {
     /// A Floor 10 chamber's repair.
     Floor10Chamber(usize),
     Floor11Chamber(usize),
+    Floor12Chamber(usize),
     /// Floor 3 FOE's strike.
     Foe3,
     /// Floor 4 FOE's strike.
@@ -871,6 +909,8 @@ enum ArmedFor {
     Foe10,
     /// Floor 11 FOE's strike.
     Foe11,
+    /// Floor 12 FOE's strike.
+    Foe12,
     /// The FOE's strike.
     Foe,
     /// Floor 2 FOE's strike.
@@ -924,6 +964,11 @@ pub struct Game {
     walk_dest: Option<(i32, i32)>,
     /// Reduced-motion step timer.
     step_timer: f32,
+    /// Combat beat timer (transient, like the step timer):
+    /// accumulates display time toward the next beat; only the
+    /// integer ticks it produces are state, and those live in
+    /// the combat record, never here.
+    beat_timer: f32,
     /// The element the pointer went down on.
     pointer_hit: Option<El>,
     /// Whether the pointer is currently down.
@@ -995,6 +1040,7 @@ impl Game {
             player_px: cell_center(5, 7),
             walk_dest: None,
             step_timer: 0.0,
+            beat_timer: 0.0,
             pointer_hit: None,
             pointer_down: false,
             focus: None,
@@ -1142,9 +1188,11 @@ impl Game {
                 | Screen::Floor9Hub
                 | Screen::Floor10Hub
                 | Screen::Floor11Hub
+                | Screen::Floor12Hub
                 | Screen::Floor9Chamber(_)
                 | Screen::Floor10Chamber(_)
                 | Screen::Floor11Chamber(_)
+                | Screen::Floor12Chamber(_)
                 | Screen::Floor7Chamber(_)
                 | Screen::Floor8Chamber(_)
                 | Screen::Chamber(_)
@@ -1158,6 +1206,7 @@ impl Game {
                 | Screen::Floor9Foe
                 | Screen::Floor10Foe
                 | Screen::Floor11Foe
+                | Screen::Floor12Foe
                 | Screen::Floor7Foe
                 | Screen::Foe
                 | Screen::Floor2Foe
@@ -1212,6 +1261,7 @@ impl Game {
             Screen::Floor9Chamber(index) => self.armed == Some(ArmedFor::Floor9Chamber(index)),
             Screen::Floor10Chamber(index) => self.armed == Some(ArmedFor::Floor10Chamber(index)),
             Screen::Floor11Chamber(index) => self.armed == Some(ArmedFor::Floor11Chamber(index)),
+            Screen::Floor12Chamber(index) => self.armed == Some(ArmedFor::Floor12Chamber(index)),
             Screen::Foe => self.expedition.foe.strike == StrikePhase::Armed,
             Screen::Floor2Foe => self.expedition.floor2.foe.strike == StrikePhase::Armed,
             Screen::Floor3Foe => self.expedition.floor3.foe.strike == StrikePhase::Armed,
@@ -1221,6 +1271,7 @@ impl Game {
             Screen::Floor9Foe => self.expedition.floor9.foe.strike == StrikePhase::Armed,
             Screen::Floor10Foe => self.expedition.floor10.foe.strike == StrikePhase::Armed,
             Screen::Floor11Foe => self.expedition.floor11.foe.strike == StrikePhase::Armed,
+            Screen::Floor12Foe => self.expedition.floor12.foe.strike == StrikePhase::Armed,
             Screen::Floor8Foe => self.expedition.floor8.foe.strike == StrikePhase::Armed,
             Screen::Floor7Foe => self.expedition.floor7.foe.strike == StrikePhase::Armed,
             _ => false,
@@ -1372,6 +1423,10 @@ impl Game {
             return;
         }
         self.expedition.gate_record = Some(report.summary.clone());
+        // The combat layer (D-1535): Floor 1's verdict strikes
+        // or surges, translated from the report's discrete
+        // fields only. A no-op in Judged mode, inside the seam.
+        self.expedition.combat_gate_verdict(1, &report);
         if report.passed() {
             self.expedition.foe_mark_gate_passed();
             self.expedition
@@ -1383,6 +1438,13 @@ impl Game {
             self.say(StatusKind::Refusal, report.summary.clone());
         }
         self.changed();
+    }
+
+    /// The fight snapshot for `floor` (1-based): everything a
+    /// shell may draw about the fight, computed in the combat
+    /// module. Rung 1 exposes the state; Rung 2 renders it.
+    pub fn fight_snapshot(&self, floor: usize) -> Option<crate::combat::FightSnapshot> {
+        self.expedition.fight_snapshot(floor)
     }
 
     /// Place the token at the current room's spawn.
@@ -1431,7 +1493,8 @@ impl Game {
             | Screen::Floor8Hub
             | Screen::Floor9Hub
             | Screen::Floor10Hub
-            | Screen::Floor11Hub => {
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub => {
                 vec![Verb::Read, Verb::Map]
             }
             Screen::Chamber(_)
@@ -1444,7 +1507,8 @@ impl Game {
             | Screen::Floor8Chamber(_)
             | Screen::Floor9Chamber(_)
             | Screen::Floor10Chamber(_)
-            | Screen::Floor11Chamber(_) => vec![
+            | Screen::Floor11Chamber(_)
+            | Screen::Floor12Chamber(_) => vec![
                 Verb::Examine,
                 Verb::Read,
                 Verb::Prove,
@@ -1459,7 +1523,11 @@ impl Game {
                 Verb::Hint,
                 Verb::Map,
             ],
-            Screen::Floor9Foe | Screen::Floor8Foe | Screen::Floor10Foe | Screen::Floor11Foe => {
+            Screen::Floor9Foe
+            | Screen::Floor8Foe
+            | Screen::Floor10Foe
+            | Screen::Floor11Foe
+            | Screen::Floor12Foe => {
                 vec![
                     Verb::Examine,
                     Verb::Read,
@@ -1600,6 +1668,24 @@ pub mod geom {
     }
 
     pub fn floor11_return() -> Rect {
+        Rect::new(380.0, 578.0, 376.0, 32.0)
+    }
+
+    /// Floor 12 on Floor 5: the middle band below Floor 7's
+    /// door — the y=150 row is full (Floors 10, 9, 7, 6 west
+    /// to east, the panel from x=792), so the Cell's door
+    /// stands at (440, 292): clear of the chamber row (ends
+    /// y=136), the door row (ends y=274), the camp stone
+    /// (x 334–396, y 332–394; 44 px west clearance), Floor
+    /// 5's FOE door (x from 600; 36 px east clearance), and
+    /// the panel (x from 792). Verified against every
+    /// element rect on Floor 5's hub by the Step 1 scaffold
+    /// GUI test.
+    pub fn door_floor12() -> Rect {
+        Rect::new(440.0, 292.0, 124.0, 124.0)
+    }
+
+    pub fn floor12_return() -> Rect {
         Rect::new(380.0, 578.0, 376.0, 32.0)
     }
 
@@ -2284,7 +2370,8 @@ impl Game {
             | Screen::Floor8Hub
             | Screen::Floor9Hub
             | Screen::Floor10Hub
-            | Screen::Floor11Hub => cy == 0 || cell == (5, 4),
+            | Screen::Floor11Hub
+            | Screen::Floor12Hub => cy == 0 || cell == (5, 4),
             Screen::Chamber(_)
             | Screen::Floor2Chamber(_)
             | Screen::Floor3Chamber(_)
@@ -2296,6 +2383,7 @@ impl Game {
             | Screen::Floor9Chamber(_)
             | Screen::Floor10Chamber(_)
             | Screen::Floor11Chamber(_)
+            | Screen::Floor12Chamber(_)
             | Screen::Foe
             | Screen::Floor2Foe
             | Screen::Floor3Foe
@@ -2306,6 +2394,7 @@ impl Game {
             | Screen::Floor9Foe
             | Screen::Floor10Foe
             | Screen::Floor11Foe
+            | Screen::Floor12Foe
             | Screen::Floor7Foe => (8..10).contains(&cx) && (2..4).contains(&cy) || cell == (2, 7),
             Screen::Title => true,
         }
@@ -2318,8 +2407,37 @@ impl Game {
         }
     }
 
+    /// Advance the combat beat clock (D-1535): one beat per
+    /// [`BEAT_SECONDS`] of display time, only in Dynamic mode,
+    /// only on Floor 1's FOE screen, only while no freezing
+    /// overlay stands — the editor overlay does not freeze,
+    /// coding under pressure is the game — and never while a
+    /// gate run is in flight. The beat itself is the core's to
+    /// refuse; this timer is transient and is never saved.
+    fn combat_beat_update(&mut self, dt: f32) {
+        if self.expedition.settings.combat_mode != crate::core::CombatMode::Dynamic {
+            self.beat_timer = 0.0;
+            return;
+        }
+        let clock_runs = self.screen == Screen::Foe
+            && !self.gate_running
+            && matches!(self.overlay, Overlay::None | Overlay::Editor);
+        if !clock_runs {
+            self.beat_timer = 0.0;
+            return;
+        }
+        self.beat_timer += dt;
+        while self.beat_timer >= BEAT_SECONDS {
+            self.beat_timer -= BEAT_SECONDS;
+            if self.expedition.combat_beat(1) {
+                self.changed();
+            }
+        }
+    }
+
     /// Advance the token.
     pub fn update(&mut self, dt: f32) {
+        self.combat_beat_update(dt);
         // The presentation's blink clock (T2): advance it while the
         // surface is visible, and bump the revision when the lid
         // level moves so the shell re-renders the band.
@@ -2508,6 +2626,16 @@ impl Game {
                 self.overlay = Overlay::Codex;
                 self.bump();
             }
+            Key::Menu => {
+                // The menu is the shell's: every screen but the
+                // title has one. (R3-S6's guide key was the
+                // hub's alone; the shell UI rung generalised it
+                // when the header band came down.)
+                if self.screen != Screen::Title {
+                    self.overlay = Overlay::Menu;
+                    self.bump();
+                }
+            }
         }
     }
 
@@ -2633,10 +2761,13 @@ impl Game {
                     Screen::Floor9Foe => content::HOARDSTONE_TEXT,
                     Screen::Floor10Foe => content::TREATYSTONE_TEXT,
                     Screen::Floor11Foe => content::RUNESTONE_TEXT,
+                    Screen::Floor12Foe => content::CELLSTONE_TEXT,
                     Screen::Floor9Hub => content::FLOOR9_INTRO,
                     Screen::Floor10Hub => content::FLOOR10_INTRO,
                     Screen::Floor11Hub => content::FLOOR11_INTRO,
+                    Screen::Floor12Hub => content::FLOOR12_INTRO,
                     Screen::Floor11Chamber(index) => content::F11_EXAMINE_TEXTS[index],
+                    Screen::Floor12Chamber(index) => content::F12_EXAMINE_TEXTS[index],
                     Screen::Floor9Chamber(index) => content::F9_EXAMINE_TEXTS[index],
                     Screen::Floor10Chamber(index) => content::F10_EXAMINE_TEXTS[index],
                     Screen::Floor8Hub => {
@@ -2857,6 +2988,15 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    let result = self.expedition.floor12_foe_prove();
+                    match result {
+                        Ok(s) => self.say(StatusKind::Good, s),
+                        Err(e) => self.say(StatusKind::Refusal, e.0),
+                    }
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     let result = self.expedition.floor10_foe_prove();
                     match result {
@@ -2875,6 +3015,14 @@ impl Game {
                 }
                 if let Screen::Floor11Chamber(index) = self.screen {
                     match self.expedition.floor11_file_proof(index) {
+                        Ok(text) => self.say(StatusKind::Good, text),
+                        Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
+                    }
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    match self.expedition.floor12_file_proof(index) {
                         Ok(text) => self.say(StatusKind::Good, text),
                         Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
                     }
@@ -2958,6 +3106,14 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    self.expedition.floor12.foe_hints_used =
+                        self.expedition.floor12.foe_hints_used.max(1);
+                    self.hint_showing = self.expedition.floor12.foe_hints_used;
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     self.expedition.floor10.foe_hints_used =
                         self.expedition.floor10.foe_hints_used.max(1);
@@ -2980,6 +3136,17 @@ impl Game {
                     self.hint_showing = *hints;
                     if self.hint_showing == 4 {
                         self.expedition.floor11.chambers[index].facet = false;
+                    }
+                    self.overlay = Overlay::Reading(ReadingKind::Hint);
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    let hints = &mut self.expedition.floor12.chambers[index].hints_used;
+                    *hints = (*hints).max(1);
+                    self.hint_showing = *hints;
+                    if self.hint_showing == 4 {
+                        self.expedition.floor12.chambers[index].facet = false;
                     }
                     self.overlay = Overlay::Reading(ReadingKind::Hint);
                     self.changed();
@@ -3255,6 +3422,10 @@ impl Game {
                 self.overlay = Overlay::Codex;
                 self.bump();
             }
+            El::TabMenu => {
+                self.overlay = Overlay::Menu;
+                self.bump();
+            }
             El::PauseBtn => {
                 self.overlay = Overlay::Pause;
                 self.bump();
@@ -3412,6 +3583,17 @@ impl Game {
                     self.say(StatusKind::Refusal, "The Second Tongue is barred: FOE 2 must fall and Stratum III must open (FOEs 4 and 5, plus two of 6, 7, 8).");
                 }
             }
+            El::DoorFloor12 => {
+                if self.screen != Screen::Floor5Hub {
+                    return;
+                }
+                if self.expedition.floor12_reachable() {
+                    self.enter_screen(Screen::Floor12Hub);
+                    self.say(StatusKind::Info, content::FLOOR12_INTRO);
+                } else {
+                    self.say(StatusKind::Refusal, "The Cell Without Windows is barred: Stratum III must stand open and the Veilworks must stand complete — five chambers repaired and the Thing Behind the Veil fallen.");
+                }
+            }
             El::Floor11Door(index) => {
                 if self.screen != Screen::Floor11Hub || !self.expedition.floor11_reachable() {
                     return;
@@ -3431,10 +3613,35 @@ impl Game {
                     self.say(StatusKind::Info, content::RUNE_CHAMBERS[index].inscription);
                 }
             }
+            El::Floor12Door(index) => {
+                if self.screen != Screen::Floor12Hub || !self.expedition.floor12_reachable() {
+                    return;
+                }
+                let index = usize::from(index);
+                if index >= floor12_frontier() {
+                    self.say(
+                        StatusKind::Refusal,
+                        "This press awaits its commissioned trial.",
+                    );
+                } else if index > 0
+                    && self.expedition.floor12.chambers[index - 1].state != ChamberState::Repaired
+                {
+                    self.say(StatusKind::Refusal, "Repair the prior chamber first.");
+                } else {
+                    self.enter_screen(Screen::Floor12Chamber(index));
+                    self.say(StatusKind::Info, content::CELL_CHAMBERS[index].inscription);
+                }
+            }
             El::F11Return => {
                 if matches!(self.screen, Screen::Floor11Chamber(_) | Screen::Floor11Foe) {
                     self.enter_screen(Screen::Floor11Hub);
                     self.say(StatusKind::Info, content::FLOOR11_INTRO);
+                }
+            }
+            El::F12Return => {
+                if matches!(self.screen, Screen::Floor12Chamber(_) | Screen::Floor12Foe) {
+                    self.enter_screen(Screen::Floor12Hub);
+                    self.say(StatusKind::Info, content::FLOOR12_INTRO);
                 }
             }
             El::F11ReadPage(page) => {
@@ -3450,6 +3657,295 @@ impl Game {
                     self.overlay = Overlay::Reading(ReadingKind::Inscription);
                     self.changed();
                 }
+            }
+            El::F12Watch => {
+                if let Screen::Floor12Chamber(index @ 0..=4) = self.screen {
+                    self.expedition.floor12.chambers[index].work.watched = true;
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F12Audit(store) => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && store < 6
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    let p = &mut self.expedition.floor12.chambers[0];
+                    p.work.audit[usize::from(store)] = (p.work.audit[usize::from(store)] + 1) % 2;
+                    p.state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.changed();
+                }
+            }
+            El::F12Port => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[0].work.ported = true;
+                    self.say(StatusKind::Info, puzzles::cell_port_summary());
+                    self.changed();
+                }
+            }
+            El::F12Judge => {
+                if self.screen == Screen::Floor12Chamber(0)
+                    && self.expedition.floor12.chambers[0].state != ChamberState::Repaired
+                {
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_audit_comparison(
+                            &self.expedition.floor12.chambers[0].work.audit,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    let w = &self.expedition.floor12.chambers[2].work;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_door_comparison(&w.ops, w.twin_failed, w.class_named),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+                if self.screen == Screen::Floor12Chamber(3)
+                    && self.expedition.floor12.chambers[3].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[3].work.judged = true;
+                    self.say(
+                        StatusKind::Info,
+                        puzzles::cell_storm_comparison(
+                            &self.expedition.floor12.chambers[3].work.storm,
+                        ),
+                    );
+                    self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    self.changed();
+                }
+            }
+            El::F12Boot(step) => {
+                if self.screen == Screen::Floor12Chamber(1)
+                    && step < 3
+                    && self.expedition.floor12.chambers[1].state != ChamberState::Repaired
+                {
+                    let step = usize::from(step);
+                    if self.expedition.floor12.chambers[1].work.boot[step] {
+                        self.say(StatusKind::Info, "That step already stands walked.");
+                    } else if step > 0 && !self.expedition.floor12.chambers[1].work.boot[step - 1] {
+                        self.say(
+                            StatusKind::Refusal,
+                            format!(
+                                "The boot walks in order: entry, greeting, halt — {} first.",
+                                content::BOOT_STEPS[step - 1]
+                            ),
+                        );
+                    } else {
+                        self.expedition.floor12.chambers[1].work.boot[step] = true;
+                        self.expedition.floor12.chambers[1].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::BOOT_STEP_TEXTS[step]);
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Panic => {
+                if self.screen == Screen::Floor12Chamber(1)
+                    && self.expedition.floor12.chambers[1].state != ChamberState::Repaired
+                {
+                    if self.expedition.floor12.chambers[1]
+                        .work
+                        .boot
+                        .iter()
+                        .all(|v| *v)
+                    {
+                        self.expedition.floor12.chambers[1].work.panic_walked = true;
+                        self.expedition.floor12.chambers[1].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::PANIC_RITE_TEXT);
+                    } else {
+                        self.say(
+                            StatusKind::Refusal,
+                            "The cell must boot before it can panic on cue: walk entry, greeting, and halt first.",
+                        );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Op(touch) => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    let i = usize::from(touch);
+                    let w = &mut self.expedition.floor12.chambers[2].work;
+                    if i < 4 && w.ops[i] {
+                        self.say(StatusKind::Info, content::DOOR_OP_TEXTS[i]);
+                    } else if i > 0 && i < 4 && !w.ops[i - 1] {
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "The touches walk in order: each register touch is made deliberately, in sequence — {} first.",
+                                content::DOOR_OPS[i - 1].0
+                            ),
+                        );
+                    } else if i < 4 {
+                        w.ops[i] = true;
+                        self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::DOOR_OP_TEXTS[i]);
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Twin => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    self.expedition.floor12.chambers[2].work.twin_failed = true;
+                    self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                    self.armed = None;
+                    self.say(StatusKind::Info, content::TWIN_EXHIBIT_TEXT);
+                    self.changed();
+                }
+            }
+            El::F12NameClass(class) => {
+                if self.screen == Screen::Floor12Chamber(2)
+                    && self.expedition.floor12.chambers[2].state != ChamberState::Repaired
+                {
+                    if class == content::DOOR_CLASS_INDEX {
+                        self.expedition.floor12.chambers[2].work.class_named = true;
+                        self.expedition.floor12.chambers[2].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, "Named: #10 The Ice Ledger — during the critical section the whole register block is frozen as a whole, and every touch goes volatile. The card is complete.");
+                    } else {
+                        self.say(StatusKind::Info, "The door's card does not name that class: the register block is frozen as a whole under another name.");
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Beat(beat) => {
+                if self.screen == Screen::Floor12Chamber(3)
+                    && self.expedition.floor12.chambers[3].state != ChamberState::Repaired
+                {
+                    let i = usize::from(beat);
+                    let w = &mut self.expedition.floor12.chambers[3].work;
+                    if i < 6 && w.storm[i] {
+                        self.say(StatusKind::Info, content::STORM_BEAT_TEXTS[i]);
+                    } else if i > 0 && i < 6 && !w.storm[i - 1] {
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "The beats walk in order: the storm is weathered beat by beat — {} first.",
+                                content::STORM_BEATS[i - 1]
+                            ),
+                        );
+                    } else if i < 6 {
+                        w.storm[i] = true;
+                        self.expedition.floor12.chambers[3].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(StatusKind::Info, content::STORM_BEAT_TEXTS[i]);
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Road(road) => {
+                if self.screen == Screen::Floor12Chamber(4)
+                    && self.expedition.floor12.chambers[4].state != ChamberState::Repaired
+                {
+                    let i = usize::from(road);
+                    if i < 2 {
+                        self.expedition.floor12.chambers[4].work.roads[i] = true;
+                        self.expedition.floor12.chambers[4].state = ChamberState::Unworked;
+                        self.armed = None;
+                        self.say(
+                            StatusKind::Info,
+                            format!(
+                                "{} The driver reads {}.",
+                                content::ROAD_RUN_TEXTS[i],
+                                puzzles::road_readings()[i]
+                            ),
+                        );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Compare => {
+                if self.screen == Screen::Floor12Chamber(4)
+                    && self.expedition.floor12.chambers[4].state != ChamberState::Repaired
+                {
+                    if self.expedition.floor12.chambers[4]
+                        .work
+                        .roads
+                        .iter()
+                        .all(|v| *v)
+                    {
+                        let readings = puzzles::road_readings();
+                        self.expedition.floor12.chambers[4].work.readings_match =
+                            readings[0] == readings[1];
+                        self.expedition.floor12.chambers[4].state = ChamberState::Unworked;
+                        self.armed = None;
+                        let w = &self.expedition.floor12.chambers[4].work;
+                        self.say(
+                            StatusKind::Info,
+                            puzzles::cell_roads_comparison(&w.roads, w.readings_match),
+                        );
+                        self.overlay = Overlay::Reading(ReadingKind::Inscription);
+                    } else {
+                        self.say(
+                            StatusKind::Refusal,
+                            "Run the driver on both roads first: a comparison needs two readings.",
+                        );
+                    }
+                    self.changed();
+                }
+            }
+            El::F12Foe(action) => {
+                if self.screen != Screen::Floor12Foe {
+                    return;
+                }
+                use CellAction::*;
+                if self.expedition.floor12.foe.state == FoeState::Fallen {
+                    return;
+                }
+                self.armed = None;
+                self.expedition.floor12.foe.strike = StrikePhase::Idle;
+                let seen = self.expedition.floor12.foe.exhibits;
+                let result = match action {
+                    Exhibit(i) => self.expedition.floor12_foe_exhibit(usize::from(i)),
+                    LogLine(i) if i < 5 && seen[2] => {
+                        let idx = usize::from(i);
+                        if idx > 0 && !self.expedition.floor12.foe.log[idx - 1] {
+                            Err(crate::state::Refusal(format!(
+                                "Walk log line {} first: the log is read in order.",
+                                idx
+                            )))
+                        } else {
+                            self.expedition.floor12.foe.log[idx] = true;
+                            Ok(content::BOOT_LOG[idx].into())
+                        }
+                    }
+                    OfferHalf if seen[2] => {
+                        self.expedition.floor12.foe.half_refused = true;
+                        Err(crate::state::Refusal(content::HALF_REFUSAL_TEXT.into()))
+                    }
+                    Part(i) if i < 4 && self.expedition.floor12.foe.log.iter().all(|v| *v) => {
+                        let idx = usize::from(i);
+                        self.expedition.floor12.foe.parts[idx] = true;
+                        Ok(format!(
+                            "{} is assembled under the one contract — the same contract the other parts answer to.",
+                            content::FOE_PARTS[idx]
+                        ))
+                    }
+                    _ => Err(crate::state::Refusal(
+                        "Missing prior proof or invalid control.".into(),
+                    )),
+                };
+                self.expedition.floor12.foe.gate_passed = self.expedition.floor12_foe_gate();
+                match result {
+                    Ok(s) => self.say(StatusKind::Info, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
             }
             El::F11Prediction(row) => {
                 if self.screen == Screen::Floor11Chamber(0)
@@ -3845,6 +4341,22 @@ impl Game {
                     self.say(
                         StatusKind::Refusal,
                         "Repair all five chambers before entering The Second Tongue.",
+                    );
+                }
+            }
+            El::DoorFoe12 => {
+                if self.screen == Screen::Floor12Hub
+                    && self.expedition.floor12_chambers_repaired() == 5
+                {
+                    self.enter_screen(Screen::Floor12Foe);
+                    self.say(
+                        StatusKind::Info,
+                        "Two halves, each signed complete, were never built as one. Exhibit them in sequence.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "Repair all five chambers before entering The Cell Without Windows.",
                     );
                 }
             }
@@ -7139,7 +7651,15 @@ impl Game {
                 self.overlay = Overlay::Reading(ReadingKind::Inscription);
                 self.bump();
             }
-            El::Chip(verb) => self.do_verb(verb),
+            El::Chip(verb) => {
+                // A verb chosen from the pop-up menu fires as
+                // the menu closes: the verb's own guard would
+                // refuse it while any overlay stands.
+                if self.overlay == Overlay::Menu {
+                    self.overlay = Overlay::None;
+                }
+                self.do_verb(verb);
+            }
             El::Seal => self.press_seal(),
             El::SealConfirm => self.confirm_seal(),
             El::SealCancel => {
@@ -7356,6 +7876,15 @@ impl Game {
                     );
                     self.changed();
                 }
+                Screen::Floor12Chamber(index) => {
+                    self.expedition.floor12_reset_chamber(index);
+                    self.armed = None;
+                    self.say(
+                        StatusKind::Info,
+                        "This chamber and its dependent proofs are reset. Hint records stay.",
+                    );
+                    self.changed();
+                }
                 Screen::Floor10Chamber(index) => {
                     // The FOE depends on all five repairs; retain only its hint history.
                     self.expedition.floor10.foe = Default::default();
@@ -7446,6 +7975,13 @@ impl Game {
                         floor3: self.gate_floor3,
                     });
                     self.gate_running = true;
+                    // The combat layer (D-1535): filing Floor 1's
+                    // gate pays the filing cost and freezes the
+                    // fight's clock until the verdict. A no-op in
+                    // Judged mode, inside the seam.
+                    if self.screen == Screen::Foe {
+                        self.expedition.combat_gate_filed(1);
+                    }
                     self.say(
                         StatusKind::Info,
                         "The vault's engines wake: cargo test, then the clippy \
@@ -7490,6 +8026,13 @@ impl Game {
                     self.changed();
                     return;
                 }
+                if self.screen == Screen::Floor12Foe {
+                    self.expedition.floor12.foe_hints_used =
+                        (self.expedition.floor12.foe_hints_used + 1).min(4);
+                    self.hint_showing = self.expedition.floor12.foe_hints_used;
+                    self.changed();
+                    return;
+                }
                 if self.screen == Screen::Floor10Foe {
                     self.expedition.floor10.foe_hints_used =
                         (self.expedition.floor10.foe_hints_used + 1).min(4);
@@ -7510,6 +8053,16 @@ impl Game {
                     self.hint_showing = *hints;
                     if self.hint_showing == 4 {
                         self.expedition.floor11.chambers[index].facet = false;
+                    }
+                    self.changed();
+                    return;
+                }
+                if let Screen::Floor12Chamber(index) = self.screen {
+                    let hints = &mut self.expedition.floor12.chambers[index].hints_used;
+                    *hints = hints.saturating_add(1).min(4);
+                    self.hint_showing = *hints;
+                    if self.hint_showing == 4 {
+                        self.expedition.floor12.chambers[index].facet = false;
                     }
                     self.changed();
                     return;
@@ -7564,7 +8117,9 @@ impl Game {
         }
     }
 
-    /// A settings row/strip activation: 0 scale, 1 contrast, 2 motion.
+    /// A settings row/strip activation: 0 scale, 1 contrast,
+    /// 2 motion, 3 combat mode (D-1535; the pause strip grows
+    /// its fourth row in Rung 2's presentation pass).
     fn apply_setting(&mut self, index: usize) {
         match index {
             0 => {
@@ -7575,6 +8130,9 @@ impl Game {
             }
             2 => {
                 self.expedition.settings.reduced_motion = !self.expedition.settings.reduced_motion;
+            }
+            3 => {
+                self.expedition.settings.combat_mode = self.expedition.settings.combat_mode.next();
             }
             _ => return,
         }
@@ -7719,6 +8277,16 @@ impl Game {
                 }
                 Err(e) => self.say(StatusKind::Refusal, e.0),
             },
+            Screen::Floor12Foe => match self.expedition.floor12_foe_arm_strike() {
+                Ok(()) => {
+                    self.armed = Some(ArmedFor::Foe12);
+                    self.say(
+                        StatusKind::Info,
+                        "Single construction proven. Confirm the strike or stand down.",
+                    );
+                }
+                Err(e) => self.say(StatusKind::Refusal, e.0),
+            },
             Screen::Floor10Foe => match self.expedition.floor10_foe_arm_strike() {
                 Ok(()) => {
                     self.armed = Some(ArmedFor::Foe10);
@@ -7750,6 +8318,22 @@ impl Game {
                     && self.expedition.floor11_diagnosed(index)
                 {
                     self.armed = Some(ArmedFor::Floor11Chamber(index));
+                    self.say(
+                        StatusKind::Info,
+                        "The seal is pressed. Confirm the repair or stand down.",
+                    );
+                } else {
+                    self.say(
+                        StatusKind::Refusal,
+                        "The seal sleeps until the proof is complete.",
+                    );
+                }
+            }
+            Screen::Floor12Chamber(index) => {
+                if self.expedition.floor12.chambers[index].state == ChamberState::Diagnosed
+                    && self.expedition.floor12_diagnosed(index)
+                {
+                    self.armed = Some(ArmedFor::Floor12Chamber(index));
                     self.say(
                         StatusKind::Info,
                         "The seal is pressed. Confirm the repair or stand down.",
@@ -8021,6 +8605,14 @@ impl Game {
                 }
                 self.changed();
             }
+            Some(ArmedFor::Floor12Chamber(index)) => {
+                self.armed = None;
+                match self.expedition.floor12_repair_chamber(index) {
+                    Ok(text) => self.say(StatusKind::Good, text),
+                    Err(refusal) => self.say(StatusKind::Refusal, refusal.message()),
+                }
+                self.changed();
+            }
             Some(ArmedFor::Floor10Chamber(index)) => {
                 self.armed = None;
                 match self.expedition.floor10_repair_chamber(index) {
@@ -8154,6 +8746,14 @@ impl Game {
             Some(ArmedFor::Foe11) => {
                 self.armed = None;
                 match self.expedition.floor11_foe_confirm_strike(&self.today) {
+                    Ok(s) => self.say(StatusKind::Good, s),
+                    Err(e) => self.say(StatusKind::Refusal, e.0),
+                }
+                self.changed();
+            }
+            Some(ArmedFor::Foe12) => {
+                self.armed = None;
+                match self.expedition.floor12_foe_confirm_strike(&self.today) {
                     Ok(s) => self.say(StatusKind::Good, s),
                     Err(e) => self.say(StatusKind::Refusal, e.0),
                 }
@@ -8474,6 +9074,11 @@ impl Game {
                     index + 1,
                     content::RUNE_CHAMBERS[index].name
                 ),
+                Screen::Floor12Chamber(index) => format!(
+                    "Chamber {} — {}",
+                    index + 1,
+                    content::CELL_CHAMBERS[index].name
+                ),
                 Screen::Chamber(index) => CHAMBERS[index].inscription_title.to_string(),
                 Screen::Floor2Chamber(index) => content::MENAGERIE_CHAMBERS[index]
                     .inscription_title
@@ -8533,6 +9138,7 @@ impl Game {
                 Screen::Floor9Hub => format!("Floor 9 — {}", content::FLOOR9_NAME),
                 Screen::Floor10Hub => format!("Floor 10 — {}", content::FLOOR10_NAME),
                 Screen::Floor11Hub => format!("Floor 11 — {}", content::FLOOR11_NAME),
+                Screen::Floor12Hub => format!("Floor 12 — {}", content::FLOOR12_NAME),
                 _ => format!("Floor 1 — {}", content::FLOOR_NAME),
             },
             ReadingKind::MasterPlan => "The Master Plan".to_string(),
@@ -8658,6 +9264,100 @@ impl Game {
                     }
                     body
                 }
+                Screen::Floor12Chamber(index) => {
+                    let mut body = format!("{}\n\n", content::CELL_CHAMBERS[index].inscription);
+                    if index == 0 {
+                        body.push_str(
+                            "The stores-manifest — the manifest claims core for all six:\n",
+                        );
+                        for (i, (name, mechanism)) in content::CELL_STORES.iter().enumerate() {
+                            body.push_str(&format!("Store {} — {}: {}\n", i + 1, name, mechanism));
+                        }
+                        let w = &self.expedition.floor12.chambers[0].work;
+                        body.push_str(&format!("\nFiled audit: {:?}\n", w.audit));
+                        if w.ported {
+                            body.push_str(&format!("\n{}", puzzles::cell_port_summary()));
+                        }
+                    } else if index == 1 {
+                        for text in content::BOOT_STEP_TEXTS {
+                            body.push_str(&format!("{text}\n"));
+                        }
+                        body.push_str(&format!("\n{}", content::PANIC_RITE_TEXT));
+                        let w = &self.expedition.floor12.chambers[1].work;
+                        body.push_str(&format!(
+                            "\n\nFiled boot: {:?}; panic {}",
+                            w.boot,
+                            if w.panic_walked {
+                                "handled"
+                            } else {
+                                "not induced"
+                            }
+                        ));
+                    } else if index == 2 {
+                        body.push_str("The touches, in order:\n");
+                        for (i, (label, write)) in content::DOOR_OPS.iter().enumerate() {
+                            body.push_str(&format!(
+                                "{}. {} — {}\n",
+                                i + 1,
+                                label,
+                                match write {
+                                    Some(v) => format!("write {v}"),
+                                    None => "read".to_string(),
+                                }
+                            ));
+                        }
+                        body.push_str(&format!(
+                            "\nThe door's card offers three classes: {}. One freezes the register block as a whole.\n",
+                            content::DOOR_CLASSES.join(", ")
+                        ));
+                        let w = &self.expedition.floor12.chambers[2].work;
+                        if w.twin_failed {
+                            body.push_str(&format!("\n{}\n", content::TWIN_EXHIBIT_TEXT));
+                        }
+                        body.push_str(&format!(
+                            "\nFiled: touches {}/4 walked; twin {}; class {}.",
+                            w.ops.iter().filter(|v| **v).count(),
+                            if w.twin_failed {
+                                "failure exhibited"
+                            } else {
+                                "not exhibited"
+                            },
+                            if w.class_named { "named" } else { "not named" },
+                        ));
+                    } else if index == 3 {
+                        body.push_str("The beats, in order:\n");
+                        for (i, beat) in content::STORM_BEATS.iter().enumerate() {
+                            body.push_str(&format!("{}. {}\n", i + 1, beat));
+                        }
+                        let w = &self.expedition.floor12.chambers[3].work;
+                        if w.judged {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::cell_storm_comparison(&w.storm)
+                            ));
+                        } else {
+                            body.push_str(&format!(
+                                "\nFiled: beats {}/6 walked; the storm is unjudged.",
+                                w.storm.iter().filter(|v| **v).count()
+                            ));
+                        }
+                    } else if index == 4 {
+                        body.push_str(&format!(
+                            "The stream both roads carry: {:?} — one driver, two deliveries.\n",
+                            content::ROAD_STREAM
+                        ));
+                        let w = &self.expedition.floor12.chambers[4].work;
+                        if w.roads.iter().any(|v| *v) {
+                            body.push_str(&format!(
+                                "\n{}",
+                                puzzles::cell_roads_comparison(&w.roads, w.readings_match)
+                            ));
+                        } else {
+                            body.push_str("\nFiled: neither road run.");
+                        }
+                    }
+                    body
+                }
                 Screen::Floor9Chamber(index) => {
                     content::HOARD_CHAMBERS[index].inscription.to_string()
                 }
@@ -8691,6 +9391,11 @@ impl Game {
                 Screen::Floor11Chamber(index) => format!(
                     "{}\n\n{}",
                     content::RUNE_CHAMBERS[index].demonstration,
+                    self.reading_text(ReadingKind::Inscription)
+                ),
+                Screen::Floor12Chamber(index) => format!(
+                    "{}\n\n{}",
+                    content::CELL_CHAMBERS[index].demonstration,
                     self.reading_text(ReadingKind::Inscription)
                 ),
                 Screen::Floor9Chamber(index) => {
@@ -8754,6 +9459,9 @@ impl Game {
                     Screen::Floor11Chamber(index) => {
                         content::floor11_chamber_hints(index)[rung - 1]
                     }
+                    Screen::Floor12Chamber(index) => {
+                        content::floor12_chamber_hints(index)[rung - 1]
+                    }
                     Screen::Floor2Foe => content::floor2_foe_hints()[rung - 1],
                     Screen::Floor3Foe => content::floor3_foe_hints()[rung - 1],
                     Screen::Floor4Foe => content::floor4_foe_hints()[rung - 1],
@@ -8762,6 +9470,7 @@ impl Game {
                     Screen::Floor9Foe => content::floor9_foe_hints()[rung - 1],
                     Screen::Floor10Foe => content::floor10_foe_hints()[rung - 1],
                     Screen::Floor11Foe => content::floor11_foe_hints()[rung - 1],
+                    Screen::Floor12Foe => content::floor12_foe_hints()[rung - 1],
                     Screen::Floor8Foe => content::floor8_foe_hints()[rung - 1],
                     Screen::Floor7Foe => content::floor7_foe_hints()[rung - 1],
                     _ => {
@@ -8806,6 +9515,7 @@ impl Game {
                 Screen::Floor9Hub => content::FLOOR9_INTRO.to_string(),
                 Screen::Floor10Hub => content::FLOOR10_INTRO.to_string(),
                 Screen::Floor11Hub => content::FLOOR11_INTRO.to_string(),
+                Screen::Floor12Hub => content::FLOOR12_INTRO.to_string(),
                 _ => content::FLOOR_INTRO.to_string(),
             },
             ReadingKind::MasterPlan => content::MASTER_PLAN.to_string(),
@@ -8952,6 +9662,26 @@ fn ordered(a: usize, b: usize) -> (usize, usize) {
 // Layout and hit-testing.
 // ---------------------------------------------------------------------------
 
+/// The pop-up menu's items, in order: the five ways on (the
+/// old header tabs), the screen's verbs (the old bottom-bar
+/// chips — the map verb rides the Map row), and Close.
+fn menu_items(game: &Game) -> Vec<El> {
+    let mut items = vec![
+        El::TabFloor,
+        El::TabMap,
+        El::TabLog,
+        El::TabCodex,
+        El::PauseBtn,
+    ];
+    for verb in game.verbs() {
+        if verb != Verb::Map {
+            items.push(El::Chip(verb));
+        }
+    }
+    items.push(El::OverlayClose);
+    items
+}
+
 /// Every interactive element on screen, with its rectangle, in
 /// drawing order (hit-testing walks it in reverse).
 pub fn layout(game: &Game) -> Vec<(El, Rect)> {
@@ -8980,6 +9710,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor9Chamber(_)
         | Screen::Floor10Chamber(_)
         | Screen::Floor11Chamber(_)
+        | Screen::Floor12Chamber(_)
         | Screen::Foe
         | Screen::Floor2Foe
         | Screen::Floor3Foe
@@ -8990,6 +9721,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor9Foe
         | Screen::Floor10Foe
         | Screen::Floor11Foe
+        | Screen::Floor12Foe
         | Screen::Floor7Foe
         | Screen::Floor3Hub
         | Screen::Floor4Hub
@@ -8999,12 +9731,9 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         | Screen::Floor8Hub
         | Screen::Floor9Hub
         | Screen::Floor10Hub
-        | Screen::Floor11Hub => {
-            els.push((El::TabFloor, rects::TAB_FLOOR));
-            els.push((El::TabMap, rects::TAB_MAP));
-            els.push((El::TabLog, rects::TAB_LOG));
-            els.push((El::TabCodex, rects::TAB_CODEX));
-            els.push((El::PauseBtn, rects::PAUSE_BTN));
+        | Screen::Floor11Hub
+        | Screen::Floor12Hub => {
+            els.push((El::TabMenu, rects::MENU_TRIGGER));
         }
     }
     match game.screen {
@@ -9043,6 +9772,7 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::DoorFloor7, geom::door_floor7()));
             els.push((El::DoorFloor9, geom::door_floor9()));
             els.push((El::DoorFloor10, geom::door_floor10()));
+            els.push((El::DoorFloor12, geom::door_floor12()));
         }
         Screen::Floor7Hub => {
             els.push((El::CampStone, geom::camp_stone()));
@@ -9063,6 +9793,13 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::CampStone, geom::camp_stone()));
             for index in 0..5 {
                 els.push((El::Floor11Door(index as u8), geom::door_chamber(index)));
+            }
+        }
+        Screen::Floor12Hub => {
+            els.push((El::DoorFoe12, geom::door_foe()));
+            els.push((El::CampStone, geom::camp_stone()));
+            for index in 0..5 {
+                els.push((El::Floor12Door(index as u8), geom::door_chamber(index)));
             }
         }
         Screen::Floor10Hub => {
@@ -9091,6 +9828,18 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             els.push((El::ResetChamber, rects::RESET_BTN));
             els.extend(
                 floor11_controls(game, index)
+                    .into_iter()
+                    .map(|(el, rect, _)| (el, rect)),
+            );
+            layout_seal(&mut els, game);
+        }
+        Screen::Floor12Chamber(index) => {
+            els.push((El::F12Return, geom::floor12_return()));
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.push((El::ResetChamber, rects::RESET_BTN));
+            els.extend(
+                floor12_controls(game, index)
                     .into_iter()
                     .map(|(el, rect, _)| (el, rect)),
             );
@@ -9340,6 +10089,16 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
             );
             layout_seal(&mut els, game);
         }
+        Screen::Floor12Foe => {
+            els.push((El::Desk, geom::desk()));
+            els.push((El::Stone, geom::stone()));
+            els.extend(
+                floor12_foe_controls(game)
+                    .into_iter()
+                    .map(|(e, r, _)| (e, r)),
+            );
+            layout_seal(&mut els, game);
+        }
         Screen::Floor8Foe => {
             els.push((El::Desk, geom::desk()));
             els.push((El::Stone, geom::stone()));
@@ -9402,11 +10161,6 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         }
         Screen::Title => {}
     }
-    let verbs = game.verbs();
-    let count = verbs.len();
-    for (index, verb) in verbs.into_iter().enumerate() {
-        els.push((El::Chip(verb), rects::chip(index, count)));
-    }
     // While an overlay stands open, it owns input entirely: the
     // layout for hit-testing and focus is the overlay's alone.
     let mut over: Vec<(El, Rect)> = Vec::new();
@@ -9424,6 +10178,24 @@ pub fn layout(game: &Game) -> Vec<(El, Rect)> {
         }
         Overlay::Log | Overlay::Codex | Overlay::GateRecord => {
             over.push((El::OverlayClose, rects::OVERLAY_CLOSE));
+        }
+        Overlay::Menu => {
+            // The pop-up menu carries everything the cream
+            // header band, bottom bar and guide plate carried:
+            // the ways on (the old header tabs, as rows), the
+            // screen's verbs (the old bottom-bar chips — the
+            // map verb rides the Map row), and Close. Nothing
+            // beneath it is laid out, so nothing beneath it can
+            // be clicked (S8's rule).
+            let hub_strip = game.screen == Screen::Hub;
+            for (index, el) in menu_items(game).into_iter().enumerate() {
+                let rect = if hub_strip {
+                    rects::menu_strip(index)
+                } else {
+                    rects::menu_row(index)
+                };
+                over.push((el, rect));
+            }
         }
         Overlay::Pause => {
             for index in 0..3 {
@@ -9458,6 +10230,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor9Chamber(index) => game.armed == Some(ArmedFor::Floor9Chamber(index)),
         Screen::Floor10Chamber(index) => game.armed == Some(ArmedFor::Floor10Chamber(index)),
         Screen::Floor11Chamber(index) => game.armed == Some(ArmedFor::Floor11Chamber(index)),
+        Screen::Floor12Chamber(index) => game.armed == Some(ArmedFor::Floor12Chamber(index)),
         Screen::Foe => game.expedition.foe.strike == StrikePhase::Armed,
         Screen::Floor2Foe => game.expedition.floor2.foe.strike == StrikePhase::Armed,
         Screen::Floor3Foe => game.expedition.floor3.foe.strike == StrikePhase::Armed,
@@ -9467,6 +10240,7 @@ fn layout_seal(els: &mut Vec<(El, Rect)>, game: &Game) {
         Screen::Floor9Foe => game.expedition.floor9.foe.strike == StrikePhase::Armed,
         Screen::Floor10Foe => game.expedition.floor10.foe.strike == StrikePhase::Armed,
         Screen::Floor11Foe => game.expedition.floor11.foe.strike == StrikePhase::Armed,
+        Screen::Floor12Foe => game.expedition.floor12.foe.strike == StrikePhase::Armed,
         Screen::Floor8Foe => game.expedition.floor8.foe.strike == StrikePhase::Armed,
         Screen::Floor7Foe => game.expedition.floor7.foe.strike == StrikePhase::Armed,
         _ => false,
@@ -10122,6 +10896,105 @@ mod tests {
         game
     }
 
+    /// A passing gate report for the combat playthrough.
+    fn passing_gate_report() -> GateReport {
+        GateReport {
+            tests_passed: true,
+            tests_run: 12,
+            tests_failed: 0,
+            clippy_passed: true,
+            fmt_checked: false,
+            fmt_passed: false,
+            timed_out: false,
+            summary: "The gate stood open.".to_string(),
+            detail: String::new(),
+        }
+    }
+
+    /// Validation (D-1535 Rung 1): the scripted Dynamic Floor 1
+    /// playthrough — beats on the FOE screen, the tick clock
+    /// frozen across the whole gate run, the verdict breaking
+    /// the ward, and the standing seal felling the Hoard.
+    #[test]
+    fn dynamic_f1_playthrough_breaks_and_fells_the_hoard() {
+        let mut game = Game::new();
+        game.begin();
+        game.io = None;
+        game.expedition.foe_enumerate();
+        let double = crate::puzzles::foe_double_row().expect("double row");
+        game.expedition.foe_exhibit_row(double).expect("exhibit");
+        for row in crate::puzzles::foe_uncopiable_rows() {
+            game.expedition.foe_verify_row(row).expect("verify");
+        }
+        assert_eq!(game.expedition.foe.state, FoeState::Exposed);
+        game.screen = Screen::Foe;
+        game.expedition.editor_code = "pub fn hoard() {}".to_string();
+        // Three beats of thinking: ticks pass, the Sitter waits.
+        game.update(1.5);
+        let snap = game.fight_snapshot(1).expect("snapshot");
+        assert_eq!(snap.tick, 3);
+        assert_eq!(snap.poise, crate::combat::POISE_MAX);
+        assert_eq!(snap.advance, 0, "the Sitter never advances");
+        // File the gate: the filing cost lands, then the clock
+        // freezes for the whole run — thirty seconds of display
+        // time cost zero ticks, whatever the machine's speed.
+        game.activate(El::RunGate);
+        assert!(game.gate_running);
+        game.io = None;
+        assert_eq!(game.fight_snapshot(1).expect("s").tick, 3 + 5);
+        game.update(30.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            3 + 5,
+            "the clock is frozen while the gate runs"
+        );
+        // The verdict: a clean, unhinted pass strikes at the cap
+        // and breaks the Sitter's ward outright.
+        game.on_gate_result(passing_gate_report());
+        let snap = game.fight_snapshot(1).expect("snapshot");
+        assert!(snap.broken);
+        assert_eq!(snap.ward, 0);
+        // The standing two-step seal fells it.
+        game.activate(El::Seal);
+        game.activate(El::SealConfirm);
+        assert_eq!(game.expedition.foe.state, FoeState::Fallen);
+    }
+
+    /// Validation (D-1535 Rung 1): the beat clock's freezes —
+    /// the pause overlay stops it, the editor does not (coding
+    /// under pressure is the game), and Judged mode never ticks.
+    #[test]
+    fn dynamic_beats_freeze_by_overlay_and_mode() {
+        let mut game = Game::new();
+        game.begin();
+        game.io = None;
+        game.screen = Screen::Foe;
+        game.update(1.0);
+        assert_eq!(game.fight_snapshot(1).expect("s").tick, 2);
+        game.overlay = Overlay::Pause;
+        game.update(2.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            2,
+            "the pause overlay freezes the clock"
+        );
+        game.overlay = Overlay::Editor;
+        game.update(1.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            4,
+            "the editor runs under pressure"
+        );
+        game.overlay = Overlay::None;
+        game.expedition.settings.combat_mode = crate::core::CombatMode::Judged;
+        game.update(2.0);
+        assert_eq!(
+            game.fight_snapshot(1).expect("s").tick,
+            4,
+            "Judged mode never ticks"
+        );
+    }
+
     /// Regression (found by the 2026-11-09 scripted playthrough):
     /// while the editor overlay was open, pointer_up returned
     /// early and NO editor button could ever be pressed — the
@@ -10208,6 +11081,15 @@ mod tests {
     #[test]
     fn floor2_gui_playthrough_fells_the_menagerie() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -10429,6 +11311,15 @@ mod tests {
     #[test]
     fn floor3_chambers_1_and_2_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -10512,6 +11403,15 @@ mod tests {
     #[test]
     fn floor3_chambers_3_and_4_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -10592,6 +11492,15 @@ mod tests {
     #[test]
     fn floor3_chamber5_and_the_release_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -10751,6 +11660,15 @@ mod tests {
     #[test]
     fn floor3_gui_playthrough_fells_the_release() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11067,6 +11985,15 @@ mod tests {
     #[test]
     fn floor6_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11223,6 +12150,15 @@ mod tests {
     #[test]
     fn floor6_chamber_five_and_foe_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11324,6 +12260,15 @@ mod tests {
     #[test]
     fn floor6_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11413,6 +12358,15 @@ mod tests {
     #[test]
     fn floor6_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11494,6 +12448,15 @@ mod tests {
     #[test]
     fn floor7_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11658,6 +12621,15 @@ mod tests {
     #[test]
     fn floor7_stack_and_seamstress_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11761,6 +12733,15 @@ mod tests {
     #[test]
     fn floor7_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11854,6 +12835,15 @@ mod tests {
     #[test]
     fn floor7_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -11965,6 +12955,15 @@ mod tests {
     #[test]
     fn floor8_whole_floor_gui_playthrough() {
         fn click(g: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && g.overlay == Overlay::None
+            {
+                click(g, El::TabMenu);
+            }
             let rect = layout(g)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -12187,6 +13186,15 @@ mod tests {
     #[test]
     fn floor8_foe_pages_and_ledger_are_real_pointer_controls() {
         fn click(g: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && g.overlay == Overlay::None
+            {
+                click(g, El::TabMenu);
+            }
             let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
             g.pointer_down(r.cx(), r.cy());
             g.pointer_up(r.cx(), r.cy());
@@ -12265,6 +13273,15 @@ mod tests {
     #[test]
     fn floor8_waker_and_attendant_play_through_buttons() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -12336,6 +13353,15 @@ mod tests {
     #[test]
     fn floor8_first_two_rooms_play_through_real_buttons() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -12378,6 +13404,15 @@ mod tests {
     #[test]
     fn floor8_buttons_refuse_wrong_room_and_premature_seal() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .into_iter()
                 .find(|(found, _)| *found == el)
@@ -12561,6 +13596,15 @@ mod tests {
     #[test]
     fn floor5_chambers_one_and_two_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12650,6 +13694,15 @@ mod tests {
     #[test]
     fn floor5_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12825,6 +13878,15 @@ mod tests {
     #[test]
     fn floor5_chamber_5_and_the_thing_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -12968,6 +14030,15 @@ mod tests {
     #[test]
     fn floor5_chambers_three_and_four_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13061,6 +14132,15 @@ mod tests {
     #[test]
     fn floor3_chamber_reset_button_resets_the_work() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13100,6 +14180,15 @@ mod tests {
     #[test]
     fn floor4_chambers_3_and_4_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13176,6 +14265,15 @@ mod tests {
     #[test]
     fn floor4_chambers_1_and_2_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13282,6 +14380,15 @@ mod tests {
     #[test]
     fn floor4_chamber_5_and_the_foundation_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -13394,6 +14501,15 @@ mod tests {
     #[test]
     fn floor4_whole_floor_played_on_the_gui() {
         fn click(game: &mut Game, el: El) {
+            // Shell UI rung: the tabs and verb chips live in the
+            // pop-up menu now — a pointer player opens it first.
+            if matches!(
+                el,
+                El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+            ) && game.overlay == Overlay::None
+            {
+                click(game, El::TabMenu);
+            }
             let rect = layout(game)
                 .iter()
                 .find(|(found, _)| *found == el)
@@ -14155,10 +15271,91 @@ pub fn floor11_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
     out
 }
 
+/// Pointer actions for Floor 12's FOE screen.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CellAction {
+    Exhibit(u8),
+    LogLine(u8),
+    Part(u8),
+    OfferHalf,
+}
+
+/// Pointer controls for Floor 12's FOE, with authored labels.
+pub fn floor12_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
+    use CellAction::*;
+    let f = &game.expedition.floor12.foe;
+    let mut out = vec![(
+        El::F12Return,
+        geom::floor12_return(),
+        "Return to the Cell".to_string(),
+    )];
+    for (i, name) in content::F12_FOE_EXHIBITS.iter().enumerate() {
+        out.push((
+            El::F12Foe(Exhibit(i as u8)),
+            Rect::new(380.0, 150.0 + i as f32 * 44.0, 376.0, 36.0),
+            format!(
+                "{}: {} {}",
+                i + 1,
+                name,
+                if f.exhibits[i] { "SEEN" } else { "" }
+            ),
+        ));
+    }
+    for i in 0..5usize {
+        out.push((
+            El::F12Foe(LogLine(i as u8)),
+            Rect::new(380.0, 294.0 + i as f32 * 38.0, 376.0, 34.0),
+            format!(
+                "Log line {} — bells {}: {}",
+                i + 1,
+                content::BOOT_LOG_BELLS[i],
+                if f.log[i] { "WALKED" } else { "not walked" }
+            ),
+        ));
+    }
+    out.push((
+        El::F12Foe(OfferHalf),
+        Rect::new(808.0, 148.0, 436.0, 34.0),
+        format!(
+            "Offer the gate a half-built dwelling: {}",
+            if f.half_refused {
+                "REFUSED"
+            } else {
+                "not offered"
+            }
+        ),
+    ));
+    for (i, part) in content::FOE_PARTS.iter().enumerate() {
+        out.push((
+            El::F12Foe(Part(i as u8)),
+            Rect::new(808.0, 190.0 + i as f32 * 34.0, 436.0, 30.0),
+            format!(
+                "Assemble {} under the one contract: {}",
+                part,
+                if f.parts[i] {
+                    "ASSEMBLED"
+                } else {
+                    "not assembled"
+                }
+            ),
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod floor9_step2_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -14320,6 +15517,15 @@ mod floor9_step2_gui_tests {
 mod floor9_step3_gui_tests {
     use super::*;
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -14634,6 +15840,15 @@ pub fn floor9_foe_controls(game: &Game) -> Vec<(El, Rect, String)> {
 mod floor9_step4_gui_tests {
     use super::*;
     fn click(g: &mut Game, e: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            e,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(el, _)| *el == e).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(e));
         g.pointer_down(r.cx(), r.cy());
@@ -14969,6 +16184,15 @@ mod floor10_step2_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15054,6 +16278,15 @@ mod floor10_step3_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15145,6 +16378,15 @@ mod floor10_step4_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15251,6 +16493,15 @@ mod floor10_step5_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -15407,6 +16658,248 @@ mod floor11_scaffold_gui_tests {
             5
         );
         assert!(!g.expedition.floor11_complete());
+    }
+}
+
+#[cfg(test)]
+mod floor12_scaffold_gui_tests {
+    use super::*;
+    // adversarial: the Cell's door rect overlaps no other
+    // element on Floor 5's hub, hit-tests to itself, and a
+    // barred click refuses without moving or mutating.
+    #[test]
+    fn barred_door_pointer_refuses_and_geometry_is_clear() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor5Hub;
+        let door = geom::door_floor12();
+        let rects = layout(&g);
+        for (el, r) in &rects {
+            if *el == El::DoorFloor12 {
+                continue;
+            }
+            assert!(
+                !(door.x < r.x + r.w
+                    && r.x < door.x + door.w
+                    && door.y < r.y + r.h
+                    && r.y < door.y + door.h),
+                "overlap {el:?}"
+            );
+        }
+        assert_eq!(hit_test(&g, door.cx(), door.cy()), Some(El::DoorFloor12));
+        g.pointer_down(door.cx(), door.cy());
+        g.pointer_up(door.cx(), door.cy());
+        assert_eq!(g.screen, Screen::Floor5Hub);
+        assert!(
+            g.status.contains("barred"),
+            "the refusal speaks its condition: {}",
+            g.status
+        );
+        assert_eq!(g.expedition.floor12, crate::state::Floor12Progress::new());
+    }
+    // validation: with both reachability legs earned, the door
+    // enters the Cell's hub, which lists five chamber doors —
+    // and at Step 1 every chamber door reports its trial
+    // pending.
+    #[test]
+    fn reachable_door_enters_hub_and_lists_five_cells() {
+        let mut g = Game::new();
+        g.screen = Screen::Floor5Hub;
+        g.expedition.floor4.foe.state = FoeState::Fallen;
+        g.expedition.floor5.foe.state = FoeState::Fallen;
+        g.expedition.floor6.foe.state = FoeState::Fallen;
+        g.expedition.floor7.foe.state = FoeState::Fallen;
+        for c in g.expedition.floor5.chambers.iter_mut() {
+            c.state = ChamberState::Repaired;
+        }
+        assert!(g.expedition.floor12_reachable());
+        let r = geom::door_floor12();
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        assert_eq!(
+            layout(&g)
+                .iter()
+                .filter(|(el, _)| matches!(el, El::Floor12Door(_)))
+                .count(),
+            5
+        );
+        assert!(!g.expedition.floor12_complete());
+        // Doors inside the frontier enter their chambers;
+        // doors beyond it report their trials pending.
+        let door0 = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::Floor12Door(0))
+            .unwrap()
+            .1;
+        g.pointer_down(door0.cx(), door0.cy());
+        g.pointer_up(door0.cx(), door0.cy());
+        assert_eq!(g.screen, Screen::Floor12Chamber(0));
+        let back = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::F12Return)
+            .unwrap()
+            .1;
+        g.pointer_down(back.cx(), back.cy());
+        g.pointer_up(back.cx(), back.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        let door4 = layout(&g)
+            .into_iter()
+            .find(|(el, _)| *el == El::Floor12Door(4))
+            .unwrap()
+            .1;
+        g.pointer_down(door4.cx(), door4.cy());
+        g.pointer_up(door4.cx(), door4.cy());
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        assert!(
+            g.status.contains("Repair the prior chamber first"),
+            "ordered-door refusal: {}",
+            g.status
+        );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step2_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("missing {el:?} on {:?} / {:?}", g.screen, g.overlay))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        assert_eq!(g.expedition.floor12, crate::state::Floor12Progress::new());
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn close(g: &mut Game) {
+        click(g, El::OverlayClose);
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        assert!(g.seal_armed(), "{}", g.status);
+        click(g, El::SealConfirm);
+        assert!(!g.seal_armed());
+    }
+    fn quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        click(g, El::F12Watch);
+        close(g);
+        click(g, El::F12Port);
+        click(g, El::F12Audit(5));
+        click(g, El::F12Judge);
+        close(g);
+        repair(g);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    // validation: C1 earned by pointer — watch, port, audit,
+    // judge, seal — and the save roundtrips.
+    #[test]
+    fn quarry_pointer_earn_repair_and_roundtrip() {
+        let mut g = ready();
+        quarry(&mut g);
+        assert!(g.expedition.floor12.chambers[0].facet);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 1);
+        let json = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&json).unwrap(), g.expedition);
+    }
+    // adversarial: filing before the work refuses by name;
+    // a wrong audit (a core store filed tainted) refuses;
+    // the chamber reset clears the work.
+    #[test]
+    fn quarry_refusals_and_reset() {
+        let mut g = ready();
+        click(&mut g, El::Floor12Door(0));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(
+            g.status.contains("STORE AUDIT + PORT WALK"),
+            "refusal names the proof kind: {}",
+            g.status
+        );
+        click(&mut g, El::F12Audit(0));
+        click(&mut g, El::F12Port);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(g.status.contains("STORE AUDIT + PORT WALK"), "{}", g.status);
+        click(&mut g, El::ResetChamber);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].work,
+            crate::state::CellWork::default()
+        );
+    }
+    // validation: C2 earned by pointer after C1 — boot in
+    // order, the panic induced, the seal struck.
+    #[test]
+    fn panic_doors_pointer_earn_and_repair() {
+        let mut g = ready();
+        quarry(&mut g);
+        click(&mut g, El::Floor12Door(1));
+        click(&mut g, El::F12Watch);
+        close(&mut g);
+        for step in 0..3u8 {
+            click(&mut g, El::F12Boot(step));
+        }
+        click(&mut g, El::F12Panic);
+        assert!(g.expedition.floor12.chambers[1].work.panic_walked);
+        repair(&mut g);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 2);
+        let json = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&json).unwrap(), g.expedition);
+    }
+    // adversarial: out-of-order boot presses and an early
+    // panic are refused and walk nothing.
+    #[test]
+    fn panic_doors_refuse_out_of_order() {
+        let mut g = ready();
+        quarry(&mut g);
+        click(&mut g, El::Floor12Door(1));
+        click(&mut g, El::F12Panic);
+        assert!(
+            g.status.contains("must boot before it can panic"),
+            "{}",
+            g.status
+        );
+        click(&mut g, El::F12Boot(1));
+        assert!(g.status.contains("walks in order"), "{}", g.status);
+        assert_eq!(g.expedition.floor12.chambers[1].work.boot, [false; 3]);
+        click(&mut g, El::F12Boot(0));
+        click(&mut g, El::F12Boot(2));
+        assert!(g.status.contains("walks in order"), "{}", g.status);
+        assert_eq!(
+            g.expedition.floor12.chambers[1].work.boot,
+            [true, false, false]
+        );
+        click(&mut g, El::Chip(Verb::Prove));
+        assert!(
+            g.status.contains("BOOT SEQUENCE + PANIC HANDLED"),
+            "{}",
+            g.status
+        );
     }
 }
 
@@ -15589,11 +17082,177 @@ pub fn floor11_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> 
     out
 }
 
+/// How many of the Cell's chambers have landed their trials;
+/// the frontier grows per step (Step 1: none — every chamber
+/// door reports its trial pending).
+fn floor12_frontier() -> usize {
+    5
+}
+
+/// Floor 12's shared draw/hit-test surface; the shell draws
+/// these exact rectangles.
+pub fn floor12_controls(game: &Game, chamber: usize) -> Vec<(El, Rect, String)> {
+    if chamber >= 5 {
+        return Vec::new();
+    }
+    let w = &game.expedition.floor12.chambers[chamber].work;
+    let mut out = vec![(
+        El::F12Watch,
+        Rect::new(30.0, 150.0, 374.0, 34.0),
+        "Watch the demonstration".into(),
+    )];
+    if chamber == 0 {
+        out.push((
+            El::F12Port,
+            Rect::new(30.0, 202.0, 374.0, 34.0),
+            format!(
+                "Run the port trial on the Cell: {}",
+                if w.ported { "WALKED" } else { "not walked" }
+            ),
+        ));
+        for (i, (name, _)) in content::CELL_STORES.iter().enumerate() {
+            out.push((
+                El::F12Audit(i as u8),
+                Rect::new(808.0, 190.0 + i as f32 * 38.0, 440.0, 34.0),
+                format!(
+                    "Store {} — {}: {}",
+                    i + 1,
+                    name,
+                    if w.audit[i] == 0 {
+                        "CORE-ONLY"
+                    } else {
+                        "STD-TAINTED"
+                    }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 430.0, 440.0, 34.0),
+            "Judge the audit".into(),
+        ));
+    } else if chamber == 1 {
+        for (i, step) in content::BOOT_STEPS.iter().enumerate() {
+            out.push((
+                El::F12Boot(i as u8),
+                Rect::new(808.0, 202.0 + i as f32 * 44.0, 440.0, 34.0),
+                format!(
+                    "Press {} — {}: {}",
+                    i + 1,
+                    step,
+                    if w.boot[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Panic,
+            Rect::new(808.0, 354.0, 440.0, 34.0),
+            format!(
+                "Strike the red press — induce the panic: {}",
+                if w.panic_walked {
+                    "HANDLED"
+                } else {
+                    "not induced"
+                }
+            ),
+        ));
+    } else if chamber == 2 {
+        out.push((
+            El::F12Twin,
+            Rect::new(30.0, 202.0, 374.0, 34.0),
+            format!(
+                "Exhibit the caching twin: {}",
+                if w.twin_failed {
+                    "FAILED"
+                } else {
+                    "not exhibited"
+                }
+            ),
+        ));
+        for (i, (label, _)) in content::DOOR_OPS.iter().enumerate() {
+            out.push((
+                El::F12Op(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!(
+                    "Touch {} — {}: {}",
+                    i + 1,
+                    label,
+                    if w.ops[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        for (i, class) in content::DOOR_CLASSES.iter().enumerate() {
+            out.push((
+                El::F12NameClass(i as u8),
+                Rect::new(808.0, 338.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!("Name the frozen class — {}", class),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 458.0, 440.0, 32.0),
+            "Judge the door".into(),
+        ));
+    } else if chamber == 3 {
+        for (i, beat) in content::STORM_BEATS.iter().enumerate() {
+            out.push((
+                El::F12Beat(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 36.0, 440.0, 32.0),
+                format!(
+                    "Beat {} — {}: {}",
+                    i + 1,
+                    beat,
+                    if w.storm[i] { "WALKED" } else { "not walked" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Judge,
+            Rect::new(808.0, 410.0, 440.0, 34.0),
+            "Judge the storm".into(),
+        ));
+    } else if chamber == 4 {
+        for (i, road) in content::ROAD_NAMES.iter().enumerate() {
+            out.push((
+                El::F12Road(i as u8),
+                Rect::new(808.0, 182.0 + i as f32 * 38.0, 440.0, 34.0),
+                format!(
+                    "Run the driver on {}: {}",
+                    road,
+                    if w.roads[i] { "RUN" } else { "not run" }
+                ),
+            ));
+        }
+        out.push((
+            El::F12Compare,
+            Rect::new(808.0, 266.0, 440.0, 34.0),
+            format!(
+                "Compare the readings: {}",
+                if w.readings_match {
+                    "EQUAL"
+                } else {
+                    "not compared"
+                }
+            ),
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod floor11_step2_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -15902,6 +17561,15 @@ mod floor11_step3_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -16127,6 +17795,15 @@ mod floor11_gallery_gui_tests {
     use super::*;
     use crate::{content, puzzles};
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g)
             .into_iter()
             .find(|(e, _)| *e == el)
@@ -16322,6 +17999,15 @@ mod floor11_foe_gui_tests {
     use super::*;
 
     fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
         let r = layout(g).into_iter().find(|(e, _)| *e == el).unwrap().1;
         assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
         g.pointer_down(r.cx(), r.cy());
@@ -16465,5 +18151,594 @@ mod floor11_foe_gui_tests {
         click(&mut g, El::Chip(Verb::Prove));
         assert_eq!(g.expedition.floor11.foe.state, FoeState::Standing);
         assert!(!g.expedition.floor11_complete());
+    }
+}
+
+#[cfg(test)]
+mod floor12_step3_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("element not laid out: {el:?}"))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn earn_quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        for i in 0..6u8 {
+            if crate::content::CELL_AUDIT_KEY[usize::from(i)] == 1 {
+                click(g, El::F12Audit(i));
+            }
+        }
+        click(g, El::F12Port);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[0].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    fn earn_panic(g: &mut Game) {
+        click(g, El::Floor12Door(1));
+        for step in 0..3u8 {
+            click(g, El::F12Boot(step));
+        }
+        click(g, El::F12Panic);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[1].state,
+            ChamberState::Repaired
+        );
+        click(g, El::F12Return);
+    }
+    fn earn_door(g: &mut Game) {
+        click(g, El::Floor12Door(2));
+        click(g, El::F12Watch);
+        click(g, El::OverlayClose);
+        for touch in 0..4u8 {
+            click(g, El::F12Op(touch));
+        }
+        click(g, El::F12Twin);
+        click(g, El::F12NameClass(crate::content::DOOR_CLASS_INDEX));
+        click(g, El::F12Judge);
+        click(g, El::OverlayClose);
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[2].state,
+            ChamberState::Repaired
+        );
+    }
+    // validation: the Volatile Door is earned by pointer
+    // alone and the repair survives a save/load roundtrip.
+    #[test]
+    fn volatile_door_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        let w = &g.expedition.floor12.chambers[2].work;
+        assert_eq!(w.ops, [true; 4]);
+        assert!(w.twin_failed && w.class_named);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: the touches refuse out of order, a wrong
+    // class name files nothing, and an early filing names
+    // the missing proof kinds.
+    #[test]
+    fn volatile_door_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        click(&mut g, El::Floor12Door(2));
+        click(&mut g, El::F12Op(2));
+        assert!(!g.expedition.floor12.chambers[2].work.ops[2]);
+        assert!(g.status.contains("in order"), "order refusal: {}", g.status);
+        click(&mut g, El::F12NameClass(0));
+        assert!(!g.expedition.floor12.chambers[2].work.class_named);
+        assert!(g.status.contains("does not name that class"));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[2].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("CLASS NAMED"),
+            "kind-naming refusal: {}",
+            g.status
+        );
+    }
+    // validation: the Storm Bell is walked beat by beat,
+    // judged, repaired, and roundtrips.
+    #[test]
+    fn storm_bell_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        click(&mut g, El::F12Return);
+        click(&mut g, El::Floor12Door(3));
+        click(&mut g, El::F12Watch);
+        click(&mut g, El::OverlayClose);
+        for beat in 0..6u8 {
+            click(&mut g, El::F12Beat(beat));
+        }
+        click(&mut g, El::F12Judge);
+        click(&mut g, El::OverlayClose);
+        assert!(g.expedition.floor12.chambers[3].work.judged);
+        click(&mut g, El::Chip(Verb::Prove));
+        click(&mut g, El::Seal);
+        click(&mut g, El::SealConfirm);
+        assert_eq!(
+            g.expedition.floor12.chambers[3].state,
+            ChamberState::Repaired
+        );
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 4);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: beats refuse out of order, and an
+    // unjudged storm's filing is refused.
+    #[test]
+    fn storm_bell_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        click(&mut g, El::F12Return);
+        click(&mut g, El::Floor12Door(3));
+        click(&mut g, El::F12Beat(3));
+        assert!(!g.expedition.floor12.chambers[3].work.storm[3]);
+        assert!(g.status.contains("in order"), "order refusal: {}", g.status);
+        for beat in 0..6u8 {
+            click(&mut g, El::F12Beat(beat));
+        }
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[3].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("ONE PRODUCER"),
+            "kind-naming refusal: {}",
+            g.status
+        );
+    }
+}
+
+#[cfg(test)]
+mod floor12_step4_gui_tests {
+    use super::*;
+    fn click(g: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && g.overlay == Overlay::None
+        {
+            click(g, El::TabMenu);
+        }
+        let r = layout(g)
+            .into_iter()
+            .find(|(e, _)| *e == el)
+            .unwrap_or_else(|| panic!("element not laid out: {el:?}"))
+            .1;
+        assert_eq!(hit_test(g, r.cx(), r.cy()), Some(el));
+        g.pointer_down(r.cx(), r.cy());
+        g.pointer_up(r.cx(), r.cy());
+    }
+    fn ready() -> Game {
+        let mut g = Game::new();
+        g.continue_expedition();
+        g.on_load_result(Expedition::load_json(include_str!(
+            "../tests/fixtures/floor7-earned.json"
+        )));
+        click(&mut g, El::DoorFloor4);
+        click(&mut g, El::DoorFloor5);
+        click(&mut g, El::DoorFloor12);
+        assert_eq!(g.screen, Screen::Floor12Hub);
+        g
+    }
+    fn repair(g: &mut Game) {
+        click(g, El::Chip(Verb::Prove));
+        click(g, El::Seal);
+        click(g, El::SealConfirm);
+    }
+    fn earn_quarry(g: &mut Game) {
+        click(g, El::Floor12Door(0));
+        for i in 0..6u8 {
+            if crate::content::CELL_AUDIT_KEY[usize::from(i)] == 1 {
+                click(g, El::F12Audit(i));
+            }
+        }
+        click(g, El::F12Port);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_panic(g: &mut Game) {
+        click(g, El::Floor12Door(1));
+        for step in 0..3u8 {
+            click(g, El::F12Boot(step));
+        }
+        click(g, El::F12Panic);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_door(g: &mut Game) {
+        click(g, El::Floor12Door(2));
+        for touch in 0..4u8 {
+            click(g, El::F12Op(touch));
+        }
+        click(g, El::F12Twin);
+        click(g, El::F12NameClass(crate::content::DOOR_CLASS_INDEX));
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_storm(g: &mut Game) {
+        click(g, El::Floor12Door(3));
+        for beat in 0..6u8 {
+            click(g, El::F12Beat(beat));
+        }
+        click(g, El::F12Judge);
+        click(g, El::OverlayClose);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_roads(g: &mut Game) {
+        click(g, El::Floor12Door(4));
+        click(g, El::F12Watch);
+        click(g, El::OverlayClose);
+        click(g, El::F12Road(0));
+        click(g, El::F12Road(1));
+        click(g, El::F12Compare);
+        click(g, El::OverlayClose);
+        repair(g);
+        click(g, El::F12Return);
+    }
+    fn earn_all(g: &mut Game) {
+        earn_quarry(g);
+        earn_panic(g);
+        earn_door(g);
+        earn_storm(g);
+        earn_roads(g);
+        assert_eq!(g.expedition.floor12_chambers_repaired(), 5);
+    }
+    // validation: the Two Roads Driver is earned by pointer
+    // alone and roundtrips.
+    #[test]
+    fn two_roads_pointer_earn_repairs_and_roundtrips() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        earn_storm(&mut g);
+        earn_roads(&mut g);
+        let w = &g.expedition.floor12.chambers[4].work;
+        assert_eq!(w.roads, [true; 2]);
+        assert!(w.readings_match);
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: comparing with fewer than two readings
+    // refuses, and filing before comparing names the kinds.
+    #[test]
+    fn two_roads_refusals() {
+        let mut g = ready();
+        earn_quarry(&mut g);
+        earn_panic(&mut g);
+        earn_door(&mut g);
+        earn_storm(&mut g);
+        click(&mut g, El::Floor12Door(4));
+        click(&mut g, El::F12Compare);
+        assert!(!g.expedition.floor12.chambers[4].work.readings_match);
+        assert!(
+            g.status.contains("both roads"),
+            "compare refusal: {}",
+            g.status
+        );
+        click(&mut g, El::F12Road(0));
+        click(&mut g, El::F12Road(1));
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(
+            g.expedition.floor12.chambers[4].state,
+            ChamberState::Unworked
+        );
+        assert!(
+            g.status.contains("EQUAL READINGS"),
+            "kind-naming refusal: {}",
+            g.status
+        );
+    }
+    // validation: the FOE falls by pointer alone — exhibits,
+    // log, refusal, parts, prove, seal — and the floor
+    // completes with stone and loot recorded.
+    #[test]
+    fn foe_pointer_fall_completes_the_floor() {
+        let mut g = ready();
+        earn_all(&mut g);
+        click(&mut g, El::DoorFoe12);
+        assert_eq!(g.screen, Screen::Floor12Foe);
+        for i in 0..3u8 {
+            click(&mut g, El::F12Foe(CellAction::Exhibit(i)));
+        }
+        for i in 0..5u8 {
+            click(&mut g, El::F12Foe(CellAction::LogLine(i)));
+        }
+        click(&mut g, El::F12Foe(CellAction::OfferHalf));
+        assert!(g.expedition.floor12.foe.half_refused);
+        assert!(
+            g.status.contains("wholes only"),
+            "half refusal exhibited: {}",
+            g.status
+        );
+        for i in 0..4u8 {
+            click(&mut g, El::F12Foe(CellAction::Part(i)));
+        }
+        assert!(g.expedition.floor12.foe.gate_passed);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Exposed);
+        click(&mut g, El::Seal);
+        click(&mut g, El::SealConfirm);
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Fallen);
+        assert!(g.expedition.floor12_complete());
+        assert!(
+            g.expedition
+                .codex
+                .iter()
+                .any(|s| s == crate::content::CELLSTONE_TEXT)
+        );
+        assert!(
+            g.expedition
+                .pack
+                .iter()
+                .any(|s| s == "The Anchorite's Cell")
+        );
+        let saved = g.expedition.save_json().unwrap();
+        assert_eq!(Expedition::load_json(&saved).unwrap(), g.expedition);
+    }
+    // adversarial: the foe's filings refuse out of order —
+    // log before exhibits, parts before the log, prove
+    // before the gate.
+    #[test]
+    fn foe_filings_refuse_out_of_order() {
+        let mut g = ready();
+        earn_all(&mut g);
+        click(&mut g, El::DoorFoe12);
+        click(&mut g, El::F12Foe(CellAction::Exhibit(1)));
+        assert!(!g.expedition.floor12.foe.exhibits[1]);
+        assert!(g.status.contains("First exhibit"), "sequence: {}", g.status);
+        click(&mut g, El::F12Foe(CellAction::LogLine(0)));
+        assert!(!g.expedition.floor12.foe.log[0]);
+        click(&mut g, El::F12Foe(CellAction::Exhibit(0)));
+        click(&mut g, El::F12Foe(CellAction::Exhibit(1)));
+        click(&mut g, El::F12Foe(CellAction::Exhibit(2)));
+        click(&mut g, El::F12Foe(CellAction::Part(0)));
+        assert!(!g.expedition.floor12.foe.parts[0]);
+        click(&mut g, El::F12Foe(CellAction::LogLine(2)));
+        assert!(!g.expedition.floor12.foe.log[2]);
+        assert!(g.status.contains("in order"), "log order: {}", g.status);
+        click(&mut g, El::Chip(Verb::Prove));
+        assert_eq!(g.expedition.floor12.foe.state, FoeState::Standing);
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    //! Scene R3-S6 (D-1672) made the Lending Vaults' panel the
+    //! Guide overlay; the shell UI rung (2026-11-18) generalised
+    //! it into the pop-up menu: the cream header band and
+    //! bottom bar came down, and everything they carried — the
+    //! tabs, the verb chips, and on the hub the guide — moved
+    //! into one menu the player triggers from a dark chip or
+    //! the G key. The menu owns input while it stands and is
+    //! closed by Close or Esc.
+
+    use super::*;
+
+    fn hub() -> Game {
+        let mut game = Game::new();
+        game.activate(El::Begin);
+        assert_eq!(game.screen, Screen::Hub);
+        game.overlay = Overlay::None;
+        game
+    }
+
+    fn click(game: &mut Game, el: El) {
+        // Shell UI rung: the tabs and verb chips live in the
+        // pop-up menu now — a pointer player opens it first.
+        if matches!(
+            el,
+            El::TabFloor | El::TabMap | El::TabLog | El::TabCodex | El::PauseBtn | El::Chip(_)
+        ) && game.overlay == Overlay::None
+        {
+            click(game, El::TabMenu);
+        }
+        let rect = layout(game)
+            .iter()
+            .find(|(found, _)| *found == el)
+            .map(|(_, rect)| *rect)
+            .unwrap_or_else(|| panic!("{el:?} not laid out on {:?}", game.screen));
+        game.pointer_down(rect.cx(), rect.cy());
+        game.pointer_up(rect.cx(), rect.cy());
+    }
+
+    fn els(game: &Game) -> Vec<El> {
+        layout(game).into_iter().map(|(el, _)| el).collect()
+    }
+
+    /// Validation: the room lays out no header tabs and no
+    /// verb chips any more — only the menu trigger stands
+    /// where the cream bars stood.
+    #[test]
+    fn room_carries_no_bars_only_the_trigger() {
+        let game = hub();
+        let laid = els(&game);
+        assert!(laid.contains(&El::TabMenu), "the trigger stands");
+        for gone in [
+            El::TabFloor,
+            El::TabMap,
+            El::TabLog,
+            El::TabCodex,
+            El::PauseBtn,
+            El::Chip(Verb::Read),
+            El::Chip(Verb::Map),
+        ] {
+            assert!(!laid.contains(&gone), "{gone:?} left the room");
+        }
+    }
+
+    /// Validation: the trigger opens the menu; the menu
+    /// carries every item the census found on the hub — the
+    /// five ways on, the hub's verb, Close — and nothing else;
+    /// Close returns to the room.
+    #[test]
+    fn menu_trigger_opens_and_close_returns() {
+        let mut game = hub();
+        click(&mut game, El::TabMenu);
+        assert_eq!(game.overlay, Overlay::Menu);
+        assert_eq!(
+            els(&game),
+            vec![
+                El::TabFloor,
+                El::TabMap,
+                El::TabLog,
+                El::TabCodex,
+                El::PauseBtn,
+                El::Chip(Verb::Read),
+                El::OverlayClose,
+            ]
+        );
+        click(&mut game, El::OverlayClose);
+        assert_eq!(game.overlay, Overlay::None);
+        assert_eq!(game.screen, Screen::Hub);
+    }
+
+    /// Validation: G opens the menu and Esc closes it — Esc
+    /// does not fall through to the pause overlay.
+    #[test]
+    fn menu_key_opens_and_escape_closes() {
+        let mut game = hub();
+        game.key(Key::Menu);
+        assert_eq!(game.overlay, Overlay::Menu);
+        game.key(Key::Cancel);
+        assert_eq!(
+            game.overlay,
+            Overlay::None,
+            "Esc closes the menu, not pause"
+        );
+    }
+
+    /// Adversarial: while the menu stands, a click at a
+    /// chamber door's place does not enter the chamber.
+    #[test]
+    fn menu_blocks_the_doors_beneath() {
+        let mut game = hub();
+        let door = geom::door_chamber(0);
+        game.key(Key::Menu);
+        assert!(!els(&game).contains(&El::DoorChamber(0)));
+        game.pointer_down(door.cx(), door.cy());
+        game.pointer_up(door.cx(), door.cy());
+        assert_eq!(game.screen, Screen::Hub, "the door stayed shut");
+        assert_eq!(game.overlay, Overlay::Menu);
+    }
+
+    /// Validation: the menu is the shell's, not the hub's —
+    /// in a chamber the trigger and the key both work, and
+    /// the menu carries the chamber's verbs.
+    #[test]
+    fn menu_is_the_shells_not_the_hubs() {
+        let mut game = hub();
+        click(&mut game, El::DoorChamber(0));
+        assert_eq!(game.screen, Screen::Chamber(0));
+        assert!(els(&game).contains(&El::TabMenu));
+        game.key(Key::Menu);
+        assert_eq!(game.overlay, Overlay::Menu);
+        assert_eq!(
+            els(&game),
+            vec![
+                El::TabFloor,
+                El::TabMap,
+                El::TabLog,
+                El::TabCodex,
+                El::PauseBtn,
+                El::Chip(Verb::Examine),
+                El::Chip(Verb::Read),
+                El::Chip(Verb::Prove),
+                El::Chip(Verb::Hint),
+                El::OverlayClose,
+            ]
+        );
+    }
+
+    /// Validation: a verb chosen in the menu fires as the
+    /// menu closes — Read opens the reading the chip opened
+    /// from the bottom bar before.
+    #[test]
+    fn menu_verb_fires_on_the_way_out() {
+        let mut game = hub();
+        game.key(Key::Menu);
+        click(&mut game, El::Chip(Verb::Read));
+        assert!(
+            matches!(game.overlay, Overlay::Reading(_)),
+            "Read fired: {:?}",
+            game.overlay
+        );
+    }
+
+    /// Validation: the menu's rows keep the tabs' meanings —
+    /// Floor returns to the hub from a chamber.
+    #[test]
+    fn menu_floor_row_returns_to_the_hub() {
+        let mut game = hub();
+        click(&mut game, El::DoorChamber(0));
+        game.key(Key::Menu);
+        click(&mut game, El::TabFloor);
+        assert_eq!(game.screen, Screen::Hub);
+        assert_eq!(game.overlay, Overlay::None);
+    }
+
+    /// Adversarial: the menu changes no game state — opening
+    /// and closing it leaves the save bytes as they were.
+    #[test]
+    fn menu_is_pure_presentation() {
+        let mut game = hub();
+        let before = game.expedition.save_json().expect("save");
+        game.key(Key::Menu);
+        game.key(Key::Cancel);
+        click(&mut game, El::TabMenu);
+        click(&mut game, El::OverlayClose);
+        assert_eq!(game.expedition.save_json().expect("save"), before);
     }
 }
