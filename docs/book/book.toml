@@ -1,0 +1,8 @@
+[book]
+title = "Niflheim — The Builder's Book"
+authors = ["Qompass AI"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/QompassAI/niflheim"

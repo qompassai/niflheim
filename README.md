@@ -27,6 +27,16 @@ the game's home: design documents land first, then the build.
 - **Packaging:** an owned, in-repo Gradle template (targetSdk 36)
   produces the Play AAB and the itch APK from one pipeline.
 
+## The Builder's Book
+
+An mdBook tutorial in `docs/book/` walks through the decision
+considerations behind this repository's own construction — Cargo.toml
+first, then the lockfile, the Nix flake environment standard, the
+toolchain and cross-build wiring, the `src/` layout and every module,
+tests, assets, and release — each choice with its alternatives, its
+price, and what would change it. Build it with
+`nix develop -c mdbook build docs/book` (or any mdbook install).
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE). Copyright 2026 Qompass AI.
