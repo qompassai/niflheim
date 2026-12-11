@@ -236,7 +236,6 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         oathwarden: asset_server.load("art/oathwarden.png"),
         vista: asset_server.load("art/vista_stratum1.png"),
     });
-    let pal = palette(false);
     let art = ArtAssets {
         vista: asset_server.load("art/vista.png"),
         portrait: asset_server.load("art/portrait.png"),
@@ -1288,7 +1287,6 @@ fn rebuild_ui(
     mut metrics: ResMut<Metrics>,
 ) {
     let Some(fonts) = fonts else { return };
-    let Some(art) = art else { return };
     let Some(stage) = stage else { return };
     let Some(stage_box) = stage_box(&children, &stage) else {
         return;
@@ -1409,25 +1407,6 @@ fn rebuild_now(
         Overlay::GateRecord => build_gate_record(commands, game, &pal, fonts, stage),
     }
     build_focus(commands, game, &pal, stage);
-}
-
-/// Spawn an image plate in design coordinates. In high-contrast
-/// mode the plate is dimmed toward the background, so bright art
-/// cannot undercut the contrast the setting promises.
-fn spawn_image(
-    commands: &mut Commands,
-    parent: Entity,
-    rect: Rect,
-    image: Handle<Image>,
-    pal: &Pal,
-) -> Entity {
-    let mut node = ImageNode::new(image);
-    if pal.bg == Color::srgb_u8(0, 0, 0) {
-        node.color = Color::srgba(1.0, 1.0, 1.0, 0.55);
-    }
-    commands
-        .spawn((box_node(rect), DynNode, ChildOf(parent), node))
-        .id()
 }
 
 /// The presentation surface (T2): portrait + menu over the living
