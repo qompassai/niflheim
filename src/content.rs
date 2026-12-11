@@ -5026,6 +5026,212 @@ pub const F9_EXAMINE_TEXTS: [&str; 5] = [
     "Ten operations on a slate beside the Heapwarden's Trio.",
     "Eight strings beside sequential arena blocks and a reset lever.",
 ];
+/// Floor 10 — The Treaty of Two Tongues, where two languages describe one type.
+pub const FLOOR10_NAME: &str = "The Treaty of Two Tongues";
+pub const FLOOR10_KEEPER: &str = "Marchenvoy";
+pub const FLOOR10_INTRO: &str = "A treaty hall where two tongues describe one type. Marchenvoy keeps the crossings: every value that passes states what it is, and its representation travels with it.";
+pub const TREATY_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "Two Crossings",
+        room: "Two Crossings",
+        inscription_title: "Both Directions, Both Layouts",
+        inscription: "Walk a value across the treaty line and back, stating the layout on each side. The Plumb Line proves each statement against a real #[repr(C)] type.",
+        demonstration: "Marchenvoy walks the crossing in both directions. A statement about either side is checked against the type's real layout, not its portrait.",
+        slot_wants: "ROUND TRIP + LAYOUT STATEMENTS",
+        prove_label: "File the crossing",
+    },
+    ChamberMeta {
+        name: "The Treaty Stone",
+        room: "The Treaty Stone",
+        inscription_title: "Offsets From Both Sides",
+        inscription: "The stone is #[repr(C)]: assert its four field offsets from both sides of the line. A mis-cut twin is exhibited failing both sides' assertions.",
+        demonstration: "Steppers set each field's claimed offset. The true offsets come from offset_of! on the real struct; the twin's failure is walked, not merely asserted.",
+        slot_wants: "FIELD OFFSETS + TWIN FAILURE",
+        prove_label: "File the offsets",
+    },
+    ChamberMeta {
+        name: "The Callback Wall",
+        room: "The Callback Wall",
+        inscription_title: "Every Callback Priced",
+        inscription: "Five callbacks arrive from the far side; assign each its outcome — returned, treaty error, or contained panic. One callback's cost was never priced; price it.",
+        demonstration: "The firewall turns the panicking callback into the treaty's stated error code. Nothing unwinds across the line.",
+        slot_wants: "CALLBACK OUTCOMES + THE UNPRICED COST",
+        prove_label: "File the outcomes",
+    },
+    ChamberMeta {
+        name: "The Ownership Terms",
+        room: "The Ownership Terms",
+        inscription_title: "One Freer, By Construction",
+        inscription: "Three goods cross the line. Draft each good's terms — who frees, who may hold — by cycling clauses. The true clause set leaves no term permitting two freers.",
+        demonstration: "Marchenvoy reads each drafted term aloud. A double-free is not refused here; under the true terms it cannot be written.",
+        slot_wants: "TERMS FOR THREE GOODS",
+        prove_label: "File the terms",
+    },
+    ChamberMeta {
+        name: "The Generated Manifest",
+        room: "The Generated Manifest",
+        inscription_title: "Generated, Never Hand-Edited",
+        inscription: "The manifest is generated from the treaty, never hand-edited; a hand-edited line is exhibited and refused by the seal. Regenerate it, then assemble the safe wrapper's three parts in order.",
+        demonstration: "The seal refuses the edited line by name. The regenerated manifest and the ordered wrapper are checked against the treaty.",
+        slot_wants: "REGENERATED MANIFEST + WRAPPER ORDER",
+        prove_label: "File the manifest",
+    },
+];
+pub const FLOOR10_CHAMBER_INTROS: [&str; 5] = [
+    "Two Crossings: walk a value across the treaty line and back, stating the layout on each side.",
+    "The Treaty Stone: assert the stone's four field offsets from both sides, and walk its twin's failure.",
+    "The Callback Wall: assign five callbacks their outcomes, and price the one nobody priced.",
+    "The Ownership Terms: draft terms for three goods so that no two freers can exist.",
+    "The Generated Manifest: regenerate the manifest and assemble the safe wrapper in order.",
+];
+pub const F10_EXAMINE_TEXTS: [&str; 5] = [
+    "A treaty line on the floor, a value mid-crossing, and the Plumb Line hung beside it.",
+    "A stone cut to #[repr(C)], four field marks, and its mis-cut twin under cloth.",
+    "A wall of five callback bells; one cord is frayed where its price should hang.",
+    "Three goods on the treaty table, each with a slate of unsigned clauses.",
+    "A manifest press, a refused hand-edited line, and three unassembled wrapper parts.",
+];
+pub const TREATYSTONE_TEXT: &str = "The Treatystone — Type is what a thing is; representation is what it looks like. The treaty holds only where both sides assert the same offsets from the same declaration.";
+
+/// The Treaty Stone's four fields, in declaration order.
+pub const TREATY_STONE_FIELDS: [&str; 4] = ["tag", "value", "flag", "tail"];
+
+/// The three outcome classes a callback may be assigned.
+pub const TREATY_OUTCOME_NAMES: [&str; 3] = ["Returned", "Treaty error", "Contained panic"];
+
+/// The three goods of the Ownership Terms, in order.
+pub const TREATY_GOODS: [&str; 3] = [
+    "the lent text",
+    "the borrowed count",
+    "the buffer that outlives its lender",
+];
+
+/// The clauses cyclable per good in the Ownership Terms; exactly one
+/// per good is true (see puzzles::treaty_true_terms).
+pub const TREATY_TERM_CLAUSES: [[&str; 3]; 3] = [
+    [
+        "The lender frees; the borrower holds and never frees.",
+        "The borrower frees when the reading ends.",
+        "Both sides free, each in its turn.",
+    ],
+    [
+        "The borrower frees the count when spent.",
+        "The count returns to its owner, who alone frees it.",
+        "Both sides free, each in its turn.",
+    ],
+    [
+        "The lender frees it at the crossing.",
+        "The receiver frees it: ownership crossed with the buffer.",
+        "Both sides free, lender first.",
+    ],
+];
+
+/// The five callbacks of the Callback Wall, in schedule order.
+pub const TREATY_CALLBACKS: [&str; 5] = [
+    "the stone-reader's report",
+    "the far side's lookup",
+    "the tally-keeper's sum",
+    "the echo",
+    "the envoy's acknowledgement",
+];
+
+/// The safe wrapper's three parts, in treaty order.
+pub const TREATY_WRAPPER_PARTS: [&str; 3] = ["the declaration", "the firewall", "the terms"];
+
+/// The declared kinds a crossing may be sorted under.
+pub const TREATY_KIND_NAMES: [&str; 3] = ["Stone", "Panel", "Buffer"];
+
+/// The FOE's three exhibits, in sequence (short names for refusals).
+pub const F10_EXHIBITS: [&str; 3] = [
+    "decoy panel",
+    "two crossings waved as one",
+    "plain stone refused",
+];
+
+/// The FOE's three treaty trials (walked after the proof exposes).
+pub const F10_TRIALS: [&str; 3] = [
+    "Crossings walked in both directions under the treaty: out by declaration, back by declaration.",
+    "The forbidden null crossing is refused by name: no crossing carries nothing.",
+    "The panicking callback is contained at the wall: its code is shown, and nothing unwound across.",
+];
+
+/// The four hint rungs for Floor 10's FOE; the fourth names the seam.
+pub fn floor10_foe_hints() -> [&'static str; 4] {
+    [
+        "Exhibit the sieve's three sortings in order; repair all five chambers first.",
+        "Sort the six crossings between the first and second exhibits — by the manifest's declared kind, never by appearance.",
+        "Two of the six wear the wrong face: the painted panel is a panel, and the plain-looking one is a stone.",
+        "The seam: declared kinds run stone, panel, buffer, stone, buffer, panel; walk the trials after the proof exposes Marchenvoy, then strike.",
+    ]
+}
+
+/// The layout statements each side of the line may assert (Two
+/// Crossings). Exactly one per side is true, proven by the Plumb Line
+/// against the real #[repr(C)] record in puzzles.
+pub const TREATY_LAYOUT_STATEMENTS: [[&str; 3]; 2] = [
+    [
+        "The record is 12 bytes in total.",
+        "The value begins one byte in, after the tag.",
+        "The record aligns to 8 bytes.",
+    ],
+    [
+        "The flag sits at offset 8.",
+        "The value is padded out to offset 8.",
+        "The record ends at byte 11, with no tail padding.",
+    ],
+];
+
+/// The four hint rungs for a Floor 10 chamber; the fourth names the seam.
+pub fn floor10_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    match chamber {
+        0 => [
+            "Read the exhibit, then walk the value across the line yourself.",
+            "A round trip is two crossings: out and back, in that order.",
+            "Size and alignment belong to the whole record; offsets belong \
+             to fields. Padding hides after the tag.",
+            "The seam: the record is 12 bytes with alignment 4, proven \
+             from its declaration — each side states only what the Plumb \
+             Line proves.",
+        ],
+        1 => [
+            "Read the stone's declaration in the exhibit: four fields in order.",
+            "Step each field's claimed offset; the Plumb Line answers \
+             from offset_of!, not from the drawing.",
+            "Walk the twin's failure before judging: it asserts the same \
+             treaty and fails on both sides.",
+            "The seam: the offsets are 0, 4, 8, 10 — padding after the \
+             tag and the flag is part of the treaty, and the packed twin \
+             (0, 1, 5, 7) is the layout that ignores it.",
+        ],
+        2 => [
+            "Read the wall's exhibit: five callbacks, their declared fates, one price missing.",
+            "Assign each callback the outcome the treaty gives it — returned, treaty error, or a panic the firewall contains.",
+            "A panic never unwinds across the line; the firewall states its code. Price the callback the schedule forgot.",
+            "The seam: returned, error, returned, contained panic (code 7), error — and the envoy's acknowledgement is the unpriced one; price it.",
+        ],
+        3 => [
+            "Read the three goods in the exhibit; each crosses under drafted terms.",
+            "Cycle each good's clauses; ask of every clause: who frees, and can two hands free?",
+            "The true set leaves double-free unrepresentable: exactly one freer per good, and the freer the good's nature names.",
+            "The seam: the lender frees the lent text; the owner frees the returned count; the receiver frees the buffer that outlives its lender.",
+        ],
+        4 => [
+            "Read the manifest as found, then as generated; the seal knows the difference.",
+            "A hand-edited line is refused by the seal — regenerate the manifest from the treaty instead.",
+            "Wrap the crossing in treaty order: declaration first, then its containment, then its terms.",
+            "The seam: the generated lines are computed from the same facts the Plumb Line proved — offsets 0, 4, 8, 10, panic code 7 — and the wrapper assembles declaration, firewall, terms.",
+        ],
+        _ => [
+            "The Plumb Line and the Treatystone are the only authorities here.",
+            "Work the chamber's verb across the line, then file the proof.",
+            "Later rungs name the seam outright; spend them knowingly.",
+            "The seam: representation is computed from the declaration, \
+             never drawn — prove each claim against the real type before \
+             filing.",
+        ],
+    }
+}
+
 pub fn floor9_chamber_hints(chamber: usize) -> [&'static str; 4] {
     if chamber == 0 {
         return [
@@ -5150,4 +5356,326 @@ pub fn floor9_foe_hints() -> [&'static str; 4] {
         "Walk all three trial summaries and adversarial refusals, then re-issue each tally under its own scroll.",
         "The seam: count each physical identity once. Bare values and foreign census stamps are refused by the desk itself.",
     ]
+}
+
+/// Floor 11 — The Second Tongue (D-1441: authored tables are canon).
+pub const FLOOR11_NAME: &str = "The Second Tongue";
+pub const FLOOR11_KEEPER: &str = "Runesmith";
+pub const FLOOR11_INTRO: &str = "Runesmith keeps five presses: a brief becomes a pattern, names keep their owners, and every destination must enter the census.";
+pub const RUNE_CHAMBERS: [ChamberMeta; 5] = [
+    ChamberMeta {
+        name: "The Hashmark Die",
+        room: "The Hashmark Die",
+        inscription_title: "Count Every Mark",
+        inscription: "Predict each expansion's hashmark total, including trailing marks and the empty page.",
+        demonstration: "A brief is stamped into an authored pattern. Count its hashmarks, not its lines.",
+        slot_wants: "FIVE EXPANSION COUNTS",
+        prove_label: "File the predictions",
+    },
+    ChamberMeta {
+        name: "The Foreign Scriptorium",
+        room: "The Foreign Scriptorium",
+        inscription_title: "Names Have Owners",
+        inscription: "Mark the die-owned names on each of four pages. Find the single capture.",
+        demonstration: "The die's hygienic names cannot bind the room's names, even with the same spelling.",
+        slot_wants: "OWNERSHIP MARKS + CAPTURE",
+        prove_label: "File the names",
+    },
+    ChamberMeta {
+        name: "The State-Machine Press",
+        room: "The State-Machine Press",
+        inscription_title: "Buildable or Refused",
+        inscription: "A press makes illegal transitions unrepresentable.",
+        demonstration: "Five transition briefs await the press.",
+        slot_wants: "TRANSITION VERDICTS",
+        prove_label: "File the verdicts",
+    },
+    ChamberMeta {
+        name: "The Derive Die",
+        room: "The Derive Die",
+        inscription_title: "Legible Refusal",
+        inscription: "Two shapes derive; the third receives a located error.",
+        demonstration: "The die names the line and reason.",
+        slot_wants: "DERIVATIONS + LOCATED ERROR",
+        prove_label: "File the derivations",
+    },
+    ChamberMeta {
+        name: "The Error Gallery",
+        room: "The Error Gallery",
+        inscription_title: "Errors Must Speak",
+        inscription: "Match each error to its span and plain-language line.",
+        demonstration: "Flag gentle praise and the illegible die-panic.",
+        slot_wants: "ERROR MATCHES + FLAGS",
+        prove_label: "File the errors",
+    },
+];
+
+/// Canonical C1 briefs, in stable order. D-1441: rows 4/5 are the edge briefs.
+pub const RUNE_BRIEFS: [&str; 5] = [
+    "One seed: stamp one mark.",
+    "Three seeds: frame three spaced marks.",
+    "Two pairs: stamp two rows of two marks.",
+    "Two seeds, followed by three trailing marks.",
+    "The empty page: stamp nothing.",
+];
+/// Literal die outputs. These are authored fiction, not a Rust macro evaluator.
+/// The sole countable is the number of '#' characters, including trailing marks.
+/// Floor 15 may read these tables; do not replace them with a second answer key.
+pub const RUNE_EXPANSIONS: [&str; 5] = ["#", "[# # #]", "##\n##", "# # ###", ""];
+/// The prediction stepper includes plausible wrong answers and the empty output.
+pub const RUNE_COUNT_MAX: u8 = 9;
+
+/// Canonical worked pages: resolution context followed by the four named occurrences.
+/// Occurrence order is the bit order of RUNE_MARKS_KEY (low bit = first occurrence).
+/// A set bit means die-owned; a clear bit means room-owned.
+pub const RUNE_PAGES: [(&str, [&str; 4]); 4] = [
+    (
+        "Room binds __rune and ink. A hygienic die introduces a fresh __rune; its generated use resolves to that fresh binding. The caller's ink keeps its room binding.",
+        [
+            "generated binder __rune",
+            "caller binder __rune",
+            "generated use __rune",
+            "caller use ink",
+        ],
+    ),
+    (
+        "Room supplies item and binds __slot. A hygienic die introduces a fresh __slot and uses that fresh binding. Supplied item keeps the caller's context.",
+        [
+            "supplied use item",
+            "generated binder __slot",
+            "caller binder __slot",
+            "generated use __slot",
+        ],
+    ),
+    (
+        "UNHYGIENIC counter-example: room binds __ink. A copied-text die introduces another __ink. Its generated use resolves to the die. A room-intended use is pasted into that scope and also resolves to the die: this is capture.",
+        [
+            "caller binder __ink",
+            "generated binder __ink",
+            "generated use __ink",
+            "pasted caller use __ink",
+        ],
+    ),
+    (
+        "Room binds temp and result. A hygienic die introduces a fresh temp. The supplied result retains the room's context; the generated temp use resolves to the die's fresh binding.",
+        [
+            "generated binder temp",
+            "caller binder temp",
+            "supplied use result",
+            "generated use temp",
+        ],
+    ),
+];
+pub const RUNE_MARKS_KEY: [u8; 4] = [0b0101, 0b1010, 0b1110, 0b1001];
+/// Exactly one page captures a room-intended use: the copied-text counter-example.
+pub const RUNE_CAPTURE_PAGE: u8 = 2;
+/// Dedicated not-yet state, distinct from every valid zero-based page index.
+pub const RUNE_CAPTURE_NOT_YET: u8 = u8::MAX;
+/// Canonical Press briefs, in stable order. Every brief works the same
+/// small machine — census A, B, C with (A, 0) already bound to B — and
+/// proposes exactly one transition.
+pub const PRESS_BRIEFS: [&str; 5] = [
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->C.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->B.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,0)->C.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,1)->D.",
+    "States: A,B,C. Bound: (A,0)->B. Proposed: (A,2)->C.",
+];
+/// The press's rulings, in brief order: 0 = buildable, 1 = refused-at-the-press.
+/// A proposal is buildable iff source and destination are both in the census
+/// and no bound transition gives the same (source, input) pair a different
+/// destination. Brief 3 contradicts the bound pair; brief 4's D is out-of-census.
+pub const PRESS_VERDICTS: [u8; 5] = [0, 0, 1, 1, 0];
+/// Canonical Derive Die shapes, in stable order. The die cuts a face only
+/// from stock it owns: count, mark, and rune are owned kinds; thread is
+/// borrowed, and borrowed stock cannot carry a face. Two shapes are owned
+/// through and through; the third hides a borrowed field.
+pub const DERIVE_SHAPES: [(&str, &[&str]); 3] = [
+    ("Lantern", &["wick: count", "flame: mark", "glass: rune"]),
+    (
+        "Bell",
+        &["rim: rune", "tongue: count", "crown: mark", "peal: rune"],
+    ),
+    ("Loom", &["beam: count", "warp: thread", "shed: mark"]),
+];
+/// The refused shape's index in DERIVE_SHAPES.
+pub const DERIVE_REFUSED: u8 = 2;
+/// The refused shape's error line: the warp, its second line.
+pub const DERIVE_ERROR_LINE: u8 = 1;
+/// The four candidate reasons; exactly one is true of the refusal.
+pub const DERIVE_REASONS: [&str; 4] = [
+    "The beam's count is too large for the die to cut.",
+    "The warp is thread — a borrowed kind — and the die cannot cut a face from borrowed stock.",
+    "The shed's mark is filed under the wrong name.",
+    "The loom has more fields than the die allows.",
+];
+/// The one true reason's index in DERIVE_REASONS.
+pub const DERIVE_ERROR_REASON: u8 = 1;
+pub const DERIVE_EXAMINE: &str = "Three shapes wait on the bench. The die cuts a face only from stock it owns: count, mark, and rune are owned kinds, and thread is borrowed — borrowed stock cannot carry a face. Two shapes are owned through and through; the third hides a borrowed field.";
+pub const DERIVE_HINTS: [&str; 4] = [
+    "Read the field kinds, not the field names. The die cares what a field is made of.",
+    "Count, mark, and rune are owned — the die can cut them. Thread is borrowed, and borrowed stock cannot carry a face.",
+    "Two shapes are owned through and through. In the third, find the one borrowed field and name its line.",
+    "The seam: the lantern and the bell derive. The loom refuses at its second line — the warp, a thread field: borrowed stock, and the die cannot cut a face from what it does not own.",
+];
+/// Canonical Error Gallery exhibits: (span, pinned error text), in stable
+/// order. Three are plain refusals from earlier chambers. The third is the
+/// Gentle Total: a wrong count written as praise — its span shows five
+/// marks and its text proudly rules four.
+pub const GALLERY_EXHIBITS: [(&str, &str); 4] = [
+    (
+        "(A, 0) -> B, proposed (A, 0) -> C",
+        "REFUSED AT THE PRESS: (A, 0) already carries its destination; no second road leaves the same gate.",
+    ),
+    (
+        "warp: thread",
+        "THE DIE CANNOT CUT: a face is asked from stock the die does not own.",
+    ),
+    (
+        "stamped: # # ### — read as four",
+        "A BEAUTIFUL STAMPING: every mark in its place, a total any die would envy — four, and proudly counted.",
+    ),
+    (
+        "pasted use __ink, resolved to the die's binder",
+        "CAPTURED: a name the room lent was answered inside the die's own scope.",
+    ),
+];
+/// The four plain-language lines beneath the exhibits; the player matches
+/// each exhibit to the line that restates it.
+pub const GALLERY_LINES: [&str; 4] = [
+    "A name from the room was caught inside the die's own scope.",
+    "The same step was promised to two different destinations.",
+    "The count is wrong, though the words sound pleased with it.",
+    "The material belongs to another owner, so it cannot be cut.",
+];
+/// The canonical exhibit-to-line matches, by exhibit index.
+pub const GALLERY_MATCHES: [u8; 4] = [1, 3, 2, 0];
+/// The Gentle Total's exhibit index.
+pub const GALLERY_GENTLE: u8 = 2;
+/// The fifth card: no error at all, but a die-panic — illegible, unpinned.
+/// A die never panics; the card is flagged, never matched.
+pub const GALLERY_PANIC: &str = "die-panic: thread 'die-hand' panicked at src/die.rs:404:13: index out of bounds: the len is 3 but the index is 3 — note: run with RUST_BACKTRACE=1 — the die has no voice";
+pub const GALLERY_EXAMINE: &str = "Four errors hang in the gallery, each pinned to its span, with four plain-language lines beneath. One of the four is the Gentle Total — it reads as praise. A fifth card is no error at all but a die-panic: illegible, unpinned. A die never panics.";
+pub const GALLERY_HINTS: [&str; 4] = [
+    "Match by meaning, not by shared words: each line restates one error in plain speech.",
+    "Three errors refuse plainly. The fourth smiles — an error that reads as praise is still an error, and it is flagged, not merely matched.",
+    "The panic card matches no line and carries no pin. It is the anti-example: flag it as such.",
+    "The seam: the matches are [1, 3, 2, 0] — press, die, gentle, capture — the gentle total (exhibit 3) is flagged, and the die-panic is flagged.",
+];
+pub const F11_EXAMINE_TEXTS: [&str; 5] = [
+    "Five briefs, a hashmark die, and a slate for five predicted totals. Brief 4 has trailing marks; brief 5 is empty.",
+    "Four worked pages mix the die's names and the room's colliding names. Read their resolution contexts, mark every occurrence's owner, and select the captured page.",
+    "Five proposals for one small machine: states A, B, C, with (A, 0) already bound to B. One proposal repeats the bound pair with a different destination; one names a state outside the census.",
+    DERIVE_EXAMINE,
+    GALLERY_EXAMINE,
+];
+pub fn floor11_chamber_hints(chamber: usize) -> [&'static str; 4] {
+    match chamber {
+        0 => [
+            "Read all five briefs before judging the stamp.",
+            "Count hashmarks, not brackets, spaces, or rows.",
+            "Trailing marks still count; an empty page contains no marks.",
+            "The seam: all five totals are [1, 3, 4, 5, 0]. Judge them, then file the proof and strike the seal.",
+        ],
+        1 => [
+            "Read each page's resolution context. Equal spellings need not have the same owner.",
+            "Mark each occurrence die-owned or room-owned; supplied names keep their caller's context.",
+            "The copied-text counter-example is unhygienic: a room-intended use resolves to the die's binder.",
+            "The seam: die-owned occurrence numbers are [1,3], [2,4], [2,3,4], [1,4]. Page 3 contains capture. Select it and file the marks.",
+        ],
+        2 => [
+            "Read all five briefs before judging the press.",
+            "A transition is buildable if its source and destination are in the census.",
+            "A transition is refused if the press already has a different destination for the same source and input.",
+            "The seam: all five verdicts are [0, 0, 1, 1, 0]. Judge them, then file the proof and strike the seal.",
+        ],
+        3 => DERIVE_HINTS,
+        4 => GALLERY_HINTS,
+        _ => ["This trial awaits its commission."; 4],
+    }
+}
+
+// FOE constants for Floor 11 — The Second Tongue (PAX-CURED at the
+// Run 4 gate; values and strings byte-exact per TASK.md pinned canon).
+//
+// The press's machine: keeps A, B, C, D; inputs 0, 1, 2.
+// Only A and B carry roads; C and D are pure destinations.
+
+/// The enumerated table: the roads the brief named.
+pub const FOE_NAMED_ROADS: [(&str, u8, &str); 3] = [("A", 0, "B"), ("A", 1, "C"), ("B", 0, "C")];
+
+/// The cells the brief never named; each is summarized into the
+/// default road.
+pub const FOE_UNENUMERATED: [&str; 3] = ["(A, 2)", "(B, 1)", "(B, 2)"];
+
+/// The census candidates, in filing order.
+pub const FOE_CENSUS_CANDIDATES: [&str; 4] = ["B", "C", "D", "the unnamed end"];
+
+/// The census counts reached destinations (not all keeps on the map).
+/// D is unreached until the repair; the default road's end is a
+/// destination for counting and for nothing else.
+pub const FOE_CENSUS_COUNT: u8 = 3;
+
+/// The census names over FOE_CENSUS_CANDIDATES: B and C are reached by
+/// named roads, the unnamed end by the default road. D is a keep, but
+/// no road reaches it — filing D fails the census.
+pub const FOE_CENSUS_NAMES: [bool; 4] = [true, true, false, true];
+
+/// The default-routed class, shown together: the three unenumerated
+/// cells travel as one class.
+pub const FOE_CLASS_SIZE: u8 = 3;
+
+/// The traveller's cell: sent down the default road.
+pub const FOE_TRAVELLER: &str = "(B, 1)";
+
+/// The arrival candidates, in filing order.
+pub const FOE_ARRIVAL_CANDIDATES: [&str; 5] = ["A", "B", "C", "D", "the unnamed end"];
+
+/// The traveller arrives at the unnamed end — nowhere the brief named.
+pub const FOE_ARRIVAL: u8 = 4;
+
+/// The cells the repair completes, in filing order.
+pub const FOE_TABLE_CELLS: [&str; 3] = ["(A, 2)", "(B, 1)", "(B, 2)"];
+
+/// The completed table over keeps [A=0, B=1, C=2, D=3]:
+/// (A, 2) -> D, (B, 1) -> D, (B, 2) -> B. The press accepts ONLY the
+/// complete table; a filing with any cell unset is refused with the
+/// missing count named.
+pub const FOE_TABLE: [u8; 3] = [3, 3, 1];
+
+/// A cell not yet filed.
+pub const FOE_TABLE_UNSET: u8 = 4;
+
+/// The FOE's examination text.
+pub const FOE_EXAMINE: &str = "The Second Tongue stands at the press. It speaks every road the brief named — and summarizes the rest into a default road, to somewhere unnamed. Name what it hides: the census, the class, the traveller's arrival. Then walk the die trials, and complete the table until no road is unnamed.";
+
+/// The FOE's hints (4 rungs).
+pub const FOE_HINTS: [&str; 4] = [
+    "Count where a traveller can arrive, not the keeps on the map: the default road ends somewhere, and that somewhere counts.",
+    "D is a keep with no road to it — the census names destinations reached, not destinations that exist. Three cells were never enumerated, and they travel as one class.",
+    "The traveller sent on an unnamed cell arrives where the default road ends: nowhere the brief named. The completed table sends two of the three unnamed cells to the keep no road reached.",
+    "The seam: the census is [B, C, the unnamed end], count 3; the default-routed class is 3; the traveller on (B, 1) arrives at the unnamed end; the trials total [1, 3, 4, 5, 0]; the completed table is (A, 2) -> D, (B, 1) -> D, (B, 2) -> B.",
+];
+/// The Runestone's sentence, entered in the codex when the Second
+/// Tongue falls (SPEC Floor 11: Stone — The Runestone).
+pub const RUNESTONE_TEXT: &str = "The Runestone — Exhaustiveness is a census.";
+
+/// The Second Tongue's three diagnosis exhibits, in sequence.
+pub const F11_FOE_EXHIBITS: [&str; 3] = [
+    "the census of keeps",
+    "the default-routed class",
+    "the traveller on the default road",
+];
+
+/// What each diagnosis exhibit shows, in sequence (SPEC Floor 11 FOE).
+pub const F11_FOE_EXHIBIT_TEXTS: [&str; 3] = [
+    "The wax tablet shows the press's named roads: (A, 0) -> B, (A, 1) -> C, (B, 0) -> C. Keeps A, B, C, and D stand on the map; a destination counts only when a road — named or default — can reach it.",
+    "Three cells were never enumerated: (A, 2), (B, 1), (B, 2). The press does not refuse them. It summarizes them, and they travel together as one default-routed class.",
+    "A traveller is sent on (B, 1). The press takes the default road, past every named destination, and leaves him at the unnamed end — nowhere the brief named.",
+];
+
+/// The Second Tongue's hint ladder (four rungs, the same law as
+/// every floor: rung 4 names the seam outright).
+pub fn floor11_foe_hints() -> [&'static str; 4] {
+    FOE_HINTS
 }

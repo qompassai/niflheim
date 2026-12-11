@@ -1164,6 +1164,140 @@ impl Default for Floor9Progress {
     }
 }
 
+/// Floor 10 — The Treaty of Two Tongues. Work fields
+/// arrive with their chambers.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct TreatyWork {
+    /// C1: the exhibit has been read.
+    #[serde(default)]
+    pub watched: bool,
+    /// C1: the round trip — value walked across [0] and back [1].
+    #[serde(default)]
+    pub crossed: [bool; 2],
+    /// C1: the layout statement asserted on each side (index into
+    /// content::TREATY_LAYOUT_STATEMENTS).
+    #[serde(default)]
+    pub layouts: [u8; 2],
+    /// C2: the offsets claimed for the stone's four fields.
+    #[serde(default)]
+    pub offsets: [u8; 4],
+    /// C2: the mis-cut twin's failure has been walked.
+    #[serde(default)]
+    pub twin_failed: bool,
+    /// C2: the stone has been judged.
+    #[serde(default)]
+    pub judged: bool,
+    /// C3: the outcome assigned to each of the five callbacks
+    /// (0 returned, 1 treaty error, 2 contained panic).
+    #[serde(default)]
+    pub outcomes: [u8; 5],
+    /// C3: the unpriced callback has been priced.
+    #[serde(default)]
+    pub priced: bool,
+    /// C4: the clause chosen for each of the three goods.
+    #[serde(default)]
+    pub terms: [u8; 3],
+    /// C5: the manifest has been regenerated from the treaty.
+    #[serde(default)]
+    pub regenerated: bool,
+    /// C5: the wrapper part placed in each of the three slots.
+    #[serde(default)]
+    pub wrapper: [u8; 3],
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10ChamberProgress {
+    #[serde(default = "floor10_unworked")]
+    pub state: ChamberState,
+    #[serde(default)]
+    pub work: TreatyWork,
+    #[serde(default)]
+    pub hints_used: u8,
+    #[serde(default)]
+    pub facet: bool,
+}
+fn floor10_unworked() -> ChamberState {
+    ChamberState::Unworked
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    #[serde(default)]
+    pub trials: [bool; 3],
+    /// The declared kind assigned to each of the six crossings.
+    #[serde(default)]
+    pub sort: [u8; 6],
+    #[serde(default = "floor10_standing")]
+    pub state: FoeState,
+    #[serde(default)]
+    pub gate_passed: bool,
+    #[serde(default = "floor10_idle")]
+    pub strike: StrikePhase,
+    #[serde(default)]
+    pub fallen_date: Option<String>,
+}
+
+fn floor10_standing() -> FoeState {
+    FoeState::Standing
+}
+
+fn floor10_idle() -> StrikePhase {
+    StrikePhase::Idle
+}
+
+impl Default for Floor10FoeProgress {
+    fn default() -> Self {
+        Self {
+            exhibits: [false; 3],
+            trials: [false; 3],
+            sort: [0; 6],
+            state: FoeState::Standing,
+            gate_passed: false,
+            strike: StrikePhase::Idle,
+            fallen_date: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor10Progress {
+    #[serde(default = "floor10_chambers")]
+    pub chambers: Vec<Floor10ChamberProgress>,
+    #[serde(default)]
+    pub foe: Floor10FoeProgress,
+    #[serde(default)]
+    pub foe_hints_used: u8,
+}
+
+fn floor10_chambers() -> Vec<Floor10ChamberProgress> {
+    (0..5)
+        .map(|_| Floor10ChamberProgress {
+            state: ChamberState::Unworked,
+            work: TreatyWork::default(),
+            hints_used: 0,
+            facet: false,
+        })
+        .collect()
+}
+
+impl Floor10Progress {
+    pub fn new() -> Self {
+        Self {
+            chambers: floor10_chambers(),
+            foe: Floor10FoeProgress::default(),
+            foe_hints_used: 0,
+        }
+    }
+}
+
+impl Default for Floor10Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The work inside one Veilworks chamber. Fields land with
 /// their chambers; the demonstration flag is here from the
 /// scaffolding, like its elders'.
@@ -1439,6 +1573,10 @@ struct SaveFile {
     floor8: Floor8Progress,
     #[serde(default)]
     floor9: Floor9Progress,
+    #[serde(default)]
+    floor10: Floor10Progress,
+    #[serde(default)]
+    floor11: Floor11Progress,
 }
 
 /// The longest Delver name the guild book holds, in characters.
@@ -1482,6 +1620,8 @@ pub struct Expedition {
     pub floor7: Floor7Progress,
     pub floor8: Floor8Progress,
     pub floor9: Floor9Progress,
+    pub floor10: Floor10Progress,
+    pub floor11: Floor11Progress,
 }
 
 impl Default for Expedition {
@@ -1528,6 +1668,8 @@ impl Expedition {
             floor7: Floor7Progress::new(),
             floor8: Floor8Progress::new(),
             floor9: Floor9Progress::new(),
+            floor10: Floor10Progress::new(),
+            floor11: Floor11Progress::new(),
         }
     }
 
@@ -5009,6 +5151,226 @@ impl Expedition {
         self.floor9_chambers_repaired() == 5 && self.floor9.foe.state == FoeState::Fallen
     }
 
+    /// Stratum III stands open when the Stratum II wardens have fallen:
+    /// FOE 4 and FOE 5, and at least two of FOEs 6, 7, 8 (FULL-DESIGN §5.6).
+    pub fn stairs_23(&self) -> bool {
+        let foe4_fallen = self.floor4.foe.state == FoeState::Fallen;
+        let foe5_fallen = self.floor5.foe.state == FoeState::Fallen;
+        let foe6_fallen = self.floor6.foe.state == FoeState::Fallen;
+        let foe7_fallen = self.floor7.foe.state == FoeState::Fallen;
+        let foe8_fallen = self.floor8.foe.state == FoeState::Fallen;
+
+        foe4_fallen
+            && foe5_fallen
+            && [foe6_fallen, foe7_fallen, foe8_fallen]
+                .iter()
+                .filter(|&&f| f)
+                .count()
+                >= 2
+    }
+
+    /// Floor 10 stands open when Stratum III stands open.
+    pub fn floor10_reachable(&self) -> bool {
+        self.stairs_23()
+    }
+
+    /// How many Floor 10 chambers stand repaired.
+    pub fn floor10_chambers_repaired(&self) -> usize {
+        self.floor10
+            .chambers
+            .iter()
+            .filter(|c| c.state == ChamberState::Repaired)
+            .count()
+    }
+
+    /// Floor 10 is complete when its five chambers stand repaired
+    /// and its FOE has fallen.
+    pub fn floor10_complete(&self) -> bool {
+        self.floor10_chambers_repaired() == 5 && self.floor10.foe.state == FoeState::Fallen
+    }
+
+    /// Whether Marchenvoy's proof stands complete: five repairs, all
+    /// diagnosed, three exhibits in sequence, and the six crossings
+    /// sorted by declared kind.
+    pub fn floor10_foe_proof(&self) -> bool {
+        let f = &self.floor10.foe;
+        self.floor10_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor10_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && f.sort == crate::puzzles::treaty_crossing_kinds()
+    }
+
+    /// Whether the treaty trials stand walked.
+    pub fn floor10_foe_gate(&self) -> bool {
+        self.floor10.foe.trials.iter().all(|v| *v)
+    }
+
+    /// Exhibit one of the sieve's three sortings, in sequence.
+    pub fn floor10_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor10.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor10_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor10.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit the {}.",
+                crate::content::F10_EXHIBITS[index - 1]
+            )));
+        }
+        if index > 0 && self.floor10.foe.sort != crate::puzzles::treaty_crossing_kinds() {
+            return Err(Refusal(
+                "DECLARED KIND mismatch: re-sort the six crossings by the \
+                 manifest's declared kind, not by appearance."
+                    .into(),
+            ));
+        }
+        self.floor10.foe.exhibits[index] = true;
+        Ok(crate::puzzles::treaty_foe_exhibit(index))
+    }
+
+    /// File the FOE proof: Marchenvoy stands exposed.
+    pub fn floor10_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor10_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits and the exact declared-kind \
+                 sort after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor10.foe.state == FoeState::Standing {
+            self.floor10.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "Marchenvoy is EXPOSED: the sieve sorts by appearance; the manifest sorts by kind."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and trials stand complete.
+    pub fn floor10_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor10.foe.gate_passed = self.floor10_foe_gate();
+        if self.floor10.foe.state != FoeState::Exposed
+            || !self.floor10_foe_proof()
+            || !self.floor10_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and all three treaty trials walked.".into(),
+            ));
+        }
+        self.floor10.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: Marchenvoy falls.
+    pub fn floor10_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor10.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor10_foe_arm_strike()?;
+        self.floor10.foe.strike = StrikePhase::Idle;
+        self.floor10.foe.state = FoeState::Fallen;
+        self.floor10.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::TREATYSTONE_TEXT)
+        {
+            self.codex.push(crate::content::TREATYSTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Marchenvoy's Treaty") {
+            self.pack.push("The Marchenvoy's Treaty".into());
+        }
+        Ok("Marchenvoy falls. The Treatystone enters the codex; The Marchenvoy's Treaty enters the pack. The sieve is rehung by declared kind.".into())
+    }
+
+    /// Whether Floor 10 chamber `index`'s current work satisfies its judge.
+    pub fn floor10_diagnosed(&self, index: usize) -> bool {
+        let Some(progress) = self.floor10.chambers.get(index) else {
+            return false;
+        };
+        let work = &progress.work;
+        match index {
+            0 => {
+                work.crossed == [true, true]
+                    && work.layouts == crate::puzzles::treaty_true_layouts()
+            }
+            1 => {
+                work.judged
+                    && work.twin_failed
+                    && work.offsets == crate::puzzles::treaty_offsets().map(|o| o as u8)
+            }
+            2 => work.priced && work.outcomes == crate::puzzles::treaty_callback_outcomes(),
+            3 => work.terms == crate::puzzles::treaty_true_terms(),
+            4 => work.regenerated && work.wrapper == crate::puzzles::treaty_wrapper_order(),
+            _ => false,
+        }
+    }
+
+    /// File Floor 10 chamber `index`'s proof with Marchenvoy.
+    pub fn floor10_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index > 4
+            || (index > 0 && self.floor10.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "Repair the prior chamber first; this proof is unavailable.".into(),
+            ));
+        }
+        if !self.floor10_diagnosed(index) {
+            let mismatch = match index {
+                0 => {
+                    "ROUND TRIP + LAYOUT STATEMENTS mismatch: walk the value across the line and back, and let each side state the layout the Plumb Line proves of the real #[repr(C)] record."
+                }
+                1 => {
+                    "FIELD OFFSETS + TWIN FAILURE mismatch: assert the stone's four offsets exactly as offset_of! gives them, and walk the mis-cut twin's failure first."
+                }
+                2 => {
+                    "CALLBACK OUTCOMES + THE UNPRICED COST mismatch: walk all five outcomes across the line, and name the cost no signature carries."
+                }
+                3 => {
+                    "TERMS FOR THREE GOODS mismatch: walk the terms for the lent text, the borrowed count, and the buffer that outlives its lender."
+                }
+                _ => {
+                    "REGENERATED MANIFEST + WRAPPER ORDER mismatch: regenerate the manifest through the treaty build, and set the wrapper's three crossings in treaty order."
+                }
+            };
+            return Err(Refusal(mismatch.into()));
+        }
+        let p = &mut self.floor10.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Marchenvoy: the record proves its claim.".into())
+    }
+
+    /// Repair Floor 10 chamber `index` after its proof stands diagnosed.
+    pub fn floor10_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index > 4
+            || !self.floor10_diagnosed(index)
+            || (index > 0 && self.floor10.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor10.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repaired seal cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A facet of the Treatystone settles into the codex."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
+    }
+
     /// Floor 2 fallen and Floor 6 complete; Floor 7 is not a gate.
     pub fn floor8_reachable(&self) -> bool {
         self.floor2.foe.state == FoeState::Fallen && self.floor6_complete()
@@ -5373,6 +5735,8 @@ impl Expedition {
             floor7: self.floor7.clone(),
             floor8: self.floor8.clone(),
             floor9: self.floor9.clone(),
+            floor10: self.floor10.clone(),
+            floor11: self.floor11.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5445,6 +5809,8 @@ impl Expedition {
             floor7: file.floor7,
             floor8: file.floor8,
             floor9: file.floor9,
+            floor10: file.floor10,
+            floor11: file.floor11,
         };
         expedition.validate_invariants()?;
         Ok(expedition)
@@ -5600,6 +5966,80 @@ impl Expedition {
             return Err(corrupt(
                 "the Floor 9 Hoard proof, gate, stamped re-issue or strike is forged",
             ));
+        }
+        // Floor 11 — recompute its proofs, ordering, domains, and facets.
+        if self.floor11.chambers.len() != 5 {
+            return Err(corrupt("the save does not hold five Floor 11 chambers"));
+        }
+        for (index, p) in self.floor11.chambers.iter().enumerate() {
+            let w = &p.work;
+            if p.hints_used > 4
+                || w.predictions
+                    .iter()
+                    .any(|&v| v > crate::content::RUNE_COUNT_MAX)
+                || w.marks.iter().any(|&v| v > 15)
+                || w.verdicts.iter().any(|&v| v > 1)
+                || w.matches
+                    .iter()
+                    .any(|&m| m >= crate::content::GALLERY_LINES.len() as u8)
+                || w.error_reason >= crate::content::DERIVE_REASONS.len() as u8
+                || w.error_line
+                    >= crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize]
+                        .1
+                        .len() as u8
+                || (w.capture_found != crate::content::RUNE_CAPTURE_NOT_YET && w.capture_found >= 4)
+                || (p.facet && (p.state != ChamberState::Repaired || p.hints_used > 3))
+                || (p.state != ChamberState::Unworked
+                    && (!self.floor11_diagnosed(index)
+                        || (index > 0
+                            && self.floor11.chambers[index - 1].state != ChamberState::Repaired)))
+            {
+                return Err(corrupt(
+                    "the Floor 11 work, ordered proof, or facet is forged",
+                ));
+            }
+        }
+        let f11 = &self.floor11.foe;
+        if self.floor11.foe_hints_used > 4
+            || f11.census_count >= 5
+            || f11.class_size >= 7
+            || f11.arrival >= 5
+            || f11
+                .trials
+                .iter()
+                .any(|&v| v > crate::content::RUNE_COUNT_MAX)
+            || f11
+                .table
+                .iter()
+                .any(|&v| v > crate::content::FOE_TABLE_UNSET)
+            || (f11.exhibits[1] && !f11.exhibits[0])
+            || (f11.exhibits[2] && !f11.exhibits[1])
+            || (f11.exhibits.iter().any(|v| *v) && self.floor11_chambers_repaired() != 5)
+            || (f11.gate_passed && !self.floor11_foe_gate())
+            || (f11.strike == StrikePhase::Armed && f11.state != FoeState::Exposed)
+            || (f11.fallen_date.is_some() != (f11.state == FoeState::Fallen))
+            || (f11.state != FoeState::Standing && !self.floor11_foe_proof())
+            || (f11.state == FoeState::Fallen
+                && (f11.strike != StrikePhase::Idle
+                    || !f11.gate_passed
+                    || !self
+                        .codex
+                        .iter()
+                        .any(|s| s == crate::content::RUNESTONE_TEXT)
+                    || !self.pack.iter().any(|s| s == "The Runesmith's Die")))
+        {
+            return Err(corrupt(
+                "the Floor 11 Second Tongue proof, gate, or strike is forged",
+            ));
+        }
+        if self.floor10.chambers.len() != 5 {
+            return Err(corrupt("the save does not hold five Floor 10 chambers"));
+        }
+        let f10 = &self.floor10.foe;
+        if (f10.fallen_date.is_some() != (f10.state == FoeState::Fallen))
+            || (f10.state != FoeState::Standing && self.floor10_chambers_repaired() != 5)
+        {
+            return Err(corrupt("the Floor 10 Treaty proof or strike is forged"));
         }
         if self.floor8.chambers.len() != 5 {
             return Err(corrupt("the save does not hold five Floor 8 chambers"));
@@ -6131,7 +6571,7 @@ mod tests {
     fn load_refuses_future_versions() {
         let expedition = Expedition::new();
         let text = expedition.save_json().expect("save");
-        let future = text.replace("\"version\":9", "\"version\":99");
+        let future = text.replace("\"version\":11", "\"version\":99");
         assert_eq!(
             Expedition::load_json(&future),
             Err(SaveError::FutureVersion { found: 99 })
@@ -6201,7 +6641,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v1 loads");
         assert_eq!(loaded.floor2, Floor2Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: Floor 2 opens only when the Hoard has fallen.
@@ -6234,7 +6674,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v2 loads");
         assert_eq!(loaded.floor3, Floor3Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: a version-3 save (no floor4 field at all)
@@ -6249,7 +6689,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v3 loads");
         assert_eq!(loaded.floor4, Floor4Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: a version-4 save (no floor5 field at all)
@@ -6264,7 +6704,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v4 loads");
         assert_eq!(loaded.floor5, Floor5Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: Floor 5 opens only when Floor 4 stands
@@ -6678,7 +7118,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).unwrap();
         assert_eq!(loaded.floor8, Floor8Progress::new());
         assert_eq!(loaded.floor6, e.floor6);
-        assert!(loaded.save_json().unwrap().contains("\"version\":9"));
+        assert!(loaded.save_json().unwrap().contains("\"version\":11"));
     }
 
     fn hour_test_walk_gate(e: &mut Expedition) {
@@ -6962,7 +7402,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v6 loads");
         assert_eq!(loaded.floor7, Floor7Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: Floor 7 opens when the Veilworks stands
@@ -7061,7 +7501,7 @@ mod tests {
         let loaded = Expedition::load_json(&value.to_string()).expect("v5 loads");
         assert_eq!(loaded.floor6, Floor6Progress::new());
         let resaved = loaded.save_json().expect("re-save");
-        assert!(resaved.contains("\"version\":9"));
+        assert!(resaved.contains("\"version\":11"));
     }
 
     /// Validation: Floor 6 opens when the Veilworks stands
@@ -8438,7 +8878,7 @@ mod floor9_scaffolding_tests {
         assert_eq!(loaded.floor7, expedition.floor7);
         let resaved: serde_json::Value =
             serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
-        assert_eq!(resaved["version"], 9);
+        assert_eq!(resaved["version"], 11);
         for (key, old) in value.as_object().unwrap() {
             if key != "version" {
                 assert_eq!(&resaved[key], old, "old record {key}");
@@ -8980,5 +9420,1018 @@ pub(crate) mod floor9_step4_tests {
         e.floor9.chambers[4].work.blocks = puzzles::hoard_intern_transcript(true).0;
         assert!(e.floor9_file_proof(4).is_err());
         assert!(e.floor9_repair_chamber(4).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor10_scaffolding_tests {
+    use super::*;
+
+    #[test]
+    fn version_nine_loads_fresh_treaty_and_preserves_earned_records() {
+        let earned = include_str!("../tests/fixtures/floor7-earned.json");
+        let expedition = Expedition::load_json(earned).unwrap();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["version"] = serde_json::json!(9);
+        value.as_object_mut().unwrap().remove("floor10");
+        let loaded = Expedition::load_json(&value.to_string()).unwrap();
+        assert_eq!(loaded.floor10, Floor10Progress::new());
+        assert_eq!(loaded.floor9, expedition.floor9);
+        let resaved: serde_json::Value =
+            serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
+        assert_eq!(resaved["version"], 11);
+        for (key, old) in value.as_object().unwrap() {
+            if key != "version" {
+                assert_eq!(&resaved[key], old, "old record {key}");
+            }
+        }
+        // Every field newly introduced in v10 accepts omission.
+        let mut partial = resaved;
+        partial["floor10"] = serde_json::json!({"chambers": [{}, {}, {}, {}, {}], "foe": {}});
+        assert_eq!(
+            Expedition::load_json(&partial.to_string()).unwrap().floor10,
+            Floor10Progress::new()
+        );
+        partial["floor10"] = serde_json::json!({});
+        assert_eq!(
+            Expedition::load_json(&partial.to_string()).unwrap().floor10,
+            Floor10Progress::new()
+        );
+    }
+
+    #[test]
+    fn stairs_23_needs_both_wardens_and_two_of_three() {
+        let mut expedition = Expedition::new();
+        assert!(!expedition.stairs_23());
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        expedition.floor6.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23(), "one of three is not two");
+        expedition.floor7.foe.state = FoeState::Fallen;
+        assert!(expedition.stairs_23());
+        // Floor 9 is Stratum III: its fallen foe cannot substitute
+        // for a Stratum II leg.
+        let mut expedition = Expedition::new();
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor9.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        // Both wardens are mandatory.
+        let mut expedition = Expedition::new();
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor7.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+        let mut expedition = Expedition::new();
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor7.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(!expedition.stairs_23());
+    }
+
+    #[test]
+    fn floor10_reachable_is_stairs_23() {
+        let mut expedition = Expedition::new();
+        assert!(!expedition.stairs_23());
+        assert!(!expedition.floor10_reachable());
+        assert_eq!(expedition.floor10_reachable(), expedition.stairs_23());
+        expedition.floor4.foe.state = FoeState::Fallen;
+        expedition.floor5.foe.state = FoeState::Fallen;
+        expedition.floor6.foe.state = FoeState::Fallen;
+        expedition.floor8.foe.state = FoeState::Fallen;
+        assert!(expedition.stairs_23());
+        assert!(expedition.floor10_reachable());
+        assert_eq!(expedition.floor10_reachable(), expedition.stairs_23());
+    }
+
+    #[test]
+    fn floor10_save_round_trips_and_tampered_chambers_refuse() {
+        let expedition = Expedition::new();
+        let loaded = Expedition::load_json(&expedition.save_json().unwrap()).unwrap();
+        assert_eq!(loaded, expedition);
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["floor10"]["chambers"].as_array_mut().unwrap().pop();
+        assert!(Expedition::load_json(&value.to_string()).is_err());
+        let mut value: serde_json::Value =
+            serde_json::from_str(&expedition.save_json().unwrap()).unwrap();
+        value["floor10"]["foe"]["fallen_date"] = serde_json::json!("x");
+        assert!(Expedition::load_json(&value.to_string()).is_err());
+    }
+}
+
+/// Floor 11 — The Second Tongue. Chamber fields land with their step.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RuneWork {
+    #[serde(default)]
+    pub watched: bool,
+    #[serde(default)]
+    pub predictions: [u8; 5],
+    #[serde(default)]
+    pub judged: bool,
+    /// The Press chamber's filed verdicts: 0 = buildable, 1 = refused.
+    #[serde(default)]
+    pub verdicts: [u8; 5],
+    /// One bit per occurrence: set = die-owned, clear = room-owned.
+    #[serde(default)]
+    pub marks: [u8; 4],
+    /// The Derive Die chamber's filed derivations, one per suitable shape.
+    #[serde(default)]
+    pub derived: [bool; 2],
+    /// The Derive Die chamber's located error line in the refused shape.
+    #[serde(default)]
+    pub error_line: u8,
+    /// The Derive Die chamber's filed error reason.
+    #[serde(default)]
+    pub error_reason: u8,
+    /// The Error Gallery chamber's filed exhibit-to-line matches.
+    #[serde(default)]
+    pub matches: [u8; 4],
+    /// The Error Gallery chamber's Gentle Total flag.
+    #[serde(default)]
+    pub gentle_flagged: bool,
+    /// The Error Gallery chamber's die-panic flag.
+    #[serde(default)]
+    pub panic_flagged: bool,
+    #[serde(default = "rune_capture_not_yet")]
+    pub capture_found: u8,
+}
+fn rune_capture_not_yet() -> u8 {
+    crate::content::RUNE_CAPTURE_NOT_YET
+}
+impl Default for RuneWork {
+    fn default() -> Self {
+        Self {
+            watched: false,
+            predictions: [0; 5],
+            judged: false,
+            verdicts: [0; 5],
+            derived: [false; 2],
+            error_line: 0,
+            error_reason: 0,
+            matches: [0; 4],
+            gentle_flagged: false,
+            panic_flagged: false,
+            marks: [0; 4],
+            capture_found: rune_capture_not_yet(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor11ChamberProgress {
+    #[serde(default = "floor11_unworked")]
+    pub state: ChamberState,
+    #[serde(default)]
+    pub work: RuneWork,
+    #[serde(default)]
+    pub hints_used: u8,
+    #[serde(default)]
+    pub facet: bool,
+}
+fn floor11_unworked() -> ChamberState {
+    ChamberState::Unworked
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor11FoeProgress {
+    #[serde(default)]
+    pub exhibits: [bool; 3],
+    #[serde(default)]
+    pub census_count: u8,
+    #[serde(default)]
+    pub census_names: [bool; 4],
+    #[serde(default)]
+    pub class_size: u8,
+    #[serde(default)]
+    pub arrival: u8,
+    #[serde(default)]
+    pub trials: [u8; 5],
+    #[serde(default = "floor11_foe_table_unset")]
+    pub table: [u8; 3],
+    #[serde(default = "floor11_standing")]
+    pub state: FoeState,
+    #[serde(default)]
+    pub gate_passed: bool,
+    #[serde(default = "floor11_idle")]
+    pub strike: StrikePhase,
+    #[serde(default)]
+    pub fallen_date: Option<String>,
+}
+fn floor11_standing() -> FoeState {
+    FoeState::Standing
+}
+fn floor11_idle() -> StrikePhase {
+    StrikePhase::Idle
+}
+fn floor11_foe_table_unset() -> [u8; 3] {
+    [crate::content::FOE_TABLE_UNSET; 3]
+}
+impl Default for Floor11FoeProgress {
+    fn default() -> Self {
+        Self {
+            exhibits: [false; 3],
+            census_count: 0,
+            census_names: [false; 4],
+            class_size: 0,
+            arrival: 0,
+            trials: [0; 5],
+            table: floor11_foe_table_unset(),
+            state: FoeState::Standing,
+            gate_passed: false,
+            strike: StrikePhase::Idle,
+            fallen_date: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Floor11Progress {
+    #[serde(default = "floor11_chambers")]
+    pub chambers: Vec<Floor11ChamberProgress>,
+    #[serde(default)]
+    pub foe: Floor11FoeProgress,
+    #[serde(default)]
+    pub foe_hints_used: u8,
+}
+fn floor11_chambers() -> Vec<Floor11ChamberProgress> {
+    (0..5)
+        .map(|_| Floor11ChamberProgress {
+            state: ChamberState::Unworked,
+            work: RuneWork::default(),
+            hints_used: 0,
+            facet: false,
+        })
+        .collect()
+}
+impl Floor11Progress {
+    pub fn new() -> Self {
+        Self {
+            chambers: floor11_chambers(),
+            foe: Floor11FoeProgress::default(),
+            foe_hints_used: 0,
+        }
+    }
+}
+impl Default for Floor11Progress {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Expedition {
+    pub fn floor11_reachable(&self) -> bool {
+        self.stairs_23() && self.floor2.foe.state == FoeState::Fallen
+    }
+    pub fn floor11_chambers_repaired(&self) -> usize {
+        self.floor11
+            .chambers
+            .iter()
+            .filter(|c| c.state == ChamberState::Repaired)
+            .count()
+    }
+    pub fn floor11_complete(&self) -> bool {
+        self.floor11_chambers_repaired() == 5 && self.floor11.foe.state == FoeState::Fallen
+    }
+}
+
+impl Expedition {
+    /// Whether the Second Tongue's whole proof stands: five repairs,
+    /// all diagnosed, three exhibits in sequence, the census and
+    /// class and arrival exact, the die trials exact, and the table
+    /// complete (the press accepts only the complete table).
+    pub fn floor11_foe_proof(&self) -> bool {
+        let f = &self.floor11.foe;
+        self.floor11_chambers_repaired() == 5
+            && (0..5).all(|c| self.floor11_diagnosed(c))
+            && f.exhibits.iter().all(|v| *v)
+            && crate::puzzles::foe_diagnosis_exact(
+                f.census_count,
+                &f.census_names,
+                f.class_size,
+                f.arrival,
+            )
+            && crate::puzzles::foe_trials_exact(&f.trials)
+            && crate::puzzles::foe_table_exact(&f.table)
+    }
+
+    /// Whether the die trials stand walked: the filed totals match
+    /// the C1 tables, both edge briefs included.
+    pub fn floor11_foe_gate(&self) -> bool {
+        crate::puzzles::foe_trials_exact(&self.floor11.foe.trials)
+    }
+
+    /// Exhibit one of the Second Tongue's three diagnosis exhibits,
+    /// in sequence.
+    pub fn floor11_foe_exhibit(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 3 || self.floor11.foe.state == FoeState::Fallen {
+            return Err(Refusal("No live exhibit at that index.".into()));
+        }
+        if self.floor11_chambers_repaired() != 5 {
+            return Err(Refusal("Repair all five chambers first.".into()));
+        }
+        if index > 0 && !self.floor11.foe.exhibits[index - 1] {
+            return Err(Refusal(format!(
+                "First exhibit {}.",
+                crate::content::F11_FOE_EXHIBITS[index - 1]
+            )));
+        }
+        self.floor11.foe.exhibits[index] = true;
+        Ok(crate::content::F11_FOE_EXHIBIT_TEXTS[index].into())
+    }
+
+    /// File the FOE proof: the Second Tongue stands exposed.
+    pub fn floor11_foe_prove(&mut self) -> Result<String, Refusal> {
+        if !self.floor11_foe_proof() {
+            return Err(Refusal(
+                "File all three ordered exhibits, the exact census, class, and \
+                 arrival, the die trials, and the complete table after five repairs."
+                    .into(),
+            ));
+        }
+        if self.floor11.foe.state == FoeState::Standing {
+            self.floor11.foe.state = FoeState::Exposed;
+        }
+        Ok(
+            "The Second Tongue is EXPOSED: every destination is enumerated; no road is unnamed."
+                .into(),
+        )
+    }
+
+    /// Arm the strike once proof and trials stand complete.
+    pub fn floor11_foe_arm_strike(&mut self) -> Result<(), Refusal> {
+        self.floor11.foe.gate_passed = self.floor11_foe_gate();
+        if self.floor11.foe.state != FoeState::Exposed
+            || !self.floor11_foe_proof()
+            || !self.floor11_foe_gate()
+        {
+            return Err(Refusal(
+                "The seal requires exposed proof and the die trials walked exactly.".into(),
+            ));
+        }
+        self.floor11.foe.strike = StrikePhase::Armed;
+        Ok(())
+    }
+
+    /// Confirm the strike: the Second Tongue falls.
+    pub fn floor11_foe_confirm_strike(&mut self, date: &str) -> Result<String, Refusal> {
+        if self.floor11.foe.strike != StrikePhase::Armed {
+            return Err(Refusal("Press the proven seal first.".into()));
+        }
+        self.floor11_foe_arm_strike()?;
+        self.floor11.foe.strike = StrikePhase::Idle;
+        self.floor11.foe.state = FoeState::Fallen;
+        self.floor11.foe.fallen_date = Some(date.into());
+        if !self
+            .codex
+            .iter()
+            .any(|s| s == crate::content::RUNESTONE_TEXT)
+        {
+            self.codex.push(crate::content::RUNESTONE_TEXT.into());
+        }
+        if !self.pack.iter().any(|s| s == "The Runesmith's Die") {
+            self.pack.push("The Runesmith's Die".into());
+        }
+        Ok("The Second Tongue falls. The Runestone enters the codex; The Runesmith's Die enters the pack. Every road is named.".into())
+    }
+
+    /// How many of the Second Tongue's hint rungs have been read.
+    pub fn floor11_foe_hints_used(&self) -> u8 {
+        self.floor11.foe_hints_used
+    }
+
+    /// Read the next rung of the Second Tongue's ladder (the count
+    /// is the ladder's memory, as on every floor).
+    pub fn floor11_foe_view_hint(&mut self) {
+        self.floor11.foe_hints_used = (self.floor11.foe_hints_used + 1).min(4);
+    }
+}
+
+#[cfg(test)]
+mod floor11_scaffolding_tests {
+    use super::*;
+    #[test]
+    fn version_ten_loads_fresh_runes_preserving_earned_records() {
+        let e =
+            Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap();
+        let mut old: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        old["version"] = serde_json::json!(10);
+        old.as_object_mut().unwrap().remove("floor11");
+        let loaded = Expedition::load_json(&old.to_string()).unwrap();
+        assert_eq!(loaded.floor11, Floor11Progress::new());
+        let saved: serde_json::Value = serde_json::from_str(&loaded.save_json().unwrap()).unwrap();
+        assert_eq!(saved["version"], 11);
+        for (key, value) in old.as_object().unwrap() {
+            if key != "version" {
+                assert_eq!(&saved[key], value, "{key}");
+            }
+        }
+    }
+    #[test]
+    fn omitted_rune_fields_default_and_roundtrip() {
+        let mut saved: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        for partial in [
+            serde_json::json!({}),
+            serde_json::json!({"chambers":[{},{},{},{},{}],"foe":{}}),
+        ] {
+            saved["floor11"] = partial;
+            let e = Expedition::load_json(&saved.to_string()).unwrap();
+            assert_eq!(e.floor11, Floor11Progress::new());
+            assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        }
+    }
+    #[test]
+    fn reachability_requires_each_independent_leg() {
+        let mut e = Expedition::new();
+        e.floor4.foe.state = FoeState::Fallen;
+        e.floor5.foe.state = FoeState::Fallen;
+        e.floor6.foe.state = FoeState::Fallen;
+        e.floor7.foe.state = FoeState::Fallen;
+        assert!(e.stairs_23());
+        assert!(!e.floor11_reachable());
+        e.floor2.foe.state = FoeState::Fallen;
+        assert!(e.floor11_reachable());
+        e.floor5.foe.state = FoeState::Standing;
+        assert!(!e.floor11_reachable());
+    }
+    #[test]
+    fn forged_scaffolding_and_future_writer_refuse() {
+        for kind in 0..5 {
+            let mut e = Expedition::new();
+            match kind {
+                0 => {
+                    e.floor11.chambers.pop();
+                }
+                1 => e.floor11.chambers[0].state = ChamberState::Diagnosed,
+                2 => e.floor11.chambers[0].facet = true,
+                3 => e.floor11.foe.state = FoeState::Fallen,
+                _ => e.floor11.chambers[0].hints_used = 5,
+            }
+            assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+        }
+        let mut v: serde_json::Value =
+            serde_json::from_str(&Expedition::new().save_json().unwrap()).unwrap();
+        v["version"] = serde_json::json!(12);
+        assert_eq!(
+            Expedition::load_json(&v.to_string()),
+            Err(SaveError::FutureVersion { found: 12 })
+        );
+    }
+}
+
+impl Expedition {
+    pub fn floor11_diagnosed(&self, index: usize) -> bool {
+        let Some(p) = self.floor11.chambers.get(index) else {
+            return false;
+        };
+        match index {
+            0 => p.work.judged && crate::puzzles::rune_predictions_exact(&p.work.predictions),
+            1 => crate::puzzles::rune_names_exact(&p.work.marks, p.work.capture_found),
+            2 => p.work.judged && crate::puzzles::press_verdicts_exact(&p.work.verdicts),
+            3 => crate::puzzles::derive_faces_exact(
+                &p.work.derived,
+                p.work.error_line,
+                p.work.error_reason,
+            ),
+            4 => crate::puzzles::gallery_matches_exact(
+                &p.work.matches,
+                p.work.gentle_flagged,
+                p.work.panic_flagged,
+            ),
+            _ => false,
+        }
+    }
+    pub fn floor11_file_proof(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor11_reachable()
+            || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "This proof is unavailable: open the floor and repair the prior chamber first."
+                    .into(),
+            ));
+        }
+        if !self.floor11_diagnosed(index) {
+            return Err(Refusal(if index == 0 {
+                "FIVE EXPANSION COUNTS mismatch: judge all five totals, including trailing marks and the empty page."
+            } else if index == 1 {
+                "OWNERSHIP MARKS + CAPTURE mismatch: mark every occurrence's resolved owner and select the single captured page."
+            } else if index == 2 {
+                "TRANSITION VERDICTS mismatch: judge all five proposals — buildable only when source and destination are in the census and no bound (source, input) pair is contradicted."
+            } else if index == 3 {
+                "DERIVATIONS + LOCATED ERROR mismatch: derive both owned shapes, and locate the refused shape's error — its line and its one true reason."
+            } else {
+                "MATCHES + FLAGS mismatch: match every exhibit to its plain-language line, flag the Gentle Total, and flag the die-panic."
+            }.into()));
+        }
+        let p = &mut self.floor11.chambers[index];
+        if p.state == ChamberState::Repaired {
+            return Err(Refusal("Already repaired.".into()));
+        }
+        p.state = ChamberState::Diagnosed;
+        Ok("Filed with Runesmith: the current work proves its claim.".into())
+    }
+    pub fn floor11_repair_chamber(&mut self, index: usize) -> Result<String, Refusal> {
+        if index >= 5
+            || !self.floor11_reachable()
+            || !self.floor11_diagnosed(index)
+            || (index > 0 && self.floor11.chambers[index - 1].state != ChamberState::Repaired)
+        {
+            return Err(Refusal(
+                "The seal sleeps: complete the ordered proof first.".into(),
+            ));
+        }
+        let p = &mut self.floor11.chambers[index];
+        if p.state != ChamberState::Diagnosed {
+            return Err(Refusal(
+                "File the proof before repairing; a repair cannot strike twice.".into(),
+            ));
+        }
+        p.state = ChamberState::Repaired;
+        p.facet = p.hints_used <= 3;
+        Ok(if p.facet {
+            "Repaired at full standard. A Runestone facet is earned."
+        } else {
+            "Repaired; the fourth hint named the seam, so no facet is earned."
+        }
+        .into())
+    }
+    pub fn floor11_reset_chamber(&mut self, index: usize) {
+        if index >= 5 {
+            return;
+        }
+        for p in self.floor11.chambers.iter_mut().skip(index) {
+            p.work = RuneWork::default();
+            p.state = ChamberState::Unworked;
+            p.facet = false;
+        }
+        self.floor11.foe = Floor11FoeProgress::default();
+    }
+}
+
+#[cfg(test)]
+mod floor11_step2_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+    }
+    #[test]
+    fn partial_v11_work_defaults_capture_to_named_not_yet() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][1]["work"] = serde_json::json!({"marks": [5,10,14,9]});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(
+            loaded.floor11.chambers[1].work.capture_found,
+            content::RUNE_CAPTURE_NOT_YET
+        );
+        assert!(!loaded.floor11_diagnosed(1));
+        assert_eq!(
+            RuneWork::default().capture_found,
+            content::RUNE_CAPTURE_NOT_YET
+        );
+    }
+    #[test]
+    fn ordered_proofs_roundtrip_and_fourth_hint_forfeits_only_its_facet() {
+        let mut e = ready();
+        first(&mut e);
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        p.hints_used = 4;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        assert!(e.floor11.chambers[0].facet);
+        assert!(!e.floor11.chambers[1].facet);
+        assert_eq!(e.floor11_chambers_repaired(), 2);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+        assert!(e.floor11_repair_chamber(1).is_err());
+    }
+    #[test]
+    fn forged_proofs_order_facets_and_out_of_range_work_refuse_load() {
+        let mut e = ready();
+        first(&mut e);
+        e.floor11.chambers[1].work.marks = content::RUNE_MARKS_KEY;
+        e.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        for forge in 0..9 {
+            let mut bad = e.clone();
+            match forge {
+                0 => bad.floor11.chambers[0].work.predictions[4] = 1,
+                1 => bad.floor11.chambers[0].work.judged = false,
+                2 => bad.floor11.chambers[1].work.marks[2] ^= 8,
+                3 => bad.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_NOT_YET,
+                4 => bad.floor11.chambers[0].state = ChamberState::Unworked,
+                5 => bad.floor11.chambers[1].hints_used = 4,
+                6 => bad.floor11.chambers[2].state = ChamberState::Diagnosed,
+                7 => bad.floor11.chambers[2].work.predictions[0] = 255,
+                _ => bad.floor11.chambers[2].work.capture_found = 4,
+            }
+            assert!(
+                Expedition::load_json(&bad.save_json().unwrap()).is_err(),
+                "forge {forge}"
+            );
+        }
+    }
+    #[test]
+    fn premature_unjudged_unreachable_and_invalid_index_proofs_refuse() {
+        let mut e = ready();
+        assert!(e.floor11_repair_chamber(0).is_err());
+        assert!(e.floor11_file_proof(1).is_err());
+        for i in [2, 4, 5, usize::MAX] {
+            assert!(!e.floor11_diagnosed(i));
+            assert!(e.floor11_file_proof(i).is_err());
+            assert!(e.floor11_repair_chamber(i).is_err());
+            e.floor11_reset_chamber(i);
+        }
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        assert!(
+            e.floor11_file_proof(0).is_err(),
+            "prediction must be judged"
+        );
+        e.floor11.chambers[0].work.judged = true;
+        e.floor2.foe.state = FoeState::Standing;
+        assert!(e.floor11_file_proof(0).is_err());
+        assert!(e.floor11_repair_chamber(0).is_err());
+    }
+}
+
+#[cfg(test)]
+mod floor11_step3_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first_two(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+    }
+    #[test]
+    fn press_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(2).is_err(),
+            "prior chambers gate the press"
+        );
+        first_two(&mut e);
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        assert!(!e.floor11_diagnosed(2), "verdicts must be judged");
+        assert!(e.floor11_file_proof(2).is_err());
+        e.floor11.chambers[2].work.judged = true;
+        assert!(e.floor11_diagnosed(2));
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 3);
+        assert!(e.floor11.chambers[2].facet);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_press_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_two(&mut e);
+        let mut wrong = content::PRESS_VERDICTS;
+        wrong[3] = 0;
+        e.floor11.chambers[2].work.verdicts = wrong;
+        e.floor11.chambers[2].work.judged = true;
+        assert!(!e.floor11_diagnosed(2));
+        assert!(e.floor11_file_proof(2).is_err());
+        let mut bad = e.clone();
+        bad.floor11.chambers[2].work.verdicts[0] = 2;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_press_work_defaults_to_unjudged_zeros() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][2]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[2].work.verdicts, [0; 5]);
+        assert!(!loaded.floor11.chambers[2].work.judged);
+        assert!(!loaded.floor11_diagnosed(2));
+    }
+    fn first_three(e: &mut Expedition) {
+        first_two(e);
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+    }
+    #[test]
+    fn derive_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(3).is_err(),
+            "prior chambers gate the die"
+        );
+        first_three(&mut e);
+        let w = &mut e.floor11.chambers[3].work;
+        w.derived = [true, true];
+        w.error_line = content::DERIVE_ERROR_LINE;
+        w.error_reason = content::DERIVE_ERROR_REASON;
+        assert!(
+            e.floor11_diagnosed(3),
+            "the filed fields themselves are the proof — no judged flag"
+        );
+        e.floor11_file_proof(3).unwrap();
+        e.floor11_repair_chamber(3).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 4);
+        assert!(e.floor11.chambers[3].facet);
+        assert!(!e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_derive_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_three(&mut e);
+        let w = &mut e.floor11.chambers[3].work;
+        w.derived = [true, false];
+        w.error_line = content::DERIVE_ERROR_LINE;
+        w.error_reason = content::DERIVE_ERROR_REASON;
+        assert!(!e.floor11_diagnosed(3), "an un-derived shape fails");
+        assert!(e.floor11_file_proof(3).is_err());
+        e.floor11.chambers[3].work.derived = [true, true];
+        e.floor11.chambers[3].work.error_line = 0;
+        assert!(!e.floor11_diagnosed(3), "the beam's line is not the error");
+        e.floor11.chambers[3].work.error_line = content::DERIVE_ERROR_LINE;
+        e.floor11.chambers[3].work.error_reason = 2;
+        assert!(!e.floor11_diagnosed(3), "a filed-name reason is not true");
+        let mut bad = e.clone();
+        bad.floor11.chambers[3].work.derived = [true, true];
+        bad.floor11.chambers[3].work.error_reason = 4;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+        let mut bad_line = e.clone();
+        bad_line.floor11.chambers[3].work.error_line = 3;
+        assert!(Expedition::load_json(&bad_line.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_derive_work_defaults_to_unfiled() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][3]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[3].work.derived, [false; 2]);
+        assert_eq!(loaded.floor11.chambers[3].work.error_line, 0);
+        assert_eq!(loaded.floor11.chambers[3].work.error_reason, 0);
+        assert!(!loaded.floor11_diagnosed(3));
+    }
+}
+
+#[cfg(test)]
+mod floor11_gallery_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+    fn first_four(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11_file_proof(0).unwrap();
+        e.floor11_repair_chamber(0).unwrap();
+        let p = &mut e.floor11.chambers[1];
+        p.work.marks = content::RUNE_MARKS_KEY;
+        p.work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11_file_proof(1).unwrap();
+        e.floor11_repair_chamber(1).unwrap();
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11_file_proof(2).unwrap();
+        e.floor11_repair_chamber(2).unwrap();
+        let p = &mut e.floor11.chambers[3];
+        p.work.derived = [true, true];
+        p.work.error_line = content::DERIVE_ERROR_LINE;
+        p.work.error_reason = content::DERIVE_ERROR_REASON;
+        e.floor11_file_proof(3).unwrap();
+        e.floor11_repair_chamber(3).unwrap();
+    }
+    #[test]
+    fn gallery_proof_repairs_in_order_and_roundtrips() {
+        let mut e = ready();
+        assert!(
+            e.floor11_file_proof(4).is_err(),
+            "prior chambers gate the gallery"
+        );
+        first_four(&mut e);
+        assert_eq!(e.floor11_chambers_repaired(), 4);
+        let p = &mut e.floor11.chambers[4];
+        p.work.matches = content::GALLERY_MATCHES;
+        p.work.gentle_flagged = true;
+        p.work.panic_flagged = true;
+        // The gallery's diagnosis carries no judged flag: matches + flags
+        // alone prove the chamber (judged only displays the comparison).
+        assert!(e.floor11_diagnosed(4));
+        e.floor11_file_proof(4).unwrap();
+        e.floor11_repair_chamber(4).unwrap();
+        assert_eq!(e.floor11_chambers_repaired(), 5);
+        assert!(e.floor11.chambers[4].facet);
+        assert!(!e.floor11_complete(), "the FOE still stands");
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+    #[test]
+    fn wrong_or_out_of_domain_gallery_work_cannot_prove_or_load() {
+        let mut e = ready();
+        first_four(&mut e);
+        {
+            let p = &mut e.floor11.chambers[4];
+            let mut wrong = content::GALLERY_MATCHES;
+            wrong[0] = 0;
+            p.work.matches = wrong;
+            p.work.gentle_flagged = true;
+            p.work.panic_flagged = true;
+        }
+        assert!(!e.floor11_diagnosed(4));
+        assert!(e.floor11_file_proof(4).is_err());
+        e.floor11.chambers[4].work.matches = content::GALLERY_MATCHES;
+        e.floor11.chambers[4].work.panic_flagged = false;
+        assert!(!e.floor11_diagnosed(4), "the panic flag is required");
+        assert!(e.floor11_file_proof(4).is_err());
+        let mut bad = e.clone();
+        bad.floor11.chambers[4].work.matches[1] = 4;
+        assert!(Expedition::load_json(&bad.save_json().unwrap()).is_err());
+    }
+    #[test]
+    fn partial_v11_gallery_work_defaults_to_unmatched_unflagged() {
+        let e = ready();
+        let mut v: serde_json::Value = serde_json::from_str(&e.save_json().unwrap()).unwrap();
+        v["floor11"]["chambers"][4]["work"] = serde_json::json!({});
+        let loaded = Expedition::load_json(&v.to_string()).unwrap();
+        assert_eq!(loaded.floor11.chambers[4].work.matches, [0; 4]);
+        assert!(!loaded.floor11.chambers[4].work.gentle_flagged);
+        assert!(!loaded.floor11.chambers[4].work.panic_flagged);
+        assert!(!loaded.floor11_diagnosed(4));
+    }
+}
+#[cfg(test)]
+mod floor11_foe_state_tests {
+    use super::*;
+    use crate::{content, puzzles};
+
+    fn ready() -> Expedition {
+        Expedition::load_json(include_str!("../tests/fixtures/floor7-earned.json")).unwrap()
+    }
+
+    fn repair_all(e: &mut Expedition) {
+        e.floor11.chambers[0].work.predictions = puzzles::rune_hashmark_totals();
+        e.floor11.chambers[0].work.judged = true;
+        e.floor11.chambers[1].work.marks = content::RUNE_MARKS_KEY;
+        e.floor11.chambers[1].work.capture_found = content::RUNE_CAPTURE_PAGE;
+        e.floor11.chambers[2].work.verdicts = content::PRESS_VERDICTS;
+        e.floor11.chambers[2].work.judged = true;
+        e.floor11.chambers[3].work.derived = [true, true];
+        e.floor11.chambers[3].work.error_line = content::DERIVE_ERROR_LINE;
+        e.floor11.chambers[3].work.error_reason = content::DERIVE_ERROR_REASON;
+        e.floor11.chambers[4].work.matches = content::GALLERY_MATCHES;
+        e.floor11.chambers[4].work.gentle_flagged = true;
+        e.floor11.chambers[4].work.panic_flagged = true;
+        for index in 0..5 {
+            e.floor11_file_proof(index).unwrap();
+            e.floor11_repair_chamber(index).unwrap();
+        }
+    }
+
+    fn foe_ready(e: &mut Expedition) {
+        for index in 0..3 {
+            e.floor11_foe_exhibit(index).unwrap();
+        }
+        let f = &mut e.floor11.foe;
+        f.census_count = content::FOE_CENSUS_COUNT;
+        f.census_names = content::FOE_CENSUS_NAMES;
+        f.class_size = content::FOE_CLASS_SIZE;
+        f.arrival = content::FOE_ARRIVAL;
+        f.trials = puzzles::rune_hashmark_totals();
+        f.table = content::FOE_TABLE;
+    }
+
+    fn prepared() -> Expedition {
+        let mut e = ready();
+        repair_all(&mut e);
+        foe_ready(&mut e);
+        e
+    }
+
+    // validation: the default slate (table untouched, census empty,
+    // arrival at a named keep) proves nothing and exhibits refuse
+    // before the chambers are repaired.
+    #[test]
+    fn default_slate_proves_nothing() {
+        let mut e = ready();
+        assert_eq!(e.floor11.foe.table, [content::FOE_TABLE_UNSET; 3]);
+        assert_eq!(puzzles::foe_table_missing(&e.floor11.foe.table), 3);
+        assert!(!e.floor11_foe_proof());
+        assert!(!e.floor11_foe_gate());
+        assert!(e.floor11_foe_exhibit(0).is_err());
+    }
+
+    // validation: the three exhibits open only in sequence, after
+    // all five chambers are repaired.
+    #[test]
+    fn exhibits_are_sequential() {
+        let mut e = ready();
+        repair_all(&mut e);
+        assert!(e.floor11_foe_exhibit(1).is_err());
+        let first = e.floor11_foe_exhibit(0).unwrap();
+        assert!(first.contains("wax tablet"));
+        assert!(e.floor11_foe_exhibit(2).is_err());
+        e.floor11_foe_exhibit(1).unwrap();
+        e.floor11_foe_exhibit(2).unwrap();
+        assert!(e.floor11.foe.exhibits.iter().all(|v| *v));
+    }
+
+    // validation: the full proof exposes, arms, and fells the FOE;
+    // stone and loot are recorded and the save round-trips.
+    #[test]
+    fn full_proof_exposes_arms_and_falls() {
+        let mut e = prepared();
+        assert!(e.floor11_foe_proof());
+        assert!(e.floor11_foe_gate());
+        e.floor11_foe_prove().unwrap();
+        assert_eq!(e.floor11.foe.state, FoeState::Exposed);
+        e.floor11_foe_arm_strike().unwrap();
+        assert_eq!(e.floor11.foe.strike, StrikePhase::Armed);
+        e.floor11_foe_confirm_strike("2026-11-14").unwrap();
+        assert_eq!(e.floor11.foe.state, FoeState::Fallen);
+        assert_eq!(e.floor11.foe.fallen_date.as_deref(), Some("2026-11-14"));
+        assert!(e.codex.iter().any(|s| s == content::RUNESTONE_TEXT));
+        assert!(e.pack.iter().any(|s| s == "The Runesmith's Die"));
+        assert!(e.floor11_complete());
+        assert_eq!(Expedition::load_json(&e.save_json().unwrap()).unwrap(), e);
+    }
+
+    // adversarial: one unset cell refuses the proof — the press
+    // accepts only the complete table.
+    #[test]
+    fn incomplete_table_refuses_proof() {
+        let mut e = prepared();
+        e.floor11.foe.table[2] = content::FOE_TABLE_UNSET;
+        assert_eq!(puzzles::foe_table_missing(&e.floor11.foe.table), 1);
+        assert!(!e.floor11_foe_proof());
+        assert!(e.floor11_foe_prove().is_err());
+    }
+
+    // adversarial: filing the unreached keep D, or landing the
+    // traveller at a named keep, each refuse the proof.
+    #[test]
+    fn wrong_census_or_arrival_refuses_proof() {
+        let mut e = prepared();
+        e.floor11.foe.census_names[2] = true;
+        assert!(!e.floor11_foe_proof());
+        e.floor11.foe.census_names[2] = false;
+        e.floor11.foe.arrival = 0;
+        assert!(!e.floor11_foe_proof());
+    }
+
+    // adversarial: forged FOE saves refuse to load — out-of-domain
+    // filings, out-of-sequence exhibits, a gate claimed without the
+    // trials, and a fall with no date.
+    #[test]
+    fn forged_foe_loads_refuse() {
+        let mut e = prepared();
+        e.floor11.foe.census_count = 9;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.table[0] = 9;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.trials[4] = 10;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.exhibits = [false, true, false];
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.trials = [0; 5];
+        e.floor11.foe.gate_passed = true;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
+
+        let mut e = prepared();
+        e.floor11.foe.state = FoeState::Fallen;
+        assert!(Expedition::load_json(&e.save_json().unwrap()).is_err());
     }
 }

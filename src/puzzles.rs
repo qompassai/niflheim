@@ -3971,6 +3971,452 @@ mod hoard_step2_tests {
     }
 }
 
+// =====================================================================
+// Floor 10 (The Treaty of Two Tongues) — FFI layout facts. Every judge
+// input is computed from the real #[repr(C)] types below via size_of,
+// align_of, and offset_of!; nothing is asserted from a drawing.
+// =====================================================================
+
+/// The record that crosses the treaty line: the stone's declaration.
+/// Both sides of the treaty assert this same layout.
+#[repr(C)]
+pub struct TreatyStone {
+    pub tag: u8,
+    pub value: u32,
+    pub flag: u16,
+    pub tail: u8,
+}
+
+/// The stone cut without the treaty: the same fields, packed. Its
+/// offsets are what ignoring padding looks like, and asserting its
+/// layout against the treaty fails on both sides.
+#[repr(C, packed)]
+pub struct TreatyStoneTwin {
+    pub tag: u8,
+    pub value: u32,
+    pub flag: u16,
+    pub tail: u8,
+}
+
+/// The stone's four field offsets, from offset_of! on the real type.
+pub fn treaty_offsets() -> [usize; 4] {
+    [
+        std::mem::offset_of!(TreatyStone, tag),
+        std::mem::offset_of!(TreatyStone, value),
+        std::mem::offset_of!(TreatyStone, flag),
+        std::mem::offset_of!(TreatyStone, tail),
+    ]
+}
+
+/// The twin's four field offsets, from offset_of! on the real type.
+pub fn treaty_twin_offsets() -> [usize; 4] {
+    [
+        std::mem::offset_of!(TreatyStoneTwin, tag),
+        std::mem::offset_of!(TreatyStoneTwin, value),
+        std::mem::offset_of!(TreatyStoneTwin, flag),
+        std::mem::offset_of!(TreatyStoneTwin, tail),
+    ]
+}
+
+/// The stone record's (size, alignment), from the real type.
+pub fn treaty_layout_facts() -> (usize, usize) {
+    (
+        std::mem::size_of::<TreatyStone>(),
+        std::mem::align_of::<TreatyStone>(),
+    )
+}
+
+/// The true layout statement on each side of the line, found by
+/// evaluating each side's three authored claims against the real
+/// record (see content::TREATY_LAYOUT_STATEMENTS).
+pub fn treaty_true_layouts() -> [u8; 2] {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    let sides: [[bool; 3]; 2] = [
+        [size == 12, offsets[1] == 1, align == 8],
+        [offsets[2] == 8, offsets[1] == 8, size == 11],
+    ];
+    let mut truth = [0u8; 2];
+    for (side, claims) in sides.iter().enumerate() {
+        for (index, claim) in claims.iter().enumerate() {
+            if *claim {
+                truth[side] = index as u8;
+            }
+        }
+    }
+    truth
+}
+
+/// The exhibit text for Two Crossings: the proven facts of the record.
+pub fn treaty_exhibit() -> String {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    format!(
+        "The Plumb Line reads the stone record: {size} bytes, alignment \
+         {align}; tag at {}, value at {}, flag at {}, tail at {}. Padding \
+         is part of the treaty: three bytes follow the tag, one follows \
+         the flag.",
+        offsets[0], offsets[1], offsets[2], offsets[3]
+    )
+}
+
+/// The exhibit text for the Treaty Stone chamber.
+pub fn treaty_stone_exhibit() -> String {
+    let offsets = treaty_offsets();
+    let (size, align) = treaty_layout_facts();
+    format!(
+        "The Treaty Stone is #[repr(C)]: {size} bytes, alignment {align}. \
+         Its fields stand at tag {}, value {}, flag {}, tail {} — offsets \
+         computed by offset_of! from the declaration itself, never copied \
+         from a drawing.",
+        offsets[0], offsets[1], offsets[2], offsets[3]
+    )
+}
+
+/// The twin's failure, walked: its offsets against the treaty's.
+pub fn treaty_twin_exhibit() -> String {
+    let real = treaty_offsets();
+    let twin = treaty_twin_offsets();
+    format!(
+        "The mis-cut twin asserts the same treaty with no padding: tag \
+         at {}, value at {}, flag at {}, tail at {}. Against the stone's \
+         {}, {}, {}, {} it fails on both sides of the line — a layout is \
+         a promise about bytes, and the twin breaks it at the second \
+         field.",
+        twin[0], twin[1], twin[2], twin[3], real[0], real[1], real[2], real[3]
+    )
+}
+
+/// The treaty's stated error code for a contained panic: the code the
+/// firewall speaks when a far-side callback faults. It never unwinds
+/// across the line.
+pub const TREATY_PANIC_CODE: u8 = 7;
+
+/// What a far-side callback does when invoked, as declared in the
+/// treaty schedule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CallbackFate {
+    Returns,
+    Errors(u8),
+    Panics,
+}
+
+const CALLBACK_FATES: [CallbackFate; 5] = [
+    CallbackFate::Returns,
+    CallbackFate::Errors(3),
+    CallbackFate::Returns,
+    CallbackFate::Panics,
+    CallbackFate::Errors(5),
+];
+
+/// Invoke one callback as the far side runs it — uncontained.
+fn invoke_callback(fate: CallbackFate) -> Result<i32, u8> {
+    match fate {
+        CallbackFate::Returns => Ok(0),
+        CallbackFate::Errors(code) => Err(code),
+        CallbackFate::Panics => panic!("the far side's callback faults"),
+    }
+}
+
+/// The firewall: invoke behind catch_unwind, so a panic becomes the
+/// treaty's stated code instead of unwinding across the line. The
+/// outcome class is 0 (returned), 1 (treaty error), 2 (contained).
+fn firewall_outcome(fate: CallbackFate) -> u8 {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| invoke_callback(fate))) {
+        Ok(Ok(_)) => 0,
+        Ok(Err(_)) => 1,
+        Err(_) => 2,
+    }
+}
+
+/// The five callbacks' true outcome classes, run through the firewall.
+pub fn treaty_callback_outcomes() -> [u8; 5] {
+    CALLBACK_FATES.map(firewall_outcome)
+}
+
+/// The exhibit text for the Callback Wall: the schedule as declared,
+/// the stated panic code, and the one callback the schedule never
+/// priced (index 4, the envoy's acknowledgement).
+pub fn treaty_callback_exhibit() -> String {
+    format!(
+        "Five callbacks stand in the wall's schedule: the stone-reader's \
+         report (returns), the far side's lookup (treaty error 3), the \
+         tally-keeper's sum (returns), the echo (faults — the firewall \
+         contains it as code {TREATY_PANIC_CODE}, and it never unwinds \
+         across), and the envoy's acknowledgement (treaty error 5). The \
+         acknowledgement's price was never entered; price it."
+    )
+}
+
+// Who frees, in the Ownership Terms: 0 = the lender/owner side,
+// 1 = the receiver side, 2 = both sides, 3 = no one.
+const TERM_FREERS: [[u8; 3]; 3] = [
+    [0, 1, 2], // the lent text: lender / borrower / both
+    [1, 0, 2], // the borrowed count: borrower / owner / both
+    [0, 1, 2], // the outliving buffer: lender / receiver / both
+];
+
+/// The freer each good's nature requires: the lent text returns to
+/// its lender; the borrowed count returns to its owner; the buffer
+/// that outlives its lender belongs to its receiver.
+const TERM_REQUIRED_FREER: [u8; 3] = [0, 0, 1];
+
+/// The true clause for each good, found by matching each clause's
+/// freer against the freer the good's nature requires. A clause
+/// naming both sides (or no one) can never be the true term: the
+/// true set makes double-free unrepresentable.
+pub fn treaty_true_terms() -> [u8; 3] {
+    let mut truth = [0u8; 3];
+    for (good, freers) in TERM_FREERS.iter().enumerate() {
+        for (clause, freer) in freers.iter().enumerate() {
+            if *freer == TERM_REQUIRED_FREER[good] {
+                truth[good] = clause as u8;
+            }
+        }
+    }
+    truth
+}
+
+/// Whether a drafted term set is sound: every good's chosen clause
+/// names exactly the required single freer.
+pub fn treaty_terms_sound(terms: [u8; 3]) -> bool {
+    (0..3).all(|g| TERM_FREERS[g][terms[g] as usize] == TERM_REQUIRED_FREER[g])
+}
+
+/// The exhibit text for the Ownership Terms.
+pub fn treaty_terms_exhibit() -> String {
+    "Three goods cross under drafted terms: the lent text, the \
+     borrowed count, and the buffer that outlives its lender. Of every \
+     clause ask two questions: who frees — and can two hands free? A \
+     term set in which any good has two freers (or none) leaves \
+     double-free written into the treaty."
+        .to_string()
+}
+
+/// The generated manifest: lines computed from the treaty facts —
+/// the stone's offsets, the contained panic's code, the terms'
+/// freers. Never hand-edited; regeneration recomputes exactly this.
+pub fn treaty_manifest_lines() -> Vec<String> {
+    let offsets = treaty_offsets();
+    let freers = TERM_REQUIRED_FREER;
+    vec![
+        format!(
+            "stone: tag@{} value@{} flag@{} tail@{}",
+            offsets[0], offsets[1], offsets[2], offsets[3]
+        ),
+        format!("callback: the echo is contained as code {TREATY_PANIC_CODE}"),
+        format!(
+            "terms: freers are lender {}, owner {}, receiver {}",
+            freers[0], freers[1], freers[2]
+        ),
+        "wrapper: declaration, firewall, terms".to_string(),
+    ]
+}
+
+/// The manifest chamber's exhibit: the manifest as found carries a
+/// hand-edited line, which the seal refuses; the generated lines are
+/// what regeneration restores.
+pub fn treaty_manifest_exhibit() -> String {
+    let lines = treaty_manifest_lines();
+    format!(
+        "As found, the manifest's first line reads 'stone: tag@0 \
+         value@1 flag@8 tail@10' — a hand edit, and the seal refuses \
+         it: the value stands at 4, proven by the Plumb Line. The \
+         generated manifest reads: {}",
+        lines.join("; ")
+    )
+}
+
+/// The wrapper parts with their treaty ranks: the declaration first,
+/// then the crossing's containment, then its terms.
+const WRAPPER_RANKS: [u8; 3] = [0, 1, 2];
+
+/// The wrapper part for each slot, in treaty order — found by
+/// ranking the parts, not by assertion.
+pub fn treaty_wrapper_order() -> [u8; 3] {
+    let mut order = [0u8; 3];
+    for (part, rank) in WRAPPER_RANKS.iter().enumerate() {
+        order[*rank as usize] = part as u8;
+    }
+    order
+}
+
+/// The exhibit text for the Generated Manifest chamber.
+pub fn treaty_wrapper_exhibit() -> String {
+    "One crossing is to be wrapped in the safe wrapper: its \
+     declaration, its firewall, and its terms, assembled in treaty \
+     order. A wrapper assembled out of order wraps nothing."
+        .to_string()
+}
+
+/// One of the six crossings the sieve mis-sorts: what it looks like
+/// and what the manifest declares it to be. Kinds: 0 stone, 1 panel,
+/// 2 buffer.
+pub struct Crossing {
+    pub name: &'static str,
+    pub appearance: u8,
+    pub declared: u8,
+}
+
+/// The six crossings, in sieve order. Two wear the wrong face: the
+/// painted panel (index 1) looks like a stone, and the plain stone
+/// (index 3) looks like a panel.
+pub const TREATY_CROSSINGS: [Crossing; 6] = [
+    Crossing {
+        name: "the reader's stone",
+        appearance: 0,
+        declared: 0,
+    },
+    Crossing {
+        name: "the painted panel",
+        appearance: 0,
+        declared: 1,
+    },
+    Crossing {
+        name: "the envoy's buffer",
+        appearance: 2,
+        declared: 2,
+    },
+    Crossing {
+        name: "the plain stone",
+        appearance: 1,
+        declared: 0,
+    },
+    Crossing {
+        name: "the tally buffer",
+        appearance: 2,
+        declared: 2,
+    },
+    Crossing {
+        name: "the spare panel",
+        appearance: 1,
+        declared: 1,
+    },
+];
+
+/// The six crossings' declared kinds, from the manifest.
+pub fn treaty_crossing_kinds() -> [u8; 6] {
+    TREATY_CROSSINGS.map(|c| c.declared)
+}
+
+/// The six crossings' appearances — the sieve's false evidence.
+pub fn treaty_crossing_appearances() -> [u8; 6] {
+    TREATY_CROSSINGS.map(|c| c.appearance)
+}
+
+/// The FOE exhibit texts, in sequence.
+pub fn treaty_foe_exhibit(index: usize) -> String {
+    match index {
+        0 => "A decoy exhibited: the painted panel's face is a stone's, \
+              its back is blank. The sieve waved it through as a stone \
+              crossing — it sorts by appearance."
+            .to_string(),
+        1 => "Two crossings waved as one: the tally says one, the \
+              stones are two — the panel rode in touching the reader's \
+              stone and the sieve counted the pair once."
+            .to_string(),
+        _ => "A real stone refused: the plain stone looks like a \
+              panel, and the sieve turned it away. The manifest \
+              declares it a stone; appearance is not kind."
+            .to_string(),
+    }
+}
+#[cfg(test)]
+mod treaty_step_tests {
+    use super::*;
+
+    #[test]
+    fn treaty_offsets_are_the_repr_c_layout() {
+        assert_eq!(treaty_offsets(), [0, 4, 8, 10]);
+        assert_eq!(treaty_layout_facts(), (12, 4));
+    }
+
+    #[test]
+    fn treaty_twin_offsets_are_the_packed_layout() {
+        assert_eq!(treaty_twin_offsets(), [0, 1, 5, 7]);
+        assert_ne!(treaty_twin_offsets(), treaty_offsets());
+    }
+
+    #[test]
+    fn treaty_true_layouts_pick_the_proven_statements() {
+        assert_eq!(treaty_true_layouts(), [0, 0]);
+    }
+
+    #[test]
+    fn treaty_exhibits_carry_the_real_numbers() {
+        assert!(treaty_exhibit().contains("12 bytes"));
+        assert!(treaty_twin_exhibit().contains("value at 1"));
+    }
+
+    #[test]
+    fn callback_outcomes_run_through_the_firewall() {
+        assert_eq!(treaty_callback_outcomes(), [0, 1, 0, 2, 1]);
+    }
+
+    #[test]
+    fn the_panic_is_real_and_only_the_firewall_contains_it() {
+        // Adversarial: uncontained, the echo callback truly panics;
+        // containment is the firewall's doing, not the callback's.
+        let raw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            invoke_callback(CallbackFate::Panics)
+        }));
+        assert!(raw.is_err());
+        assert_eq!(firewall_outcome(CallbackFate::Panics), 2);
+        assert_eq!(TREATY_PANIC_CODE, 7);
+    }
+
+    #[test]
+    fn true_terms_name_exactly_one_freer_per_good() {
+        assert_eq!(treaty_true_terms(), [0, 1, 1]);
+        assert!(treaty_terms_sound(treaty_true_terms()));
+    }
+
+    #[test]
+    fn double_free_terms_are_unsound() {
+        // Adversarial: clause 2 names both sides as freer for goods 0
+        // and 2 and the count — a treaty written for double-free.
+        assert!(!treaty_terms_sound([2, 2, 2]));
+        // The lender freeing the outliving buffer is use-after-free,
+        // not sound either.
+        assert!(!treaty_terms_sound([0, 1, 0]));
+    }
+
+    #[test]
+    fn manifest_lines_are_generated_from_facts() {
+        let lines = treaty_manifest_lines();
+        assert!(lines[0].contains("value@4"));
+        assert!(lines[1].contains("code 7"));
+        assert_eq!(treaty_wrapper_order(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn crossing_kinds_come_from_the_manifest_not_appearance() {
+        assert_eq!(treaty_crossing_kinds(), [0, 1, 2, 0, 2, 1]);
+        // Adversarial: sorting by appearance — the sieve's way — is
+        // a different, wrong sort; exactly two crossings wear the
+        // wrong face.
+        let kinds = treaty_crossing_kinds();
+        let looks = treaty_crossing_appearances();
+        assert_ne!(kinds, looks);
+        assert_eq!(
+            kinds
+                .iter()
+                .zip(looks.iter())
+                .filter(|(k, l)| k != l)
+                .count(),
+            2
+        );
+    }
+    #[test]
+    fn twin_facts_would_fail_the_stone_judge() {
+        // Adversarial: claims copied from the packed twin must not
+        // satisfy the stone's judge inputs.
+        let claimed: [u8; 4] = treaty_twin_offsets().map(|o| o as u8);
+        let real: [u8; 4] = treaty_offsets().map(|o| o as u8);
+        assert_ne!(claimed, real);
+    }
+}
+
 /// Place five authored colliders; flood a separate fresh cellar with four.
 pub fn hoard_cellar_trace() -> ([u8; 5], u8) {
     let mut map = CellarMap::new(crate::content::F9_CELLAR_CAPACITY);
@@ -4523,5 +4969,812 @@ mod floor9_step4_tests {
             0,
             Some(Stamped::seal(counts.iter().sum(), a.census_id()))
         ));
+    }
+}
+
+/// Floor 11 — the authored die's only countable is its hashmark total.
+pub fn rune_hashmark_totals() -> [u8; 5] {
+    crate::content::RUNE_EXPANSIONS.map(|s| s.bytes().filter(|&b| b == b'#').count() as u8)
+}
+pub fn rune_predictions_exact(predictions: &[u8; 5]) -> bool {
+    *predictions == rune_hashmark_totals()
+}
+pub fn rune_names_exact(marks: &[u8; 4], capture_found: u8) -> bool {
+    *marks == crate::content::RUNE_MARKS_KEY && capture_found == crate::content::RUNE_CAPTURE_PAGE
+}
+/// A legible comparison, generated from the very tables the judge reads.
+pub fn rune_die_comparison(predictions: &[u8; 5]) -> String {
+    let totals = rune_hashmark_totals();
+    crate::content::RUNE_EXPANSIONS
+        .iter()
+        .enumerate()
+        .map(|(i, expansion)| {
+            format!(
+                "Brief {}: {:?} → {} hashmarks; predicted {}: {}",
+                i + 1,
+                expansion,
+                totals[i],
+                predictions[i],
+                if totals[i] == predictions[i] {
+                    "exact"
+                } else {
+                    "mismatch"
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Floor 11 — the press rules each proposal buildable or refused.
+pub fn press_verdicts_exact(verdicts: &[u8; 5]) -> bool {
+    verdicts.iter().all(|&v| v == 0 || v == 1) && *verdicts == crate::content::PRESS_VERDICTS
+}
+fn press_word(verdict: u8) -> &'static str {
+    match verdict {
+        0 => "Buildable",
+        1 => "Refused",
+        _ => "Out-of-domain",
+    }
+}
+/// A legible comparison, generated from the very tables the judge reads.
+pub fn press_comparison(verdicts: &[u8; 5]) -> String {
+    crate::content::PRESS_BRIEFS
+        .iter()
+        .enumerate()
+        .map(|(i, brief)| {
+            format!(
+                "Brief {}: {} — filed {}; the press rules {}: {}",
+                i + 1,
+                brief,
+                press_word(verdicts[i]),
+                press_word(crate::content::PRESS_VERDICTS[i]),
+                if verdicts[i] == crate::content::PRESS_VERDICTS[i] {
+                    "exact"
+                } else {
+                    "mismatch"
+                }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Floor 11 — the die derives a face only from stock it owns.
+/// Domain first: the filed line and reason must name real entries in the
+/// refused shape and the reason table before any equality is read.
+pub fn derive_faces_exact(derived: &[bool; 2], error_line: u8, error_reason: u8) -> bool {
+    let refused_lines = crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize]
+        .1
+        .len() as u8;
+    if error_line >= refused_lines || error_reason >= crate::content::DERIVE_REASONS.len() as u8 {
+        return false;
+    }
+    *derived == [true, true]
+        && error_line == crate::content::DERIVE_ERROR_LINE
+        && error_reason == crate::content::DERIVE_ERROR_REASON
+}
+/// A legible comparison, generated from the very tables the judge reads.
+/// Never panics: an out-of-domain filed line or reason renders as a
+/// catch-all text and reads as a mismatch.
+pub fn derive_comparison(derived: &[bool; 2], error_line: u8, error_reason: u8) -> String {
+    let refused = crate::content::DERIVE_SHAPES[crate::content::DERIVE_REFUSED as usize];
+    let line_text = refused
+        .1
+        .get(usize::from(error_line))
+        .copied()
+        .unwrap_or("(no such line)");
+    let reason_text = crate::content::DERIVE_REASONS
+        .get(usize::from(error_reason))
+        .copied()
+        .unwrap_or("(no such reason)");
+    let key_line = refused.1[usize::from(crate::content::DERIVE_ERROR_LINE)];
+    let key_reason =
+        crate::content::DERIVE_REASONS[usize::from(crate::content::DERIVE_ERROR_REASON)];
+    [
+        format!(
+            "{} derived: filed {}; the die rules {}: {}",
+            crate::content::DERIVE_SHAPES[0].0,
+            derived[0],
+            true,
+            if derived[0] { "exact" } else { "mismatch" }
+        ),
+        format!(
+            "{} derived: filed {}; the die rules {}: {}",
+            crate::content::DERIVE_SHAPES[1].0,
+            derived[1],
+            true,
+            if derived[1] { "exact" } else { "mismatch" }
+        ),
+        format!(
+            "{} error: filed line {}, reason {}; the die rules line {}, reason {}: {}",
+            refused.0,
+            line_text,
+            reason_text,
+            key_line,
+            key_reason,
+            if error_line == crate::content::DERIVE_ERROR_LINE
+                && error_reason == crate::content::DERIVE_ERROR_REASON
+            {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+    ]
+    .join("\n")
+}
+
+/// The Error Gallery judge: true exactly when every exhibit is matched to
+/// its canonical line and both flags are filed. The domain is checked
+/// first — any match outside GALLERY_LINES refuses the slate outright
+/// rather than indexing past the end.
+pub fn gallery_matches_exact(matches: &[u8; 4], gentle_flagged: bool, panic_flagged: bool) -> bool {
+    if matches
+        .iter()
+        .any(|&m| m >= crate::content::GALLERY_LINES.len() as u8)
+    {
+        return false;
+    }
+    *matches == crate::content::GALLERY_MATCHES && gentle_flagged && panic_flagged
+}
+
+/// The gallery's comparison page: one line per exhibit (filed line against
+/// the ruled line), then the Gentle Total flag line and the die-panic flag
+/// line. Never panics on out-of-domain filings.
+pub fn gallery_comparison(matches: &[u8; 4], gentle_flagged: bool, panic_flagged: bool) -> String {
+    let mut lines = Vec::new();
+    for (i, &filed_match) in matches.iter().enumerate() {
+        let span = crate::content::GALLERY_EXHIBITS[i].0;
+        let in_domain = filed_match < crate::content::GALLERY_LINES.len() as u8;
+        let filed_text = if in_domain {
+            crate::content::GALLERY_LINES[filed_match as usize]
+        } else {
+            "(no such line)"
+        };
+        let key_text = crate::content::GALLERY_LINES[crate::content::GALLERY_MATCHES[i] as usize];
+        let verdict = if in_domain && filed_match == crate::content::GALLERY_MATCHES[i] {
+            "exact"
+        } else {
+            "mismatch"
+        };
+        lines.push(format!(
+            "Exhibit {} ({}): filed line {}; the gallery rules {}: {}",
+            i + 1,
+            span,
+            filed_text,
+            key_text,
+            verdict
+        ));
+    }
+    let gentle_verdict = if gentle_flagged { "exact" } else { "mismatch" };
+    lines.push(format!(
+        "The Gentle Total: filed {}; the gallery rules flagged: {}",
+        if gentle_flagged {
+            "flagged"
+        } else {
+            "not flagged"
+        },
+        gentle_verdict
+    ));
+    let panic_verdict = if panic_flagged { "exact" } else { "mismatch" };
+    lines.push(format!(
+        "The die-panic: filed {}; the gallery rules flagged: {}",
+        if panic_flagged {
+            "flagged"
+        } else {
+            "not flagged"
+        },
+        panic_verdict
+    ));
+    lines.join("\n")
+}
+
+// Pure validation functions for Floor 11 FOE — The Second Tongue
+// (PAX-CURED at the Run 4 gate: foe_table_missing counts any value
+// above a filed destination (> 3) as missing; foe_comparison renders
+// the pinned six lines in the house "filed / rules" voice and names
+// the missing count when the table is incomplete).
+// Never panics; handles out-of-domain filings gracefully.
+
+/// The census is exact when the filed count and names match the key.
+pub fn foe_census_exact(count: u8, names: &[bool; 4]) -> bool {
+    count == crate::content::FOE_CENSUS_COUNT && names == &crate::content::FOE_CENSUS_NAMES
+}
+
+/// The complete diagnosis: domain first (count < 5, class_size < 7,
+/// arrival < 5), then census exact, class size, and arrival.
+pub fn foe_diagnosis_exact(count: u8, names: &[bool; 4], class_size: u8, arrival: u8) -> bool {
+    if count >= 5 || class_size >= 7 || arrival >= 5 {
+        return false;
+    }
+    foe_census_exact(count, names)
+        && class_size == crate::content::FOE_CLASS_SIZE
+        && arrival == crate::content::FOE_ARRIVAL
+}
+
+/// The die trials are exact when the filed totals match the C1 key
+/// (the five rune trial briefs, both edge briefs included).
+pub fn foe_trials_exact(trials: &[u8; 5]) -> bool {
+    trials == &rune_hashmark_totals()
+}
+
+/// Count missing table cells: any value above a filed destination
+/// (> 3) counts as missing — the unset sentinel and anything beyond.
+pub fn foe_table_missing(table: &[u8; 3]) -> u8 {
+    table.iter().filter(|&&value| value > 3).count() as u8
+}
+
+/// The completed table is exact only when no cell is missing and
+/// every cell matches the key.
+pub fn foe_table_exact(table: &[u8; 3]) -> bool {
+    foe_table_missing(table) == 0 && table == &crate::content::FOE_TABLE
+}
+
+/// Six lines: census count, census names, class, arrival, trials,
+/// table (with the missing count named when incomplete), each ending
+/// exact|mismatch. Out-of-domain filed values render as
+/// "(no such name)" rather than indexing with them.
+pub fn foe_comparison(
+    count: u8,
+    names: &[bool; 4],
+    class_size: u8,
+    arrival: u8,
+    trials: &[u8; 5],
+    table: &[u8; 3],
+) -> String {
+    let filed_names: Vec<&str> = crate::content::FOE_CENSUS_CANDIDATES
+        .iter()
+        .zip(names.iter())
+        .filter(|&(_, &filed)| filed)
+        .map(|(&name, _)| name)
+        .collect();
+    let key_names: Vec<&str> = crate::content::FOE_CENSUS_CANDIDATES
+        .iter()
+        .zip(crate::content::FOE_CENSUS_NAMES.iter())
+        .filter(|&(_, &key)| key)
+        .map(|(&name, _)| name)
+        .collect();
+    let filed_arrival = crate::content::FOE_ARRIVAL_CANDIDATES
+        .get(usize::from(arrival))
+        .copied()
+        .unwrap_or("(no such name)");
+    let key_arrival =
+        crate::content::FOE_ARRIVAL_CANDIDATES[usize::from(crate::content::FOE_ARRIVAL)];
+    let missing = foe_table_missing(table);
+    let table_line = if missing > 0 {
+        format!(
+            "Completed table: filed {:?}; the press rules {:?}; {} roads still unnamed: {}",
+            table,
+            crate::content::FOE_TABLE,
+            missing,
+            if foe_table_exact(table) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        )
+    } else {
+        format!(
+            "Completed table: filed {:?}; the press rules {:?}: {}",
+            table,
+            crate::content::FOE_TABLE,
+            if foe_table_exact(table) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        )
+    };
+    [
+        format!(
+            "Census: filed count {}; the press rules {}: {}",
+            count,
+            crate::content::FOE_CENSUS_COUNT,
+            if count == crate::content::FOE_CENSUS_COUNT {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Census names: filed [{}]; the press rules [{}]: {}",
+            filed_names.join(", "),
+            key_names.join(", "),
+            if names == &crate::content::FOE_CENSUS_NAMES {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Default-routed class: filed {}; the press rules {}: {}",
+            class_size,
+            crate::content::FOE_CLASS_SIZE,
+            if class_size == crate::content::FOE_CLASS_SIZE {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Traveller {}: filed arrival {}; the press rules {}: {}",
+            crate::content::FOE_TRAVELLER,
+            filed_arrival,
+            key_arrival,
+            if arrival == crate::content::FOE_ARRIVAL {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        format!(
+            "Die trials: filed {:?}; the press rules {:?}: {}",
+            trials,
+            rune_hashmark_totals(),
+            if foe_trials_exact(trials) {
+                "exact"
+            } else {
+                "mismatch"
+            }
+        ),
+        table_line,
+    ]
+    .join("\n")
+}
+
+#[cfg(test)]
+mod floor11_gallery_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn gallery_exact_key_passes() {
+        assert!(gallery_matches_exact(&GALLERY_MATCHES, true, true));
+    }
+    // validation: the comparison on the key has six lines, no mismatch,
+    // and quotes both the gentle span and the panic text.
+    #[test]
+    fn gallery_comparison_on_key_is_clean() {
+        let comparison = gallery_comparison(&GALLERY_MATCHES, true, true);
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(!comparison.contains("mismatch"));
+        assert!(comparison.contains("# # ###"));
+        assert!(comparison.contains("The die-panic: filed flagged"));
+    }
+    // validation: a wrong-but-in-domain filing renders its filed text and
+    // reads mismatch on that exhibit's line only.
+    #[test]
+    fn gallery_comparison_renders_filed_line() {
+        let mut filed = GALLERY_MATCHES;
+        filed[0] = 0;
+        let comparison = gallery_comparison(&filed, true, true);
+        let first = comparison.lines().next().unwrap();
+        assert!(first.contains(GALLERY_LINES[0]));
+        assert!(first.ends_with("mismatch"));
+        assert_eq!(comparison.matches("mismatch").count(), 1);
+    }
+    // adversarial: a single wrong match fails the slate.
+    #[test]
+    fn gallery_single_mismatch_fails() {
+        let mut filed = GALLERY_MATCHES;
+        filed[2] = 3;
+        assert!(!gallery_matches_exact(&filed, true, true));
+    }
+    // adversarial: an out-of-domain match fails the slate and the
+    // comparison renders it as (no such line) instead of panicking.
+    #[test]
+    fn gallery_out_of_domain_match_fails() {
+        let mut filed = GALLERY_MATCHES;
+        filed[1] = 4;
+        assert!(!gallery_matches_exact(&filed, true, true));
+        let comparison = gallery_comparison(&filed, true, true);
+        assert!(comparison.contains("(no such line)"));
+    }
+    // adversarial: either flag missing fails the slate, and the
+    // comparison's flag lines name the miss.
+    #[test]
+    fn gallery_missing_flag_fails() {
+        assert!(!gallery_matches_exact(&GALLERY_MATCHES, false, true));
+        assert!(!gallery_matches_exact(&GALLERY_MATCHES, true, false));
+        let comparison = gallery_comparison(&GALLERY_MATCHES, false, true);
+        assert!(comparison.contains("The Gentle Total: filed not flagged"));
+        assert!(
+            comparison.contains("The die-panic: filed flagged; the gallery rules flagged: exact")
+        );
+    }
+}
+
+#[cfg(test)]
+mod floor11_derive_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn exact_key_passes() {
+        assert!(derive_faces_exact(
+            &[true, true],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+    }
+    // validation: the comparison on the key has three lines, no mismatch,
+    // and quotes the refused shape's true line and reason from the tables.
+    #[test]
+    fn comparison_on_key_is_legible() {
+        let comparison = derive_comparison(&[true, true], DERIVE_ERROR_LINE, DERIVE_ERROR_REASON);
+        assert_eq!(comparison.lines().count(), 3);
+        assert!(!comparison.contains("mismatch"));
+        assert!(comparison.contains("warp: thread"));
+        assert!(comparison.contains(DERIVE_REASONS[usize::from(DERIVE_ERROR_REASON)]));
+    }
+    // validation: the comparison is generated from the shapes themselves.
+    #[test]
+    fn comparison_quotes_each_shape() {
+        let comparison = derive_comparison(&[true, true], DERIVE_ERROR_LINE, DERIVE_ERROR_REASON);
+        for (name, _) in DERIVE_SHAPES {
+            assert!(comparison.contains(name));
+        }
+    }
+    // adversarial: either shape left un-derived fails.
+    #[test]
+    fn underived_shapes_are_refused() {
+        assert!(!derive_faces_exact(
+            &[false, true],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+        assert!(!derive_faces_exact(
+            &[true, false],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+        assert!(!derive_faces_exact(
+            &[false, false],
+            DERIVE_ERROR_LINE,
+            DERIVE_ERROR_REASON
+        ));
+    }
+    // adversarial: every wrong in-domain line or reason fails.
+    #[test]
+    fn wrong_line_or_reason_is_refused() {
+        for line in [0u8, 2] {
+            assert!(!derive_faces_exact(
+                &[true, true],
+                line,
+                DERIVE_ERROR_REASON
+            ));
+            assert!(
+                derive_comparison(&[true, true], line, DERIVE_ERROR_REASON).contains("mismatch")
+            );
+        }
+        for reason in [0u8, 2, 3] {
+            assert!(!derive_faces_exact(
+                &[true, true],
+                DERIVE_ERROR_LINE,
+                reason
+            ));
+            assert!(
+                derive_comparison(&[true, true], DERIVE_ERROR_LINE, reason).contains("mismatch")
+            );
+        }
+    }
+    // adversarial: out-of-domain filings fail, never panic, and render
+    // as the catch-all texts.
+    #[test]
+    fn out_of_domain_is_refused_and_legible() {
+        assert!(!derive_faces_exact(&[true, true], 3, DERIVE_ERROR_REASON));
+        assert!(!derive_faces_exact(&[true, true], DERIVE_ERROR_LINE, 4));
+        let by_line = derive_comparison(&[true, true], 3, DERIVE_ERROR_REASON);
+        assert!(by_line.contains("(no such line)"));
+        assert!(by_line.contains("mismatch"));
+        let by_reason = derive_comparison(&[true, true], DERIVE_ERROR_LINE, 4);
+        assert!(by_reason.contains("(no such reason)"));
+        assert!(by_reason.contains("mismatch"));
+    }
+}
+
+#[cfg(test)]
+mod floor11_press_tests {
+    use super::*;
+    use crate::content::*;
+    // validation: the exact key passes.
+    #[test]
+    fn exact_key_passes() {
+        assert!(press_verdicts_exact(&PRESS_VERDICTS));
+    }
+    // validation: the comparison names no mismatch on the key.
+    #[test]
+    fn comparison_on_key_names_no_mismatch() {
+        let comparison = press_comparison(&PRESS_VERDICTS);
+        assert_eq!(comparison.lines().count(), 5);
+        assert!(!comparison.contains("mismatch"));
+    }
+    // validation: the comparison is generated from the briefs themselves.
+    #[test]
+    fn comparison_quotes_each_brief() {
+        let comparison = press_comparison(&PRESS_VERDICTS);
+        for brief in PRESS_BRIEFS {
+            assert!(comparison.contains(brief));
+        }
+    }
+    // adversarial: every single flipped verdict fails.
+    #[test]
+    fn every_single_flip_is_refused() {
+        for row in 0..5 {
+            let mut verdicts = PRESS_VERDICTS;
+            verdicts[row] ^= 1;
+            assert!(!press_verdicts_exact(&verdicts), "row {row}");
+            assert!(press_comparison(&verdicts).contains("mismatch"));
+        }
+    }
+    // adversarial: an out-of-domain value is never exact.
+    #[test]
+    fn out_of_domain_is_refused() {
+        for row in 0..5 {
+            let mut verdicts = PRESS_VERDICTS;
+            verdicts[row] = 2;
+            assert!(!press_verdicts_exact(&verdicts), "row {row}");
+        }
+    }
+    // adversarial: uniform slates fail (neither uniform slate is the key).
+    #[test]
+    fn uniform_slates_are_refused() {
+        assert!(!press_verdicts_exact(&[0; 5]));
+        assert!(!press_verdicts_exact(&[1; 5]));
+    }
+}
+
+#[cfg(test)]
+mod floor11_die_tests {
+    use super::*;
+    use crate::content::*;
+    #[test]
+    fn canonical_die_outputs_include_both_edges_and_legible_comparison() {
+        assert_eq!(RUNE_BRIEFS.len(), RUNE_EXPANSIONS.len());
+        assert_eq!(rune_hashmark_totals(), [1, 3, 4, 5, 0]);
+        assert!(RUNE_EXPANSIONS[3].ends_with("###"));
+        assert!(RUNE_EXPANSIONS[4].is_empty());
+        assert!(rune_predictions_exact(&[1, 3, 4, 5, 0]));
+        let comparison = rune_die_comparison(&[1, 3, 4, 5, 0]);
+        assert_eq!(comparison.lines().count(), 5);
+        assert!(comparison.contains("Brief 5: \"\" → 0 hashmarks"));
+        assert!(!comparison.contains("mismatch"));
+    }
+    #[test]
+    fn canonical_pages_have_mixed_owners_and_a_distinct_capture_sentinel() {
+        assert_eq!(RUNE_PAGES.len(), 4);
+        for (page, key) in RUNE_MARKS_KEY.iter().enumerate() {
+            assert!(*key > 0 && *key < 15, "mixed ownership on page {page}");
+            assert_eq!(RUNE_PAGES[page].1.len(), 4);
+        }
+        assert_eq!(
+            RUNE_PAGES
+                .iter()
+                .filter(|(context, _)| context.contains("this is capture"))
+                .count(),
+            1
+        );
+        assert!(
+            RUNE_PAGES[usize::from(RUNE_CAPTURE_PAGE)]
+                .0
+                .contains("UNHYGIENIC")
+        );
+        assert!(RUNE_CAPTURE_NOT_YET >= RUNE_PAGES.len() as u8);
+        assert!(rune_names_exact(&RUNE_MARKS_KEY, RUNE_CAPTURE_PAGE));
+    }
+    #[test]
+    fn every_single_count_error_including_trailing_and_empty_is_refused() {
+        let exact = rune_hashmark_totals();
+        for row in 0..5 {
+            for wrong in 0..=u8::MAX {
+                if wrong == exact[row] {
+                    continue;
+                }
+                let mut prediction = exact;
+                prediction[row] = wrong;
+                assert!(
+                    !rune_predictions_exact(&prediction),
+                    "row {row}, value {wrong}"
+                );
+                assert!(rune_die_comparison(&prediction).contains("mismatch"));
+            }
+        }
+    }
+    #[test]
+    fn every_ownership_bit_error_and_wrong_capture_is_refused() {
+        for page in 0..4 {
+            for bit in 0..8 {
+                let mut marks = RUNE_MARKS_KEY;
+                marks[page] ^= 1 << bit;
+                assert!(!rune_names_exact(&marks, RUNE_CAPTURE_PAGE));
+            }
+        }
+        for capture in 0..=u8::MAX {
+            if capture != RUNE_CAPTURE_PAGE {
+                assert!(!rune_names_exact(&RUNE_MARKS_KEY, capture));
+            }
+        }
+    }
+}
+
+// Test suite for Floor 11 FOE — The Second Tongue (PAX-CURED at the
+// Run 4 gate: exact half validation / half adversarial, correctly
+// labelled, every assertion distinct; trio assertions adopted where
+// sound, the missing positive cases added).
+
+#[cfg(test)]
+mod floor11_foe_tests {
+    use super::*;
+    use crate::content::*;
+
+    // VALIDATION (8)
+
+    // validation: the key census passes exactly.
+    #[test]
+    fn census_exact_passes() {
+        assert!(foe_census_exact(FOE_CENSUS_COUNT, &FOE_CENSUS_NAMES));
+    }
+
+    // validation: the full key diagnosis passes exactly.
+    #[test]
+    fn diagnosis_exact_passes() {
+        assert!(foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL
+        ));
+    }
+
+    // validation: the trial totals from the C1 briefs (trailing-marks
+    // and empty-page edge briefs included) are exact.
+    #[test]
+    fn trials_edge_briefs_totals() {
+        let trials = rune_hashmark_totals();
+        assert!(foe_trials_exact(&trials));
+    }
+
+    // validation: the completed key table is exact.
+    #[test]
+    fn table_exact_passes() {
+        assert!(foe_table_exact(&FOE_TABLE));
+    }
+
+    // validation: the untouched slate (every cell unset) reports all
+    // three cells missing.
+    #[test]
+    fn table_missing_three_on_unset_slate() {
+        assert_eq!(foe_table_missing(&[FOE_TABLE_UNSET; 3]), 3);
+    }
+
+    // validation: the completed table reports no missing cells.
+    #[test]
+    fn table_missing_none_when_complete() {
+        assert_eq!(foe_table_missing(&FOE_TABLE), 0);
+    }
+
+    // validation: a comparison filed on the key renders six lines and
+    // no mismatch.
+    #[test]
+    fn comparison_on_key_is_clean() {
+        let comparison = foe_comparison(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL,
+            &rune_hashmark_totals(),
+            &FOE_TABLE,
+        );
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(!comparison.contains("mismatch"));
+    }
+
+    // validation: the comparison's arrival line names the unnamed end
+    // for the key filing.
+    #[test]
+    fn comparison_arrival_names_unnamed_end() {
+        let comparison = foe_comparison(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            FOE_ARRIVAL,
+            &rune_hashmark_totals(),
+            &FOE_TABLE,
+        );
+        let arrival_line = comparison.lines().nth(3).unwrap();
+        assert!(arrival_line.contains("the unnamed end"));
+        assert!(arrival_line.ends_with("exact"));
+    }
+
+    // ADVERSARIAL (8)
+
+    // adversarial: filing D — a keep no road reaches — fails the census
+    // even with the right count.
+    #[test]
+    fn d_filed_fails_census() {
+        let mut names = FOE_CENSUS_NAMES;
+        names[2] = true;
+        assert!(!foe_census_exact(FOE_CENSUS_COUNT, &names));
+    }
+
+    // adversarial: the right names with the wrong count fail.
+    #[test]
+    fn count_only_wrong_fails() {
+        assert!(!foe_census_exact(4, &FOE_CENSUS_NAMES));
+    }
+
+    // adversarial: a wrong class size fails the diagnosis even with
+    // the census and arrival on the key.
+    #[test]
+    fn class_size_wrong_fails_diagnosis() {
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            2,
+            FOE_ARRIVAL
+        ));
+    }
+
+    // adversarial: an arrival at a named keep fails the diagnosis —
+    // the traveller must arrive nowhere the brief named.
+    #[test]
+    fn arrival_at_named_keep_fails() {
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            0
+        ));
+    }
+
+    // adversarial: partially filed tables report the exact missing
+    // count as filings complete (two missing, then one).
+    #[test]
+    fn table_missing_counts_partials() {
+        assert_eq!(
+            foe_table_missing(&[FOE_TABLE[0], FOE_TABLE_UNSET, FOE_TABLE_UNSET]),
+            2
+        );
+        assert_eq!(
+            foe_table_missing(&[FOE_TABLE[0], FOE_TABLE[1], FOE_TABLE_UNSET]),
+            1
+        );
+    }
+
+    // adversarial: an incomplete table is never exact, even when every
+    // filed cell matches the key.
+    #[test]
+    fn incomplete_table_never_exact() {
+        assert!(!foe_table_exact(&[
+            FOE_TABLE[0],
+            FOE_TABLE[1],
+            FOE_TABLE_UNSET
+        ]));
+    }
+
+    // adversarial: out-of-domain filings refuse without panics —
+    // count 9, arrival 9, table value 9.
+    #[test]
+    fn out_of_domain_filings_refuse() {
+        assert!(!foe_census_exact(9, &FOE_CENSUS_NAMES));
+        assert!(!foe_diagnosis_exact(
+            FOE_CENSUS_COUNT,
+            &FOE_CENSUS_NAMES,
+            FOE_CLASS_SIZE,
+            9
+        ));
+        assert!(!foe_table_exact(&[9, 9, 9]));
+    }
+
+    // adversarial: the comparison renders all six lines on
+    // out-of-domain filings, names the missing roads, and renders the
+    // out-of-domain arrival as "(no such name)" — never a panic.
+    #[test]
+    fn comparison_renders_six_lines_out_of_domain() {
+        let comparison = foe_comparison(9, &FOE_CENSUS_NAMES, 9, 9, &[9; 5], &[9; 3]);
+        assert_eq!(comparison.lines().count(), 6);
+        assert!(comparison.contains("(no such name)"));
+        assert!(comparison.contains("3 roads still unnamed"));
     }
 }
