@@ -13403,6 +13403,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor3_status,
                     game.expedition.floor3.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 3),
                 );
             } else if index == 3 {
                 let repaired4 = game.expedition.floor4_chambers_repaired();
@@ -13440,6 +13441,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor4_status,
                     game.expedition.floor4.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 4),
                 );
             } else if index == 4 {
                 let repaired5 = game.expedition.floor5_chambers_repaired();
@@ -13477,6 +13479,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor5_status,
                     game.expedition.floor5.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 5),
                 );
             } else if index == 5 {
                 let repaired6 = game.expedition.floor6_chambers_repaired();
@@ -13514,6 +13517,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor6_status,
                     game.expedition.floor6.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 6),
                 );
             } else if index == 6 {
                 let repaired7 = game.expedition.floor7_chambers_repaired();
@@ -13551,6 +13555,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor7_status,
                     game.expedition.floor7.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 7),
                 );
             } else if index == 7 {
                 let repaired8 = game.expedition.floor8_chambers_repaired();
@@ -13588,6 +13593,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor8_status,
                     game.expedition.floor8.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 8),
                 );
             } else if index == 8 {
                 let repaired9 = game.expedition.floor9_chambers_repaired();
@@ -13625,6 +13631,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor9_status,
                     game.expedition.floor9.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 9),
                 );
             } else if index == 9 {
                 let repaired10 = game.expedition.floor10_chambers_repaired();
@@ -13662,6 +13669,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &floor10_status,
                     game.expedition.floor10.foe.state == FoeState::Fallen,
+                    &floor_boundary(&game.expedition, 10),
                 );
             } else if index == 10 {
                 let repaired = game.expedition.floor11_chambers_repaired();
@@ -13683,6 +13691,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &status,
                     game.expedition.floor11_complete(),
+                    &floor_boundary(&game.expedition, 11),
                 );
             } else if index == 11 {
                 let repaired = game.expedition.floor12_chambers_repaired();
@@ -13704,6 +13713,7 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                     floor.class,
                     &status,
                     game.expedition.floor12_complete(),
+                    &floor_boundary(&game.expedition, 12),
                 );
             } else {
                 build_square(
