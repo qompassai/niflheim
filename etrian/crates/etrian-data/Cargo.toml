@@ -1,0 +1,6 @@
+[package]
+name = "etrian-data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: authored data packs and loaders in the rebuild's own versioned format."

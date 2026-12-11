@@ -1,0 +1,10 @@
+[package]
+name = "etrian-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: renderer-agnostic fixed-tick simulation kernel (traversal, FOE, battle resolution)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

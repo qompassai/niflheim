@@ -2304,6 +2304,7 @@ fn rebuild_ui(
     mut anim: ResMut<AnimState>,
 ) {
     let Some(fonts) = fonts else { return };
+    let Some(art) = art else { return };
     let Some(stage) = stage else { return };
     let Some(stage_box) = stage_box(&children, &stage) else {
         return;

@@ -1,0 +1,33 @@
+# Etrian clean-room rebuild workspace (programme SPEC section 4).
+# This workspace is independent of the Niflheim package that shares this
+# repository: it has its own lockfile and no path dependencies cross the
+# boundary in either direction (Owner ruling DP-7 — own workspace
+# directory, zero entanglement).
+[workspace]
+resolver = "2"
+members = [
+    "crates/etrian-android",
+    "crates/etrian-audio",
+    "crates/etrian-core",
+    "crates/etrian-data",
+    "crates/etrian-eo1",
+    "crates/etrian-eo3",
+    "crates/etrian-shell",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+bevy = { version = "0.20", default-features = false, features = [
+    "2d",
+    "ui",
+    "android-game-activity",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"

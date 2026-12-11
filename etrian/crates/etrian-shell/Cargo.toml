@@ -1,0 +1,18 @@
+[package]
+name = "etrian-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: Bevy presentation shell — UI, menus, town, presentation."
+
+[lib]
+name = "etrian_shell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "etrian-shell"
+path = "src/main.rs"
+
+[dependencies]
+bevy = { workspace = true }
+etrian-core = { path = "../etrian-core" }

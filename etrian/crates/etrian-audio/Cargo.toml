@@ -1,0 +1,6 @@
+[package]
+name = "etrian-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Etrian clean-room rebuild: original score and sound-effect playback rules and engine binding."
