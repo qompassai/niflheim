@@ -1,0 +1,999 @@
+[2026-12-11T01:22:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=1 script=./igates-serial.sh
+REFUSED: fairness - waiter torori-live4-gates aged 824s holds aged-waiter priority
+[2026-12-11T01:22:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=1; waiting 45s
+[2026-12-11T01:23:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=2 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-project-exhibitionist aged 678s holds aged-waiter priority
+[2026-12-11T01:23:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=2; waiting 45s
+[2026-12-11T01:24:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=3 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-project-exhibitionist aged 726s holds aged-waiter priority
+[2026-12-11T01:24:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=3; waiting 45s
+[2026-12-11T01:25:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=4 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-project-exhibitionist aged 774s holds aged-waiter priority
+[2026-12-11T01:25:23-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=4; waiting 45s
+[2026-12-11T01:26:08-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=5 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-a-deck-of-hex aged 765s holds aged-waiter priority
+[2026-12-11T01:26:12-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=5; waiting 45s
+[2026-12-11T01:26:57-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=6 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-bitch-out aged 781s holds aged-waiter priority
+[2026-12-11T01:27:00-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=6; waiting 45s
+[2026-12-11T01:27:45-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=7 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 768s holds aged-waiter priority
+[2026-12-11T01:27:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=7; waiting 45s
+[2026-12-11T01:28:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=8 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 816s holds aged-waiter priority
+[2026-12-11T01:28:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=8; waiting 45s
+[2026-12-11T01:29:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=9 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 865s holds aged-waiter priority
+[2026-12-11T01:29:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=9; waiting 45s
+[2026-12-11T02:58:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=10 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 6149s holds aged-waiter priority
+[2026-12-11T02:58:49-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=10; waiting 45s
+[2026-12-11T02:59:34-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=11 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6277s holds aged-waiter priority
+[2026-12-11T02:59:38-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=11; waiting 45s
+[2026-12-11T03:00:23-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=12 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6326s holds aged-waiter priority
+[2026-12-11T03:00:29-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=12; waiting 45s
+[2026-12-11T03:01:14-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=13 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6377s holds aged-waiter priority
+[2026-12-11T03:01:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=13; waiting 45s
+[2026-12-11T03:02:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=14 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6426s holds aged-waiter priority
+[2026-12-11T03:02:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=14; waiting 45s
+[2026-12-11T03:02:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=15 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6476s holds aged-waiter priority
+[2026-12-11T03:02:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=15; waiting 45s
+[2026-12-11T03:03:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=16 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6525s holds aged-waiter priority
+[2026-12-11T03:03:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=16; waiting 45s
+[2026-12-11T03:04:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=17 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6574s holds aged-waiter priority
+[2026-12-11T03:04:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=17; waiting 45s
+[2026-12-11T03:05:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=18 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6624s holds aged-waiter priority
+[2026-12-11T03:05:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=18; waiting 45s
+[2026-12-11T03:06:11-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=19 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6674s holds aged-waiter priority
+[2026-12-11T03:06:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=19; waiting 45s
+[2026-12-11T03:07:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=20 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6723s holds aged-waiter priority
+[2026-12-11T03:07:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=20; waiting 45s
+[2026-12-11T03:07:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=21 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-battle-maidens aged 6771s holds aged-waiter priority
+[2026-12-11T03:07:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=21; waiting 45s
+[2026-12-11T03:08:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=22 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-magic-coin aged 6753s holds aged-waiter priority
+[2026-12-11T03:08:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=22; waiting 45s
+[2026-12-11T03:09:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=23 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-magic-coin aged 6802s holds aged-waiter priority
+[2026-12-11T03:09:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=23; waiting 45s
+[2026-12-11T03:10:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=24 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-magic-coin aged 6851s holds aged-waiter priority
+[2026-12-11T03:10:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=24; waiting 45s
+[2026-12-11T03:11:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=25 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 6891s holds aged-waiter priority
+[2026-12-11T03:11:07-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=25; waiting 45s
+[2026-12-11T03:11:52-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=26 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 6939s holds aged-waiter priority
+[2026-12-11T03:11:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=26; waiting 45s
+[2026-12-11T03:12:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=27 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 6988s holds aged-waiter priority
+[2026-12-11T03:12:45-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=27; waiting 45s
+[2026-12-11T03:13:30-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=28 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7037s holds aged-waiter priority
+[2026-12-11T03:13:33-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=28; waiting 45s
+[2026-12-11T03:14:18-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=29 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7086s holds aged-waiter priority
+[2026-12-11T03:14:22-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=29; waiting 45s
+[2026-12-11T03:15:07-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=30 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7134s holds aged-waiter priority
+[2026-12-11T03:15:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=30; waiting 45s
+[2026-12-11T03:15:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=31 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7182s holds aged-waiter priority
+[2026-12-11T03:15:59-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=31; waiting 45s
+[2026-12-11T03:16:44-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=32 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7231s holds aged-waiter priority
+[2026-12-11T03:16:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=32; waiting 45s
+[2026-12-11T03:17:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=33 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7280s holds aged-waiter priority
+[2026-12-11T03:17:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=33; waiting 45s
+[2026-12-11T03:18:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=34 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7328s holds aged-waiter priority
+[2026-12-11T03:18:24-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=34; waiting 45s
+[2026-12-11T03:19:09-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=35 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7377s holds aged-waiter priority
+[2026-12-11T03:19:13-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=35; waiting 45s
+[2026-12-11T03:19:58-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=36 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7425s holds aged-waiter priority
+[2026-12-11T03:20:02-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=36; waiting 45s
+[2026-12-11T03:20:47-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=37 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7474s holds aged-waiter priority
+[2026-12-11T03:20:51-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=37; waiting 45s
+[2026-12-11T03:21:36-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=38 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7523s holds aged-waiter priority
+[2026-12-11T03:21:39-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=38; waiting 45s
+[2026-12-11T03:22:24-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=39 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7571s holds aged-waiter priority
+[2026-12-11T03:22:28-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=39; waiting 45s
+[2026-12-11T03:23:13-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=40 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7620s holds aged-waiter priority
+[2026-12-11T03:23:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=40; waiting 45s
+[2026-12-11T03:24:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=41 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7668s holds aged-waiter priority
+[2026-12-11T03:24:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=41; waiting 45s
+[2026-12-11T03:24:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=42 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7716s holds aged-waiter priority
+[2026-12-11T03:24:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=42; waiting 45s
+[2026-12-11T03:25:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=43 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7765s holds aged-waiter priority
+[2026-12-11T03:25:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=43; waiting 45s
+[2026-12-11T03:26:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=44 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7813s holds aged-waiter priority
+[2026-12-11T03:26:29-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=44; waiting 45s
+[2026-12-11T03:27:14-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=45 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7862s holds aged-waiter priority
+[2026-12-11T03:27:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=45; waiting 45s
+[2026-12-11T03:28:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=46 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7910s holds aged-waiter priority
+[2026-12-11T03:28:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=46; waiting 45s
+[2026-12-11T03:28:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=47 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 7958s holds aged-waiter priority
+[2026-12-11T03:28:55-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=47; waiting 45s
+[2026-12-11T03:29:40-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=48 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8007s holds aged-waiter priority
+[2026-12-11T03:29:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=48; waiting 45s
+[2026-12-11T03:30:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=49 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8055s holds aged-waiter priority
+[2026-12-11T03:30:31-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=49; waiting 45s
+[2026-12-11T03:31:16-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=50 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8103s holds aged-waiter priority
+[2026-12-11T03:31:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=50; waiting 45s
+[2026-12-11T03:32:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=51 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8152s holds aged-waiter priority
+[2026-12-11T03:32:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=51; waiting 45s
+[2026-12-11T03:32:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=52 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8200s holds aged-waiter priority
+[2026-12-11T03:32:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=52; waiting 45s
+[2026-12-11T03:33:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=53 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8248s holds aged-waiter priority
+[2026-12-11T03:33:45-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=53; waiting 45s
+[2026-12-11T03:34:30-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=54 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8297s holds aged-waiter priority
+[2026-12-11T03:34:33-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=54; waiting 45s
+[2026-12-11T03:35:18-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=55 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8345s holds aged-waiter priority
+[2026-12-11T03:35:22-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=55; waiting 45s
+[2026-12-11T03:36:07-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=56 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8394s holds aged-waiter priority
+[2026-12-11T03:36:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=56; waiting 45s
+[2026-12-11T03:36:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=57 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8442s holds aged-waiter priority
+[2026-12-11T03:36:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=57; waiting 45s
+[2026-12-11T03:37:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=58 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8490s holds aged-waiter priority
+[2026-12-11T03:37:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=58; waiting 45s
+[2026-12-11T03:38:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=59 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8539s holds aged-waiter priority
+[2026-12-11T03:38:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=59; waiting 45s
+[2026-12-11T03:39:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=60 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8587s holds aged-waiter priority
+[2026-12-11T03:39:23-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=60; waiting 45s
+[2026-12-11T03:40:08-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=61 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8635s holds aged-waiter priority
+[2026-12-11T03:40:12-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=61; waiting 45s
+[2026-12-11T03:40:57-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=62 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8684s holds aged-waiter priority
+[2026-12-11T03:41:00-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=62; waiting 45s
+[2026-12-11T03:41:45-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=63 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8732s holds aged-waiter priority
+[2026-12-11T03:41:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=63; waiting 45s
+[2026-12-11T03:42:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=64 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8780s holds aged-waiter priority
+[2026-12-11T03:42:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=64; waiting 45s
+[2026-12-11T03:43:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=65 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8829s holds aged-waiter priority
+[2026-12-11T03:43:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=65; waiting 45s
+[2026-12-11T03:44:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=66 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8877s holds aged-waiter priority
+[2026-12-11T03:44:13-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=66; waiting 45s
+[2026-12-11T03:44:58-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=67 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8925s holds aged-waiter priority
+[2026-12-11T03:45:02-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=67; waiting 45s
+[2026-12-11T03:45:47-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=68 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 8974s holds aged-waiter priority
+[2026-12-11T03:45:50-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=68; waiting 45s
+[2026-12-11T03:46:35-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=69 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9022s holds aged-waiter priority
+[2026-12-11T03:46:39-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=69; waiting 45s
+[2026-12-11T03:47:24-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=70 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9071s holds aged-waiter priority
+[2026-12-11T03:47:27-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=70; waiting 45s
+[2026-12-11T03:48:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=71 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9119s holds aged-waiter priority
+[2026-12-11T03:48:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=71; waiting 45s
+[2026-12-11T03:49:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=72 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9167s holds aged-waiter priority
+[2026-12-11T03:49:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=72; waiting 45s
+[2026-12-11T03:49:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=73 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9216s holds aged-waiter priority
+[2026-12-11T03:49:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=73; waiting 45s
+[2026-12-11T03:50:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=74 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9264s holds aged-waiter priority
+[2026-12-11T03:50:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=74; waiting 45s
+[2026-12-11T03:51:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=75 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9313s holds aged-waiter priority
+[2026-12-11T03:51:29-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=75; waiting 45s
+[2026-12-11T03:52:14-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=76 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9362s holds aged-waiter priority
+[2026-12-11T03:52:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=76; waiting 45s
+[2026-12-11T03:53:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=77 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9410s holds aged-waiter priority
+[2026-12-11T03:53:07-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=77; waiting 45s
+[2026-12-11T03:53:52-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=78 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9459s holds aged-waiter priority
+[2026-12-11T03:53:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=78; waiting 45s
+[2026-12-11T03:54:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=79 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9508s holds aged-waiter priority
+[2026-12-11T03:54:45-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=79; waiting 45s
+[2026-12-11T03:55:30-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=80 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9557s holds aged-waiter priority
+[2026-12-11T03:55:34-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=80; waiting 45s
+[2026-12-11T03:56:19-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=81 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9606s holds aged-waiter priority
+[2026-12-11T03:56:22-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=81; waiting 45s
+[2026-12-11T03:57:07-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=82 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9655s holds aged-waiter priority
+[2026-12-11T03:57:11-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=82; waiting 45s
+[2026-12-11T03:57:56-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=83 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9703s holds aged-waiter priority
+[2026-12-11T03:58:00-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=83; waiting 45s
+[2026-12-11T03:58:45-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=84 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9752s holds aged-waiter priority
+[2026-12-11T03:58:49-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=84; waiting 45s
+[2026-12-11T03:59:34-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=85 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9801s holds aged-waiter priority
+[2026-12-11T03:59:38-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=85; waiting 45s
+[2026-12-11T04:00:23-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=86 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9850s holds aged-waiter priority
+[2026-12-11T04:00:27-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=86; waiting 45s
+[2026-12-11T04:01:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=87 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9899s holds aged-waiter priority
+[2026-12-11T04:01:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=87; waiting 45s
+[2026-12-11T04:02:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=88 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9948s holds aged-waiter priority
+[2026-12-11T04:02:05-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=88; waiting 45s
+[2026-12-11T04:02:50-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=89 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 9997s holds aged-waiter priority
+[2026-12-11T04:02:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=89; waiting 45s
+[2026-12-11T04:03:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=90 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10046s holds aged-waiter priority
+[2026-12-11T04:03:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=90; waiting 45s
+[2026-12-11T04:04:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=91 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10095s holds aged-waiter priority
+[2026-12-11T04:04:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=91; waiting 45s
+[2026-12-11T04:05:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=92 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10144s holds aged-waiter priority
+[2026-12-11T04:05:21-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=92; waiting 45s
+[2026-12-11T04:06:06-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=93 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10194s holds aged-waiter priority
+[2026-12-11T04:06:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=93; waiting 45s
+[2026-12-11T04:06:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=94 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10242s holds aged-waiter priority
+[2026-12-11T04:06:59-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=94; waiting 45s
+[2026-12-11T04:07:44-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=95 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10291s holds aged-waiter priority
+[2026-12-11T04:07:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=95; waiting 45s
+[2026-12-11T04:08:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=96 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10341s holds aged-waiter priority
+[2026-12-11T04:08:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=96; waiting 45s
+[2026-12-11T04:09:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=97 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10390s holds aged-waiter priority
+[2026-12-11T04:09:27-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=97; waiting 45s
+[2026-12-11T04:10:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=98 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10439s holds aged-waiter priority
+[2026-12-11T04:10:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=98; waiting 45s
+[2026-12-11T04:11:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=99 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10488s holds aged-waiter priority
+[2026-12-11T04:11:05-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=99; waiting 45s
+[2026-12-11T04:11:50-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=100 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10537s holds aged-waiter priority
+[2026-12-11T04:11:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=100; waiting 45s
+[2026-12-11T04:12:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=101 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10586s holds aged-waiter priority
+[2026-12-11T04:12:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=101; waiting 45s
+[2026-12-11T04:13:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=102 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10635s holds aged-waiter priority
+[2026-12-11T04:13:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=102; waiting 45s
+[2026-12-11T04:14:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=103 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10684s holds aged-waiter priority
+[2026-12-11T04:14:21-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=103; waiting 45s
+[2026-12-11T04:15:06-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=104 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10733s holds aged-waiter priority
+[2026-12-11T04:15:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=104; waiting 45s
+[2026-12-11T04:15:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=105 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10782s holds aged-waiter priority
+[2026-12-11T04:15:59-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=105; waiting 45s
+[2026-12-11T04:16:44-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=106 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10831s holds aged-waiter priority
+[2026-12-11T04:16:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=106; waiting 45s
+[2026-12-11T04:17:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=107 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10880s holds aged-waiter priority
+[2026-12-11T04:17:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=107; waiting 45s
+[2026-12-11T04:18:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=108 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10929s holds aged-waiter priority
+[2026-12-11T04:18:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=108; waiting 45s
+[2026-12-11T04:19:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=109 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 10979s holds aged-waiter priority
+[2026-12-11T04:19:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=109; waiting 45s
+[2026-12-11T04:20:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=110 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11028s holds aged-waiter priority
+[2026-12-11T04:20:05-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=110; waiting 45s
+[2026-12-11T04:20:50-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=111 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11077s holds aged-waiter priority
+[2026-12-11T04:20:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=111; waiting 45s
+[2026-12-11T04:21:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=112 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11126s holds aged-waiter priority
+[2026-12-11T04:21:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=112; waiting 45s
+[2026-12-11T04:22:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=113 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11175s holds aged-waiter priority
+[2026-12-11T04:22:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=113; waiting 45s
+[2026-12-11T04:23:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=114 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11224s holds aged-waiter priority
+[2026-12-11T04:23:21-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=114; waiting 45s
+[2026-12-11T04:24:06-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=115 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11273s holds aged-waiter priority
+[2026-12-11T04:24:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=115; waiting 45s
+[2026-12-11T04:24:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=116 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11322s holds aged-waiter priority
+[2026-12-11T04:24:59-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=116; waiting 45s
+[2026-12-11T04:25:44-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=117 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11371s holds aged-waiter priority
+[2026-12-11T04:25:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=117; waiting 45s
+[2026-12-11T04:26:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=118 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11420s holds aged-waiter priority
+[2026-12-11T04:26:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=118; waiting 45s
+[2026-12-11T04:27:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=119 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11469s holds aged-waiter priority
+[2026-12-11T04:27:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=119; waiting 45s
+[2026-12-11T04:28:11-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=120 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11518s holds aged-waiter priority
+[2026-12-11T04:28:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=120; waiting 45s
+[2026-12-11T04:29:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=121 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11567s holds aged-waiter priority
+[2026-12-11T04:29:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=121; waiting 45s
+[2026-12-11T04:29:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=122 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11616s holds aged-waiter priority
+[2026-12-11T04:29:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=122; waiting 45s
+[2026-12-11T04:30:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=123 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11665s holds aged-waiter priority
+[2026-12-11T04:30:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=123; waiting 45s
+[2026-12-11T04:31:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=124 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11714s holds aged-waiter priority
+[2026-12-11T04:31:31-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=124; waiting 45s
+[2026-12-11T04:32:16-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=125 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11763s holds aged-waiter priority
+[2026-12-11T04:32:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=125; waiting 45s
+[2026-12-11T04:33:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=126 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11812s holds aged-waiter priority
+[2026-12-11T04:33:09-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=126; waiting 45s
+[2026-12-11T04:33:54-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=127 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11861s holds aged-waiter priority
+[2026-12-11T04:33:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=127; waiting 45s
+[2026-12-11T04:34:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=128 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11910s holds aged-waiter priority
+[2026-12-11T04:34:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=128; waiting 45s
+[2026-12-11T04:35:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=129 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 11959s holds aged-waiter priority
+[2026-12-11T04:35:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=129; waiting 45s
+[2026-12-11T04:36:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=130 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12008s holds aged-waiter priority
+[2026-12-11T04:36:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=130; waiting 45s
+[2026-12-11T04:37:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=131 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12057s holds aged-waiter priority
+[2026-12-11T04:37:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=131; waiting 45s
+[2026-12-11T04:37:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=132 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12106s holds aged-waiter priority
+[2026-12-11T04:38:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=132; waiting 45s
+[2026-12-11T04:38:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=133 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12156s holds aged-waiter priority
+[2026-12-11T04:38:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=133; waiting 45s
+[2026-12-11T04:39:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=134 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12205s holds aged-waiter priority
+[2026-12-11T04:39:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=134; waiting 45s
+[2026-12-11T04:40:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=135 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12254s holds aged-waiter priority
+[2026-12-11T04:40:31-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=135; waiting 45s
+[2026-12-11T04:41:16-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=136 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12303s holds aged-waiter priority
+[2026-12-11T04:41:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=136; waiting 45s
+[2026-12-11T04:42:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=137 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12352s holds aged-waiter priority
+[2026-12-11T04:42:09-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=137; waiting 45s
+[2026-12-11T04:42:54-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=138 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12401s holds aged-waiter priority
+[2026-12-11T04:42:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=138; waiting 45s
+[2026-12-11T04:43:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=139 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12450s holds aged-waiter priority
+[2026-12-11T04:43:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=139; waiting 45s
+[2026-12-11T04:44:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=140 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12499s holds aged-waiter priority
+[2026-12-11T04:44:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=140; waiting 45s
+[2026-12-11T04:45:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=141 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12548s holds aged-waiter priority
+[2026-12-11T04:45:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=141; waiting 45s
+[2026-12-11T04:46:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=142 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12597s holds aged-waiter priority
+[2026-12-11T04:46:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=142; waiting 45s
+[2026-12-11T04:46:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=143 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12646s holds aged-waiter priority
+[2026-12-11T04:47:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=143; waiting 45s
+[2026-12-11T04:47:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=144 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12695s holds aged-waiter priority
+[2026-12-11T04:47:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=144; waiting 45s
+[2026-12-11T04:48:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=145 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12744s holds aged-waiter priority
+[2026-12-11T04:48:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=145; waiting 45s
+[2026-12-11T04:49:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=146 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12793s holds aged-waiter priority
+[2026-12-11T04:49:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=146; waiting 45s
+[2026-12-11T04:50:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=147 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12842s holds aged-waiter priority
+[2026-12-11T04:50:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=147; waiting 45s
+[2026-12-11T04:51:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=148 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12891s holds aged-waiter priority
+[2026-12-11T04:51:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=148; waiting 45s
+[2026-12-11T04:51:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=149 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12941s holds aged-waiter priority
+[2026-12-11T04:51:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=149; waiting 45s
+[2026-12-11T04:52:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=150 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 12990s holds aged-waiter priority
+[2026-12-11T04:52:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=150; waiting 45s
+[2026-12-11T04:53:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=151 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13039s holds aged-waiter priority
+[2026-12-11T04:53:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=151; waiting 45s
+[2026-12-11T04:54:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=152 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13088s holds aged-waiter priority
+[2026-12-11T04:54:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=152; waiting 45s
+[2026-12-11T04:55:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=153 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13137s holds aged-waiter priority
+[2026-12-11T04:55:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=153; waiting 45s
+[2026-12-11T04:55:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=154 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13186s holds aged-waiter priority
+[2026-12-11T04:56:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=154; waiting 45s
+[2026-12-11T04:56:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=155 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13235s holds aged-waiter priority
+[2026-12-11T04:56:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=155; waiting 45s
+[2026-12-11T04:57:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=156 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13284s holds aged-waiter priority
+[2026-12-11T04:57:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=156; waiting 45s
+[2026-12-11T04:58:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=157 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13333s holds aged-waiter priority
+[2026-12-11T04:58:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=157; waiting 45s
+[2026-12-11T04:59:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=158 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13382s holds aged-waiter priority
+[2026-12-11T04:59:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=158; waiting 45s
+[2026-12-11T05:00:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=159 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13431s holds aged-waiter priority
+[2026-12-11T05:00:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=159; waiting 45s
+[2026-12-11T05:00:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=160 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13480s holds aged-waiter priority
+[2026-12-11T05:00:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=160; waiting 45s
+[2026-12-11T05:01:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=161 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13529s holds aged-waiter priority
+[2026-12-11T05:01:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=161; waiting 45s
+[2026-12-11T05:02:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=162 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13578s holds aged-waiter priority
+[2026-12-11T05:02:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=162; waiting 45s
+[2026-12-11T05:03:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=163 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13627s holds aged-waiter priority
+[2026-12-11T05:03:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=163; waiting 45s
+[2026-12-11T05:04:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=164 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13677s holds aged-waiter priority
+[2026-12-11T05:04:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=164; waiting 45s
+[2026-12-11T05:04:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=165 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13726s holds aged-waiter priority
+[2026-12-11T05:05:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=165; waiting 45s
+[2026-12-11T05:05:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=166 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13776s holds aged-waiter priority
+[2026-12-11T05:05:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=166; waiting 45s
+[2026-12-11T05:06:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=167 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13824s holds aged-waiter priority
+[2026-12-11T05:06:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=167; waiting 45s
+[2026-12-11T05:07:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=168 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13873s holds aged-waiter priority
+[2026-12-11T05:07:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=168; waiting 45s
+[2026-12-11T05:08:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=169 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13922s holds aged-waiter priority
+[2026-12-11T05:08:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=169; waiting 45s
+[2026-12-11T05:09:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=170 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 13971s holds aged-waiter priority
+[2026-12-11T05:09:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=170; waiting 45s
+[2026-12-11T05:09:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=171 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14020s holds aged-waiter priority
+[2026-12-11T05:09:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=171; waiting 45s
+[2026-12-11T05:10:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=172 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14069s holds aged-waiter priority
+[2026-12-11T05:10:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=172; waiting 45s
+[2026-12-11T05:11:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=173 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14119s holds aged-waiter priority
+[2026-12-11T05:11:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=173; waiting 45s
+[2026-12-11T05:12:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=174 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14168s holds aged-waiter priority
+[2026-12-11T05:12:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=174; waiting 45s
+[2026-12-11T05:13:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=175 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14218s holds aged-waiter priority
+[2026-12-11T05:13:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=175; waiting 45s
+[2026-12-11T05:14:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=176 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14267s holds aged-waiter priority
+[2026-12-11T05:14:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=176; waiting 45s
+[2026-12-11T05:14:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=177 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14316s holds aged-waiter priority
+[2026-12-11T05:14:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=177; waiting 45s
+[2026-12-11T05:15:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=178 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14365s holds aged-waiter priority
+[2026-12-11T05:15:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=178; waiting 45s
+[2026-12-11T05:16:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=179 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14414s holds aged-waiter priority
+[2026-12-11T05:16:31-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=179; waiting 45s
+[2026-12-11T05:17:16-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=180 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14463s holds aged-waiter priority
+[2026-12-11T05:17:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=180; waiting 45s
+[2026-12-11T05:18:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=181 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14512s holds aged-waiter priority
+[2026-12-11T05:18:09-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=181; waiting 45s
+[2026-12-11T05:18:54-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=182 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14561s holds aged-waiter priority
+[2026-12-11T05:18:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=182; waiting 45s
+[2026-12-11T05:19:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=183 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14610s holds aged-waiter priority
+[2026-12-11T05:19:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=183; waiting 45s
+[2026-12-11T05:20:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=184 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14659s holds aged-waiter priority
+[2026-12-11T05:20:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=184; waiting 45s
+[2026-12-11T05:21:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=185 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14708s holds aged-waiter priority
+[2026-12-11T05:21:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=185; waiting 45s
+[2026-12-11T05:22:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=186 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14758s holds aged-waiter priority
+[2026-12-11T05:22:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=186; waiting 45s
+[2026-12-11T05:22:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=187 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14806s holds aged-waiter priority
+[2026-12-11T05:23:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=187; waiting 45s
+[2026-12-11T05:23:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=188 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14855s holds aged-waiter priority
+[2026-12-11T05:23:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=188; waiting 45s
+[2026-12-11T05:24:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=189 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14905s holds aged-waiter priority
+[2026-12-11T05:24:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=189; waiting 45s
+[2026-12-11T05:25:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=190 script=./igates-serial.sh
+REFUSED: fairness - waiter batch2-her-fall aged 14953s holds aged-waiter priority
+[2026-12-11T05:25:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=190; waiting 45s
+[2026-12-11T05:26:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=191 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15001s holds aged-waiter priority
+[2026-12-11T05:26:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=191; waiting 45s
+[2026-12-11T05:27:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=192 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15050s holds aged-waiter priority
+[2026-12-11T05:27:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=192; waiting 45s
+[2026-12-11T05:27:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=193 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15099s holds aged-waiter priority
+[2026-12-11T05:27:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=193; waiting 45s
+[2026-12-11T05:28:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=194 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15147s holds aged-waiter priority
+[2026-12-11T05:28:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=194; waiting 45s
+[2026-12-11T05:29:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=195 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15197s holds aged-waiter priority
+[2026-12-11T05:29:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=195; waiting 45s
+[2026-12-11T05:30:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=196 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15246s holds aged-waiter priority
+[2026-12-11T05:30:24-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=196; waiting 45s
+[2026-12-11T05:31:09-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=197 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15295s holds aged-waiter priority
+[2026-12-11T05:31:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=197; waiting 45s
+[2026-12-11T05:31:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=198 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15344s holds aged-waiter priority
+[2026-12-11T05:32:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=198; waiting 45s
+[2026-12-11T05:32:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=199 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15393s holds aged-waiter priority
+[2026-12-11T05:32:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=199; waiting 45s
+[2026-12-11T05:33:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=200 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15442s holds aged-waiter priority
+[2026-12-11T05:33:41-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=200; waiting 45s
+[2026-12-11T05:34:26-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=201 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15491s holds aged-waiter priority
+[2026-12-11T05:34:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=201; waiting 45s
+[2026-12-11T05:35:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=202 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15540s holds aged-waiter priority
+[2026-12-11T05:35:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=202; waiting 45s
+[2026-12-11T05:36:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=203 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15590s holds aged-waiter priority
+[2026-12-11T05:36:09-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=203; waiting 45s
+[2026-12-11T05:36:54-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=204 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15639s holds aged-waiter priority
+[2026-12-11T05:36:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=204; waiting 45s
+[2026-12-11T05:37:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=205 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15688s holds aged-waiter priority
+[2026-12-11T05:37:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=205; waiting 45s
+[2026-12-11T05:38:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=206 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15738s holds aged-waiter priority
+[2026-12-11T05:38:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=206; waiting 45s
+[2026-12-11T05:39:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=207 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15787s holds aged-waiter priority
+[2026-12-11T05:39:27-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=207; waiting 45s
+[2026-12-11T05:40:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=208 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15837s holds aged-waiter priority
+[2026-12-11T05:40:17-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=208; waiting 45s
+[2026-12-11T05:41:02-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=209 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15887s holds aged-waiter priority
+[2026-12-11T05:41:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=209; waiting 45s
+[2026-12-11T05:41:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=210 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15936s holds aged-waiter priority
+[2026-12-11T05:41:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=210; waiting 45s
+[2026-12-11T05:42:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=211 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 15986s holds aged-waiter priority
+[2026-12-11T05:42:45-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=211; waiting 45s
+[2026-12-11T05:43:30-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=212 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16035s holds aged-waiter priority
+[2026-12-11T05:43:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=212; waiting 45s
+[2026-12-11T05:44:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=213 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16085s holds aged-waiter priority
+[2026-12-11T05:44:24-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=213; waiting 45s
+[2026-12-11T05:45:09-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=214 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16134s holds aged-waiter priority
+[2026-12-11T05:45:13-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=214; waiting 45s
+[2026-12-11T05:45:58-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=215 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16184s holds aged-waiter priority
+[2026-12-11T05:46:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=215; waiting 45s
+[2026-12-11T05:46:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=216 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16233s holds aged-waiter priority
+[2026-12-11T05:46:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=216; waiting 45s
+[2026-12-11T05:47:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=217 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16283s holds aged-waiter priority
+[2026-12-11T05:47:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=217; waiting 45s
+[2026-12-11T05:48:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=218 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16333s holds aged-waiter priority
+[2026-12-11T05:48:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=218; waiting 45s
+[2026-12-11T05:49:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=219 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16382s holds aged-waiter priority
+[2026-12-11T05:49:22-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=219; waiting 45s
+[2026-12-11T05:50:07-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=220 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16432s holds aged-waiter priority
+[2026-12-11T05:50:12-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=220; waiting 45s
+[2026-12-11T05:50:57-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=221 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16482s holds aged-waiter priority
+[2026-12-11T05:51:02-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=221; waiting 45s
+[2026-12-11T05:51:47-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=222 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16532s holds aged-waiter priority
+[2026-12-11T05:51:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=222; waiting 45s
+[2026-12-11T05:52:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=223 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16582s holds aged-waiter priority
+[2026-12-11T05:52:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=223; waiting 45s
+[2026-12-11T05:53:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=224 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16633s holds aged-waiter priority
+[2026-12-11T05:53:33-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=224; waiting 45s
+[2026-12-11T05:54:18-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=225 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16683s holds aged-waiter priority
+[2026-12-11T05:54:24-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=225; waiting 45s
+[2026-12-11T05:55:09-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=226 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16734s holds aged-waiter priority
+[2026-12-11T05:55:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=226; waiting 45s
+[2026-12-11T05:55:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=227 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16784s holds aged-waiter priority
+[2026-12-11T05:56:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=227; waiting 45s
+[2026-12-11T05:56:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=228 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16834s holds aged-waiter priority
+[2026-12-11T05:56:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=228; waiting 45s
+[2026-12-11T05:57:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=229 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16885s holds aged-waiter priority
+[2026-12-11T05:57:44-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=229; waiting 45s
+[2026-12-11T05:58:29-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=230 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16935s holds aged-waiter priority
+[2026-12-11T05:58:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=230; waiting 45s
+[2026-12-11T05:59:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=231 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 16985s holds aged-waiter priority
+[2026-12-11T05:59:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=231; waiting 45s
+[2026-12-11T06:00:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=232 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17035s holds aged-waiter priority
+[2026-12-11T06:00:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=232; waiting 45s
+[2026-12-11T06:01:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=233 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17086s holds aged-waiter priority
+[2026-12-11T06:01:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=233; waiting 45s
+[2026-12-11T06:01:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=234 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17136s holds aged-waiter priority
+[2026-12-11T06:01:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=234; waiting 45s
+[2026-12-11T06:02:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=235 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17186s holds aged-waiter priority
+[2026-12-11T06:02:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=235; waiting 45s
+[2026-12-11T06:03:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=236 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17236s holds aged-waiter priority
+[2026-12-11T06:03:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=236; waiting 45s
+[2026-12-11T06:04:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=237 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17286s holds aged-waiter priority
+[2026-12-11T06:04:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=237; waiting 45s
+[2026-12-11T06:05:11-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=238 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17336s holds aged-waiter priority
+[2026-12-11T06:05:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=238; waiting 45s
+[2026-12-11T06:06:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=239 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17386s holds aged-waiter priority
+[2026-12-11T06:06:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=239; waiting 45s
+[2026-12-11T06:06:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=240 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17436s holds aged-waiter priority
+[2026-12-11T06:06:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=240; waiting 45s
+[2026-12-11T06:07:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=241 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17486s holds aged-waiter priority
+[2026-12-11T06:07:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=241; waiting 45s
+[2026-12-11T06:08:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=242 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17536s holds aged-waiter priority
+[2026-12-11T06:08:36-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=242; waiting 45s
+[2026-12-11T06:09:21-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=243 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17586s holds aged-waiter priority
+[2026-12-11T06:09:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=243; waiting 45s
+[2026-12-11T06:10:11-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=244 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17636s holds aged-waiter priority
+[2026-12-11T06:10:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=244; waiting 45s
+[2026-12-11T06:11:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=245 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17686s holds aged-waiter priority
+[2026-12-11T06:11:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=245; waiting 45s
+[2026-12-11T06:11:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=246 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17736s holds aged-waiter priority
+[2026-12-11T06:11:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=246; waiting 45s
+[2026-12-11T06:12:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=247 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17787s holds aged-waiter priority
+[2026-12-11T06:12:47-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=247; waiting 45s
+[2026-12-11T06:13:32-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=248 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17837s holds aged-waiter priority
+[2026-12-11T06:13:38-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=248; waiting 45s
+[2026-12-11T06:14:23-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=249 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17888s holds aged-waiter priority
+[2026-12-11T06:14:27-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=249; waiting 45s
+[2026-12-11T06:15:12-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=250 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17938s holds aged-waiter priority
+[2026-12-11T06:15:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=250; waiting 45s
+[2026-12-11T06:16:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=251 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 17988s holds aged-waiter priority
+[2026-12-11T06:16:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=251; waiting 45s
+[2026-12-11T06:16:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=252 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 18038s holds aged-waiter priority
+[2026-12-11T06:16:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=252; waiting 45s
+[2026-12-11T06:17:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=253 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-hs-full-population aged 18088s holds aged-waiter priority
+[2026-12-11T06:17:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=253; waiting 45s
+[2026-12-11T06:18:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=254 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18133s holds aged-waiter priority
+[2026-12-11T06:18:39-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=254; waiting 45s
+[2026-12-11T06:19:24-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=255 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18184s holds aged-waiter priority
+[2026-12-11T06:19:29-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=255; waiting 45s
+[2026-12-11T06:20:14-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=256 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18234s holds aged-waiter priority
+[2026-12-11T06:20:19-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=256; waiting 45s
+[2026-12-11T06:21:04-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=257 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18284s holds aged-waiter priority
+[2026-12-11T06:21:09-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=257; waiting 45s
+[2026-12-11T06:21:54-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=258 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18334s holds aged-waiter priority
+[2026-12-11T06:21:59-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=258; waiting 45s
+[2026-12-11T06:22:44-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=259 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18384s holds aged-waiter priority
+[2026-12-11T06:22:49-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=259; waiting 45s
+[2026-12-11T06:23:34-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=260 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18434s holds aged-waiter priority
+[2026-12-11T06:23:39-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=260; waiting 45s
+[2026-12-11T06:24:24-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=261 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18484s holds aged-waiter priority
+[2026-12-11T06:24:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=261; waiting 45s
+[2026-12-11T06:25:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=262 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18535s holds aged-waiter priority
+[2026-12-11T06:25:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=262; waiting 45s
+[2026-12-11T06:26:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=263 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18585s holds aged-waiter priority
+[2026-12-11T06:26:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=263; waiting 45s
+[2026-12-11T06:26:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=264 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18635s holds aged-waiter priority
+[2026-12-11T06:27:01-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=264; waiting 45s
+[2026-12-11T06:27:46-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=265 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18686s holds aged-waiter priority
+[2026-12-11T06:27:51-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=265; waiting 45s
+[2026-12-11T06:28:36-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=266 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18737s holds aged-waiter priority
+[2026-12-11T06:28:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=266; waiting 45s
+[2026-12-11T06:29:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=267 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18787s holds aged-waiter priority
+[2026-12-11T06:29:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=267; waiting 45s
+[2026-12-11T06:30:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=268 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18837s holds aged-waiter priority
+[2026-12-11T06:30:22-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=268; waiting 45s
+[2026-12-11T06:31:07-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=269 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18887s holds aged-waiter priority
+[2026-12-11T06:31:12-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=269; waiting 45s
+[2026-12-11T06:31:57-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=270 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18937s holds aged-waiter priority
+[2026-12-11T06:32:02-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=270; waiting 45s
+[2026-12-11T06:32:47-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=271 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 18987s holds aged-waiter priority
+[2026-12-11T06:32:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=271; waiting 45s
+[2026-12-11T06:33:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=272 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19038s holds aged-waiter priority
+[2026-12-11T06:33:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=272; waiting 45s
+[2026-12-11T06:34:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=273 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19088s holds aged-waiter priority
+[2026-12-11T06:34:33-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=273; waiting 45s
+[2026-12-11T06:35:18-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=274 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19139s holds aged-waiter priority
+[2026-12-11T06:35:25-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=274; waiting 45s
+[2026-12-11T06:36:10-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=275 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19190s holds aged-waiter priority
+[2026-12-11T06:36:15-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=275; waiting 45s
+[2026-12-11T06:37:00-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=276 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19240s holds aged-waiter priority
+[2026-12-11T06:37:04-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=276; waiting 45s
+[2026-12-11T06:37:49-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=277 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19290s holds aged-waiter priority
+[2026-12-11T06:37:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=277; waiting 45s
+[2026-12-11T06:38:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=278 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19339s holds aged-waiter priority
+[2026-12-11T06:38:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=278; waiting 45s
+[2026-12-11T06:39:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=279 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19387s holds aged-waiter priority
+[2026-12-11T06:39:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=279; waiting 45s
+[2026-12-11T06:40:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=280 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19435s holds aged-waiter priority
+[2026-12-11T06:40:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=280; waiting 45s
+[2026-12-11T06:41:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=281 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19483s holds aged-waiter priority
+[2026-12-11T06:41:06-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=281; waiting 45s
+[2026-12-11T06:41:51-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=282 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19531s holds aged-waiter priority
+[2026-12-11T06:41:54-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=282; waiting 45s
+[2026-12-11T06:42:39-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=283 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19580s holds aged-waiter priority
+[2026-12-11T06:42:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=283; waiting 45s
+[2026-12-11T06:43:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=284 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19628s holds aged-waiter priority
+[2026-12-11T06:43:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=284; waiting 45s
+[2026-12-11T06:44:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=285 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19677s holds aged-waiter priority
+[2026-12-11T06:44:21-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=285; waiting 45s
+[2026-12-11T06:45:06-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=286 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19726s holds aged-waiter priority
+[2026-12-11T06:45:10-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=286; waiting 45s
+[2026-12-11T06:45:55-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=287 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19775s holds aged-waiter priority
+[2026-12-11T06:45:58-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=287; waiting 45s
+[2026-12-11T06:46:43-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=288 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19823s holds aged-waiter priority
+[2026-12-11T06:46:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=288; waiting 45s
+[2026-12-11T06:47:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=289 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19871s holds aged-waiter priority
+[2026-12-11T06:47:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=289; waiting 45s
+[2026-12-11T06:48:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=290 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19920s holds aged-waiter priority
+[2026-12-11T06:48:23-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=290; waiting 45s
+[2026-12-11T06:49:08-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=291 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 19968s holds aged-waiter priority
+[2026-12-11T06:49:11-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=291; waiting 45s
+[2026-12-11T06:49:56-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=292 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20017s holds aged-waiter priority
+[2026-12-11T06:50:00-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=292; waiting 45s
+[2026-12-11T06:50:45-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=293 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20065s holds aged-waiter priority
+[2026-12-11T06:50:48-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=293; waiting 45s
+[2026-12-11T06:51:33-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=294 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20113s holds aged-waiter priority
+[2026-12-11T06:51:37-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=294; waiting 45s
+[2026-12-11T06:52:22-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=295 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20162s holds aged-waiter priority
+[2026-12-11T06:52:26-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=295; waiting 45s
+[2026-12-11T06:53:11-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=296 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20211s holds aged-waiter priority
+[2026-12-11T06:53:14-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=296; waiting 45s
+[2026-12-11T06:53:59-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=297 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20259s holds aged-waiter priority
+[2026-12-11T06:54:03-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=297; waiting 45s
+[2026-12-11T06:54:48-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=298 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20308s holds aged-waiter priority
+[2026-12-11T06:54:51-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=298; waiting 45s
+[2026-12-11T06:55:36-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=299 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20356s holds aged-waiter priority
+[2026-12-11T06:55:39-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=299; waiting 45s
+[2026-12-11T06:56:24-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=300 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20405s holds aged-waiter priority
+[2026-12-11T06:56:28-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=300; waiting 45s
+[2026-12-11T06:57:13-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=301 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20453s holds aged-waiter priority
+[2026-12-11T06:57:16-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=301; waiting 45s
+[2026-12-11T06:58:01-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=302 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20501s holds aged-waiter priority
+[2026-12-11T06:58:05-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=302; waiting 45s
+[2026-12-11T06:58:50-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=303 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20550s holds aged-waiter priority
+[2026-12-11T06:58:53-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=303; waiting 45s
+[2026-12-11T06:59:38-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=304 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20598s holds aged-waiter priority
+[2026-12-11T06:59:42-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=304; waiting 45s
+[2026-12-11T07:00:27-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=305 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20647s holds aged-waiter priority
+[2026-12-11T07:00:30-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=305; waiting 45s
+[2026-12-11T07:01:15-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=306 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20695s holds aged-waiter priority
+[2026-12-11T07:01:18-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=306; waiting 45s
+[2026-12-11T07:02:03-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=307 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20743s holds aged-waiter priority
+[2026-12-11T07:02:07-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=307; waiting 45s
+[2026-12-11T07:02:52-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=308 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20792s holds aged-waiter priority
+[2026-12-11T07:02:55-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=308; waiting 45s
+[2026-12-11T07:03:40-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=309 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20840s holds aged-waiter priority
+[2026-12-11T07:03:43-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=309; waiting 45s
+[2026-12-11T07:04:28-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=310 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20888s holds aged-waiter priority
+[2026-12-11T07:04:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=310; waiting 45s
+[2026-12-11T07:05:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=311 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20937s holds aged-waiter priority
+[2026-12-11T07:05:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=311; waiting 45s
+[2026-12-11T07:06:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=312 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 20985s holds aged-waiter priority
+[2026-12-11T07:06:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=312; waiting 45s
+[2026-12-11T07:06:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=313 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21033s holds aged-waiter priority
+[2026-12-11T07:06:56-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=313; waiting 45s
+[2026-12-11T07:07:41-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=314 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21081s holds aged-waiter priority
+[2026-12-11T07:07:44-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=314; waiting 45s
+[2026-12-11T07:08:29-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=315 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21129s holds aged-waiter priority
+[2026-12-11T07:08:32-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=315; waiting 45s
+[2026-12-11T07:09:17-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=316 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21177s holds aged-waiter priority
+[2026-12-11T07:09:20-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=316; waiting 45s
+[2026-12-11T07:10:05-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=317 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21225s holds aged-waiter priority
+[2026-12-11T07:10:08-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=317; waiting 45s
+[2026-12-11T07:10:53-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=318 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21273s holds aged-waiter priority
+[2026-12-11T07:10:57-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=318; waiting 45s
+[2026-12-11T07:11:42-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=319 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21322s holds aged-waiter priority
+[2026-12-11T07:11:46-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=319; waiting 45s
+[2026-12-11T07:12:31-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=320 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21371s holds aged-waiter priority
+[2026-12-11T07:12:35-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=320; waiting 45s
+[2026-12-11T07:13:20-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=321 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21420s holds aged-waiter priority
+[2026-12-11T07:13:24-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=321; waiting 45s
+[2026-12-11T07:14:09-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=322 script=./igates-serial.sh
+REFUSED: fairness - waiter expansion-cibelle aged 21469s holds aged-waiter priority
+[2026-12-11T07:14:13-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=322; waiting 45s
+[2026-12-11T07:14:58-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=323 script=./igates-serial.sh
+REFUSED: fairness - waiter forma-ops-diag2-20261210 aged 21468s holds aged-waiter priority
+[2026-12-11T07:15:02-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=323; waiting 45s
+[2026-12-11T07:15:47-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=324 script=./igates-serial.sh
+REFUSED: fairness - waiter fathom-intake-archive-cure-crate-test aged 21359s holds aged-waiter priority
+[2026-12-11T07:15:52-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=324; waiting 45s
+[2026-12-11T07:16:37-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=325 script=./igates-serial.sh
+REFUSED: fairness - waiter forma-step-baseline-20261211 aged 21360s holds aged-waiter priority
+[2026-12-11T07:16:44-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=325; waiting 45s
+[2026-12-11T07:17:29-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=326 script=./igates-serial.sh
+REFUSED: fairness - waiter forma-step-dev-20261211 aged 21334s holds aged-waiter priority
+[2026-12-11T07:17:33-08:00] BROKER_REFUSED job=niflheim-integrate-serial-1 attempt=326; waiting 45s
+[2026-12-11T07:18:18-08:00] BROKERED_ATTEMPT job=niflheim-integrate-serial-1 attempt=327 script=./igates-serial.sh
+ADMITTED class=cpu kind=cargo declared_peak_gb=12 declared_vram_gb=none preflight_verdict=none memavail_kb=54421592 required_kb=20971520 cpu_slot=1 admitted_peaks_gb=0 cmd=bash ./igates-serial.sh
+test result: ok. 371 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.60s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+SERIAL TEST rc=0
+test result: ok. 371 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.63s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+SERIAL TEST rc=0
+SERIAL TEST rc=101
+SERIAL TEST rc=101
+test result: ok. 481 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.22s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+SERIAL TEST rc=0
+[2026-12-11T07:19:48-08:00] BROKERED_DONE job=niflheim-integrate-serial-1 attempts=327 rc=0

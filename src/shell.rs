@@ -13367,6 +13367,344 @@ fn build_map(commands: &mut Commands, game: &Game, pal: &Pal, fonts: &Fonts, sta
                         floor_boundary(&game.expedition, 12)
                     },
                 );
+            } else if index == 2 {
+                let repaired3 = game.expedition.floor3_chambers_repaired();
+                let floor3_status = match game.expedition.floor3.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor3
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor3_reachable() => "BARRED".to_string(),
+                    _ if repaired3 > 0
+                        || game
+                            .expedition
+                            .floor3
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired3}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    3,
+                    floor.domain,
+                    floor.class,
+                    &floor3_status,
+                    game.expedition.floor3.foe.state == FoeState::Fallen,
+                );
+            } else if index == 3 {
+                let repaired4 = game.expedition.floor4_chambers_repaired();
+                let floor4_status = match game.expedition.floor4.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor4
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor4_reachable() => "BARRED".to_string(),
+                    _ if repaired4 > 0
+                        || game
+                            .expedition
+                            .floor4
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired4}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    4,
+                    floor.domain,
+                    floor.class,
+                    &floor4_status,
+                    game.expedition.floor4.foe.state == FoeState::Fallen,
+                );
+            } else if index == 4 {
+                let repaired5 = game.expedition.floor5_chambers_repaired();
+                let floor5_status = match game.expedition.floor5.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor5
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor5_reachable() => "BARRED".to_string(),
+                    _ if repaired5 > 0
+                        || game
+                            .expedition
+                            .floor5
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired5}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    5,
+                    floor.domain,
+                    floor.class,
+                    &floor5_status,
+                    game.expedition.floor5.foe.state == FoeState::Fallen,
+                );
+            } else if index == 5 {
+                let repaired6 = game.expedition.floor6_chambers_repaired();
+                let floor6_status = match game.expedition.floor6.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor6
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor6_reachable() => "BARRED".to_string(),
+                    _ if repaired6 > 0
+                        || game
+                            .expedition
+                            .floor6
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired6}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    6,
+                    floor.domain,
+                    floor.class,
+                    &floor6_status,
+                    game.expedition.floor6.foe.state == FoeState::Fallen,
+                );
+            } else if index == 6 {
+                let repaired7 = game.expedition.floor7_chambers_repaired();
+                let floor7_status = match game.expedition.floor7.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor7
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor7_reachable() => "BARRED".to_string(),
+                    _ if repaired7 > 0
+                        || game
+                            .expedition
+                            .floor7
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired7}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    7,
+                    floor.domain,
+                    floor.class,
+                    &floor7_status,
+                    game.expedition.floor7.foe.state == FoeState::Fallen,
+                );
+            } else if index == 7 {
+                let repaired8 = game.expedition.floor8_chambers_repaired();
+                let floor8_status = match game.expedition.floor8.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor8
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor8_reachable() => "BARRED".to_string(),
+                    _ if repaired8 > 0
+                        || game
+                            .expedition
+                            .floor8
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired8}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    8,
+                    floor.domain,
+                    floor.class,
+                    &floor8_status,
+                    game.expedition.floor8.foe.state == FoeState::Fallen,
+                );
+            } else if index == 8 {
+                let repaired9 = game.expedition.floor9_chambers_repaired();
+                let floor9_status = match game.expedition.floor9.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor9
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor9_reachable() => "BARRED".to_string(),
+                    _ if repaired9 > 0
+                        || game
+                            .expedition
+                            .floor9
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired9}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    9,
+                    floor.domain,
+                    floor.class,
+                    &floor9_status,
+                    game.expedition.floor9.foe.state == FoeState::Fallen,
+                );
+            } else if index == 9 {
+                let repaired10 = game.expedition.floor10_chambers_repaired();
+                let floor10_status = match game.expedition.floor10.foe.state {
+                    FoeState::Fallen => format!(
+                        "FOE FALLEN — {}",
+                        game.expedition
+                            .floor10
+                            .foe
+                            .fallen_date
+                            .clone()
+                            .unwrap_or_default()
+                    ),
+                    _ if !game.expedition.floor10_reachable() => "BARRED".to_string(),
+                    _ if repaired10 > 0
+                        || game
+                            .expedition
+                            .floor10
+                            .chambers
+                            .iter()
+                            .any(|c| c.state == ChamberState::Diagnosed) =>
+                    {
+                        format!("CHARTING ({repaired10}/5)")
+                    }
+                    _ => "UNCHARTED".to_string(),
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    10,
+                    floor.domain,
+                    floor.class,
+                    &floor10_status,
+                    game.expedition.floor10.foe.state == FoeState::Fallen,
+                );
+            } else if index == 10 {
+                let repaired = game.expedition.floor11_chambers_repaired();
+                let status = if !game.expedition.floor11_reachable() {
+                    "BARRED".into()
+                } else if repaired > 0 {
+                    format!("CHARTING ({repaired}/5)")
+                } else {
+                    "UNCHARTED".into()
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    11,
+                    floor.domain,
+                    floor.class,
+                    &status,
+                    game.expedition.floor11_complete(),
+                );
+            } else if index == 11 {
+                let repaired = game.expedition.floor12_chambers_repaired();
+                let status = if !game.expedition.floor12_reachable() {
+                    "BARRED".into()
+                } else if repaired > 0 {
+                    format!("CHARTING ({repaired}/5)")
+                } else {
+                    "UNCHARTED".into()
+                };
+                build_square(
+                    commands,
+                    pal,
+                    fonts,
+                    stage,
+                    rect,
+                    12,
+                    floor.domain,
+                    floor.class,
+                    &status,
+                    game.expedition.floor12_complete(),
+                );
             } else {
                 build_square(
                     commands,

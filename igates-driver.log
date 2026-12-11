@@ -1,0 +1,137 @@
+[2026-12-10T20:04:33-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=1 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter ojo-probe-mesh aged 2945s holds aged-waiter priority
+[2026-12-10T20:04:36-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=1; waiting 45s
+[2026-12-10T20:05:21-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=2 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter landing-lumen-gates aged 2895s holds aged-waiter priority
+[2026-12-10T20:05:26-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=2; waiting 45s
+[2026-12-10T20:06:11-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=3 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter lsystems-gates-gates3 aged 2770s holds aged-waiter priority
+[2026-12-10T20:06:14-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=3; waiting 45s
+[2026-12-10T20:06:59-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=4 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter lsystems-gates-gates3 aged 2818s holds aged-waiter priority
+[2026-12-10T20:07:17-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=4; waiting 45s
+[2026-12-10T20:08:02-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=5 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter lsystems-gates-gates3 aged 2881s holds aged-waiter priority
+[2026-12-10T20:08:05-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=5; waiting 45s
+[2026-12-10T20:08:50-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=6 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter fleet-sweep-ardor2-gates aged 2731s holds aged-waiter priority
+[2026-12-10T20:08:54-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=6; waiting 45s
+[2026-12-10T20:09:39-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=7 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter fleet-sweep-ardor2-gates aged 2780s holds aged-waiter priority
+[2026-12-10T20:09:42-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=7; waiting 45s
+[2026-12-10T20:10:27-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=8 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-b3-gates aged 2814s holds aged-waiter priority
+[2026-12-10T20:10:30-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=8; waiting 45s
+[2026-12-10T20:11:15-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=9 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-b3-gates aged 2862s holds aged-waiter priority
+[2026-12-10T20:11:18-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=9; waiting 45s
+[2026-12-10T20:12:03-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=10 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-b3-gates aged 2910s holds aged-waiter priority
+[2026-12-10T20:12:06-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=10; waiting 45s
+[2026-12-10T20:12:51-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=11 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-b3-gates aged 2958s holds aged-waiter priority
+[2026-12-10T20:12:55-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=11; waiting 45s
+[2026-12-10T20:13:40-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=12 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-b3-gates aged 3007s holds aged-waiter priority
+[2026-12-10T20:13:43-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=12; waiting 45s
+[2026-12-10T20:14:28-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=13 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter hairwrangler-followon-all aged 2944s holds aged-waiter priority
+[2026-12-10T20:14:32-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=13; waiting 45s
+[2026-12-10T20:15:17-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=14 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter ontrack-g-apps-clippy2 aged 2963s holds aged-waiter priority
+[2026-12-10T20:15:20-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=14; waiting 45s
+[2026-12-10T20:16:05-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=15 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3003s holds aged-waiter priority
+[2026-12-10T20:16:09-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=15; waiting 45s
+[2026-12-10T20:16:54-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=16 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3052s holds aged-waiter priority
+[2026-12-10T20:16:57-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=16; waiting 45s
+[2026-12-10T20:17:42-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=17 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3100s holds aged-waiter priority
+[2026-12-10T20:17:46-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=17; waiting 45s
+[2026-12-10T20:18:31-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=18 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3149s holds aged-waiter priority
+[2026-12-10T20:18:34-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=18; waiting 45s
+[2026-12-10T20:19:19-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=19 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3197s holds aged-waiter priority
+[2026-12-10T20:19:22-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=19; waiting 45s
+[2026-12-10T20:20:07-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=20 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3245s holds aged-waiter priority
+[2026-12-10T20:20:10-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=20; waiting 45s
+[2026-12-10T20:20:55-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=21 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3294s holds aged-waiter priority
+[2026-12-10T20:20:59-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=21; waiting 45s
+[2026-12-10T20:21:44-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=22 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3342s holds aged-waiter priority
+[2026-12-10T20:21:48-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=22; waiting 45s
+[2026-12-10T20:22:33-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=23 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3391s holds aged-waiter priority
+[2026-12-10T20:22:36-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=23; waiting 45s
+[2026-12-10T20:23:21-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=24 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3439s holds aged-waiter priority
+[2026-12-10T20:23:25-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=24; waiting 45s
+[2026-12-10T20:24:10-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=25 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3488s holds aged-waiter priority
+[2026-12-10T20:24:13-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=25; waiting 45s
+[2026-12-10T20:24:58-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=26 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3536s holds aged-waiter priority
+[2026-12-10T20:25:02-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=26; waiting 45s
+[2026-12-10T20:25:47-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=27 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter anon-68b843efe3d8 aged 3585s holds aged-waiter priority
+[2026-12-10T20:25:50-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=27; waiting 45s
+[2026-12-10T20:26:35-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=28 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter duenna-tier2-fixtures3 aged 3481s holds aged-waiter priority
+[2026-12-10T20:26:40-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=28; waiting 45s
+[2026-12-10T20:27:25-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=29 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter game-rig-tools-gates-20261210 aged 2788s holds aged-waiter priority
+[2026-12-10T20:27:29-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=29; waiting 45s
+[2026-12-10T20:28:14-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=30 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter wannier-slint-registration-validate-20261210 aged 2453s holds aged-waiter priority
+[2026-12-10T20:28:17-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=30; waiting 45s
+[2026-12-10T20:29:02-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=31 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter fleet-sweep-torogao-cloth aged 1808s holds aged-waiter priority
+[2026-12-10T20:29:05-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=31; waiting 45s
+[2026-12-10T20:29:50-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=32 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 1778s holds aged-waiter priority
+[2026-12-10T20:30:14-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=32; waiting 45s
+[2026-12-10T20:30:59-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=33 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 1847s holds aged-waiter priority
+[2026-12-10T20:31:22-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=33; waiting 45s
+[2026-12-10T20:32:07-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=34 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 1915s holds aged-waiter priority
+[2026-12-10T20:32:28-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=34; waiting 45s
+[2026-12-10T20:33:19-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=35 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 1986s holds aged-waiter priority
+[2026-12-10T20:33:25-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=35; waiting 45s
+[2026-12-10T20:34:10-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=36 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 2037s holds aged-waiter priority
+[2026-12-10T20:34:13-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=36; waiting 45s
+[2026-12-10T20:34:58-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=37 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 2086s holds aged-waiter priority
+[2026-12-10T20:35:19-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=37; waiting 45s
+[2026-12-10T20:36:04-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=38 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bloch-journal-dev aged 2152s holds aged-waiter priority
+[2026-12-10T20:36:27-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=38; waiting 45s
+[2026-12-10T20:37:12-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=39 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-ops-diag2-20261210 aged 2205s holds aged-waiter priority
+[2026-12-10T20:37:39-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=39; waiting 45s
+[2026-12-10T20:38:24-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=40 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-ops-diag2-20261210 aged 2276s holds aged-waiter priority
+[2026-12-10T20:38:47-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=40; waiting 45s
+[2026-12-10T20:39:32-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=41 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter forma-ops-diag2-20261210 aged 2344s holds aged-waiter priority
+[2026-12-10T20:39:36-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=41; waiting 45s
+[2026-12-10T20:40:21-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=42 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter uehost-l2-ueprobe2-20261210 aged 2258s holds aged-waiter priority
+[2026-12-10T20:40:24-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=42; waiting 45s
+[2026-12-10T20:41:09-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=43 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter recsubdiv-gates-20261210 aged 2264s holds aged-waiter priority
+[2026-12-10T20:41:13-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=43; waiting 45s
+[2026-12-10T20:41:58-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=44 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+ADMITTED class=cpu kind=cargo declared_peak_gb=12 declared_vram_gb=none preflight_verdict=none memavail_kb=37841100 required_kb=20971520 cpu_slot=1 admitted_peaks_gb=0 cmd=bash /home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+FMT rc=0
+CLIPPY rc=0
+TEST rc=101
+RELEASE rc=0
+FLAKE rc=skip
+[2026-12-10T20:44:54-08:00] BROKERED_DONE job=job-igates.sh-a551bb8703 attempts=44 rc=0

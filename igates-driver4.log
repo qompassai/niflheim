@@ -1,0 +1,29 @@
+[2026-12-10T22:13:12-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=1 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter bonesnap-gates-20261210 aged 451s holds aged-waiter priority
+[2026-12-10T22:13:15-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=1; waiting 45s
+[2026-12-10T22:14:00-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=2 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter ache-pair-cure-tests-20261210 aged 388s holds aged-waiter priority
+[2026-12-10T22:14:04-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=2; waiting 45s
+[2026-12-10T22:14:49-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=3 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter hairwrangler-followon-sample aged 382s holds aged-waiter priority
+[2026-12-10T22:14:52-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=3; waiting 45s
+[2026-12-10T22:15:37-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=4 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter dayzuke-dom-baseline aged 21305s precedes your re-acquisition
+[2026-12-10T22:15:41-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=4; waiting 45s
+[2026-12-10T22:16:26-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=5 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter dayzuke-dom-baseline aged 21354s precedes your re-acquisition
+[2026-12-10T22:16:30-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=5; waiting 45s
+[2026-12-10T22:17:15-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=6 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter dayzuke-dom-baseline aged 21403s precedes your re-acquisition
+[2026-12-10T22:17:19-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=6; waiting 45s
+[2026-12-10T22:18:05-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=7 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+REFUSED: fairness - waiter dayzuke-dom-baseline aged 21453s precedes your re-acquisition
+[2026-12-10T22:18:08-08:00] BROKER_REFUSED job=job-igates.sh-a551bb8703 attempt=7; waiting 45s
+[2026-12-10T22:18:53-08:00] BROKERED_ATTEMPT job=job-igates.sh-a551bb8703 attempt=8 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+ADMITTED class=cpu kind=cargo declared_peak_gb=12 declared_vram_gb=none preflight_verdict=none memavail_kb=38299344 required_kb=33554432 cpu_slot=2 admitted_peaks_gb=12 cmd=bash /home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates.sh
+FMT rc=0
+CLIPPY rc=0
+TEST rc=101
+RELEASE rc=0
+FLAKE rc=0
+[2026-12-10T22:19:59-08:00] BROKERED_DONE job=job-igates.sh-a551bb8703 attempts=8 rc=0

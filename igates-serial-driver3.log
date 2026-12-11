@@ -1,0 +1,14 @@
+[2026-12-10T22:21:57-08:00] BROKERED_ATTEMPT job=job-igates-serial.sh-362b721afd attempt=1 script=/home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates-serial.sh
+ADMITTED class=cpu kind=cargo declared_peak_gb=12 declared_vram_gb=none preflight_verdict=none memavail_kb=38256120 required_kb=20971520 cpu_slot=1 admitted_peaks_gb=0 cmd=bash /home/phaedrus/.local/share/pax/niflheim-integrate-20261210/igates-serial.sh
+test result: ok. 371 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.60s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+SERIAL TEST rc=0
+test result: ok. 371 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 35.63s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+SERIAL TEST rc=0
+SERIAL TEST rc=101
+[2026-12-10T22:22:36-08:00] BROKERED_DONE job=job-igates-serial.sh-362b721afd attempts=1 rc=0
