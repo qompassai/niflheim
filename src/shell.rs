@@ -2333,7 +2333,7 @@ fn rebuild_ui(
         &mut commands,
         &game.0,
         &fonts,
-        art.as_deref(),
+        Some(&*art),
         &art_assets,
         stage_box,
         &dynamic,

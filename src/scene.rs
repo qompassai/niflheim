@@ -80,7 +80,9 @@
 
 use bevy::prelude::*;
 
-use crate::anim::{DoorKey, DoorLeafNode, GlowPulse, MOTE_COUNT, MOTE_FAR_COUNT, MoteNode};
+use crate::anim::{
+    DoorKey, DoorLeafNode, GlowPulse, HoardNode, MOTE_COUNT, MOTE_FAR_COUNT, MoteNode, SwayNode,
+};
 use crate::content;
 use crate::game::{self, El, Game, ReadingKind, Rect};
 use crate::shell::{
