@@ -10,7 +10,7 @@
 
 ### 1.1 The product in one paragraph
 
-Niflheim is a single-player, turn-considered dungeon-descent RPG about repairing mechanisms. The player is a delver-cartographer of a guild that maintains the Great Labyrinth — the water gates, tally bridges, signal towers, ice roads, and ward engines of Ferronia, a hostile iron country — and descends through four strata and seventeen floors to the sealed depth called Niflhel. Each floor is a domain of the Rust craft wearing a class's name; each floor's boss (a FOE) is a great mechanism broken by one specific failure class. FOEs are never defeated by attrition: the player diagnoses the seam, produces the proof the floor demands, strikes the repair, and earns an artifact, a principle stone for the codex, and the right to draw that floor on the map. The game is the curriculum drawn at walking scale — the same seventeen domains, the same prerequisites, the same stairs gates — so that finishing the game and finishing the descent are two drawings of one achievement.
+Niflheim is a single-player, turn-considered dungeon-descent RPG about repairing mechanisms. The player is a delver-cartographer of a guild that maintains the Great Labyrinth — the water gates, tally bridges, signal towers, ice roads, and ward engines of Ferronia, a hostile iron country — and descends through four strata and eighteen floors to the sealed depth called Niflhel. Each floor is a domain of the Rust craft wearing a class's name; each floor's boss (a FOE) is a great mechanism broken by one specific failure class. FOEs are never defeated by attrition: the player diagnoses the seam, produces the proof the floor demands, strikes the repair, and earns an artifact, a principle stone for the codex, and the right to draw that floor on the map. The game is the curriculum drawn at walking scale — the same seventeen domains, and the vault floor the Owner's A-1 ruling placed among them, the same prerequisites, the same stairs gates — so that finishing the game and finishing the descent are two drawings of one achievement.
 
 ### 1.2 Genre
 
@@ -138,10 +138,10 @@ Rust does not evolve by breaking versions. It evolves by **editions** — 2015, 
 
 - **All taught idioms are current-edition (2024) idioms.** Nothing in the game's principles, and nothing in the curriculum the game mirrors, depends on a pre-2024 form.
 - **No deprecated or edition-fragile constructs appear in taught material.** If a construct's meaning differs across editions, it is either avoided or — in the two fenced domains below — studied *as* an edition difference.
-- **Unstable and nightly-only features appear only where they are the subject:** inside the Mirror Hall (Domain 15, compiler internals) and the Roadwarden's Terminus (Domain 17, toolchain internals), fenced and labelled as unstable ground. No other floor's principle depends on one. A player can trust every other stone to be stable-language truth.
-- **Edition migration is a named Domain 17 theme** (§4, Floor 17): the rite of walking an old crate across an edition boundary — the automated fix pass, the edition guide, the lints that guard the border — presented as road maintenance, which is exactly what it is.
+- **Unstable and nightly-only features appear only where they are the subject:** inside the Mirror Turned Inward (Domain 16, compiler internals) and the Road to Everywhere (Domain 18, toolchain internals), fenced and labelled as unstable ground. No other floor's principle depends on one. A player can trust every other stone to be stable-language truth.
+- **Edition migration is a named Domain 18 theme** (§4, Floor 18): the rite of walking an old crate across an edition boundary — the automated fix pass, the edition guide, the lints that guard the border — presented as road maintenance, which is exactly what it is.
 - **MSRV and `rust-version` declaration are Domain 3 content** (§4, Floor 3): a public surface states the oldest road it can be travelled on, and semver and deprecation discipline — how a surface changes without betraying its travellers — are taught as part of API design, in the Gatehouse where surfaces are released.
-- **Reading RFCs and release notes is a Domain 17 habit:** the Roadwarden reads the road's own future — proposals, stabilization reports, edition guides — as part of the trade, not as an afterthought. The game models this in the Terminus's notice-board, whose postings change as the player's descent proceeds: the road announcing its own next repairs.
+- **Reading RFCs and release notes is a Domain 18 habit:** the Roadwarden reads the road's own future — proposals, stabilization reports, edition guides — as part of the trade, not as an afterthought. The game models this in the Terminus's notice-board, whose postings change as the player's descent proceeds: the road announcing its own next repairs.
 
 ### 2.4 What this section forbids in production
 
@@ -171,11 +171,12 @@ The full specification of each floor is §4. This table is the index.
 | 10 | III | FFI & ABI | Marchenvoy | The Treaty of Two Tongues | #9 The Tapestry That Holds the Queen | The Marchenvoy's Treaty |
 | 11 | III | Macros | Runesmith | The Second Tongue | #3 The Forester's List | The Runesmith's Die |
 | 12 | III | no_std & embedded | Anchorite | The Cell Without Windows | #4 The Twin Bells of the Water Gate | The Anchorite's Cell |
-| 13 | III | Performance | Quicksilver Adept | The Quicksilver Trial | #14 The Uncounted Last Mile | The Quicksilver Lens |
-| 14 | IV — The Depths | Kernel & OS | Rootwarden | The Root of the Tree | #13 The Tide Table | The Rootwarden's Kernel |
-| 15 | IV | Compiler internals | Mirrorwright | The Mirror Turned Inward | #5 The Lantern That Lights Itself (second order) | The Mirrorwright's Lens |
-| 16 | IV | Verification | Assayer | The Assay of All Things | #1 The Toll of Tallies (second order) | The Assayer's Touchstone |
-| 17 | IV | Toolchain internals | Roadwarden | The Road to Everywhere | #11 The Stranger's Anvil | The Roadwarden's Charter |
+| 13 | III | Malware analysis | Quarantine Warden | The Polymorph | — (none assigned) | The Warden's Seal |
+| 14 | III | Performance | Quicksilver Adept | The Quicksilver Trial | #14 The Uncounted Last Mile | The Quicksilver Lens |
+| 15 | IV — The Depths | Kernel & OS | Rootwarden | The Root of the Tree | #13 The Tide Table | The Rootwarden's Kernel |
+| 16 | IV | Compiler internals | Mirrorwright | The Mirror Turned Inward | #5 The Lantern That Lights Itself (second order) | The Mirrorwright's Lens |
+| 17 | IV | Verification | Assayer | The Assay of All Things | #1 The Toll of Tallies (second order) | The Assayer's Touchstone |
+| 18 | IV | Toolchain internals | Roadwarden | The Road to Everywhere | #11 The Stranger's Anvil | The Roadwarden's Charter |
 
 ### 3.2 Failure-class assignment ledger
 
@@ -183,28 +184,28 @@ Every row of the concept design's mapping table, assigned. "Primary" means the c
 
 | # | Failure class (game form) | Primary floor(s) | Secondary floors |
 |---|---|---|---|
-| 1 | The Toll of Tallies | 9; 16 (second order) | 1 |
+| 1 | The Toll of Tallies | 9; 17 (second order) | 1 |
 | 2 | The Herald in the Wrong Hall | 8 | 2 |
-| 3 | The Forester's List | 11 | 15 |
+| 3 | The Forester's List | 11 | 16 |
 | 4 | The Twin Bells of the Water Gate | 12 | 9 |
-| 5 | The Lantern That Lights Itself | 3; 15 (second order) | 16 (as the battery's standing temptation — see §4.16) |
+| 5 | The Lantern That Lights Itself | 3; 16 (second order) | 17 (as the battery's standing temptation — see §4.17) |
 | 6 | The Cartographer's Blind Eye | 2 | 8 |
 | 7 | The Two Charms, One Socket | 6 | 5 |
-| 8 | The Astronomer's Brass Eye | 4 | 10, 13 |
+| 8 | The Astronomer's Brass Eye | 4 | 10, 14 |
 | 9 | The Tapestry That Holds the Queen | 10 | — (Floor 10 carries it alone; its lesson is that some seams are single) |
 | 10 | The Ice Ledger | 5 | 12 |
-| 11 | The Stranger's Anvil | 17 | 3 |
+| 11 | The Stranger's Anvil | 18 | 3 |
 | 12 | The Plank Promised Twice | 1 | 11 |
-| 13 | The Tide Table | 14 | 7, 17 |
-| 14 | The Uncounted Last Mile | 13 | 4, 9 (in growth-boundary encounters) |
-| 15 | The Two Porters | 7 | 6, 14 |
+| 13 | The Tide Table | 15 | 7, 18 |
+| 14 | The Uncounted Last Mile | 14 | 4, 9 (in growth-boundary encounters) |
+| 15 | The Two Porters | 7 | 6, 15 |
 
 ### 3.3 Changes from the concept design
 
 The concept design (`GAME-DESIGN.md`) is preserved in substance. This pass makes exactly these moves, all recorded here:
 
 1. **Assignment, not invention.** The concept left the mapping table as a palette ("row assignments are made floor by floor in the full design pass"). All fifteen rows are now assigned (§3.2). No row was renamed; no codex principle was reworded in substance; the game forms keep their concept names.
-2. **Two deliberate second-order recurrences.** Rows #1 and #5 each serve as a primary twice — Floors 9 and 16, Floors 3 and 15. This is not a shortage of classes; it is the design of the deep floors. The Assay Office's subject *is* the tallying of proofs, and the Mirror Hall's subject *is* the gating of code — so their FOEs are the tally and the lantern returning at second order, where the thing being verified is verification itself. The recurrences are named as such in the floor specs so no player or builder mistakes them for new classes.
+2. **Two deliberate second-order recurrences.** Rows #1 and #5 each serve as a primary twice — Floors 9 and 17, Floors 3 and 16. This is not a shortage of classes; it is the design of the deep floors. The Assay of All Things' subject *is* the tallying of proofs, and the Mirror Turned Inward's subject *is* the gating of code — so their FOEs are the tally and the lantern returning at second order, where the thing being verified is verification itself. The recurrences are named as such in the floor specs so no player or builder mistakes them for new classes.
 3. **The false seam (Stratum IV).** The concept says each FOE carries one woven class. This pass adds, for Stratum IV only, the *false seam* (§1.10): a fully assemblable wrong diagnosis that is a misreading of the FOE's primary class, not a second class. It exists because the depths test whether the player verifies their own diagnosis — the curriculum's final lesson, stated as a boss mechanic.
 4. **Platform moved from concept note to binding spec.** The concept recorded the Owner's platform ruling (Android phones, Linux desktop, Windows desktop) as a constraint. §7 of this document makes it a complete platform design; nothing in the concept's ruling was altered.
 
@@ -240,7 +241,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-plan, not confiscation: the player strikes the second expedition's claim and re-routes it through a *lent copy of a lesser chart* the vault legitimately holds — demonstrating that the repair is a legal plan, not a second plank conjured from nowhere.
 - **Codex stone:** *The Plank Stone.* **Ownership: one value, one owner.** A move transfers the thing; the giver's name for it stops working. It works because double-use is not caught by vigilance but by structure — the language itself refuses the second claim, every time, before the expedition leaves.
 - **Loot:** **The Interner's Hoard** — in the game, a self-keeping ledger-chest that stores each distinct thing once and issues references to it; it becomes the player's inventory backbone.
-- **Wielded later:** Floor 3 (its public surface is the Gatehouse's specimen), Floor 9 (rebuilt over the Trio), Floor 14 (its discipline is the Kernel's string discipline).
+- **Wielded later:** Floor 3 (its public surface is the Gatehouse's specimen), Floor 9 (rebuilt over the Trio), Floor 15 (its discipline is the Kernel's string discipline).
 - **Mastery unlock:** lending and giving become readable everywhere: every later floor's "who holds this?" puzzle is stated in this floor's language, and the borrow-checker's judgements — quoted in later keeper dialogue — are assumed legible.
 - **Stairs relevance:** load-bearing. The Stratum I stairs (§5.6) require this FOE fallen.
 - **Platform / input notes:** the census is a list interaction — full touch parity via tap-to-exhibit; no timed elements anywhere on this floor.
@@ -267,7 +268,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-admit by bound, not by resemblance: the player re-posts the fire-watch bound at the desk (a mechanism change, not a beast change) — the mist-hound is honourably reassigned to the mist-watch it is actually sigilled for, and the desk thereafter refuses domain-less admissions.
 - **Codex stone:** *The Lens Stone.* **Bounds are admissions.** A trait bound states the domain a function is valid over. It works because admission is decided at the door, by the checker, instead of being discovered later from a confident wrong map.
 - **Loot:** **The Plugin Menagerie** — the two-door host: a travelling menagerie that can field beasts by kind or by sigil.
-- **Wielded later:** Floor 8 (async traits restate this floor's problem), Floor 11 (the Die's target trait), Floor 15 (trait resolution read from inside).
+- **Wielded later:** Floor 8 (async traits restate this floor's problem), Floor 11 (the Die's target trait), Floor 16 (trait resolution read from inside).
 - **Mastery unlock:** bounds may be authored freely on later floors; choosing the Narrow or Wide Door becomes a stated decision with a stated cost in keeper dialogue and puzzle design alike.
 - **Stairs relevance:** one of the two FOEs (2 or 3) the Stratum I stairs require.
 - **Platform / input notes:** audit lists are long — the UI must support grouped, collapsible rosters identically on phone and desktop (§7.3); no information may exist only in hover text.
@@ -294,7 +295,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** run the standing checks, for real, in the chamber: the player performs the inspection sequence step by step (each a small mechanism interaction, none a quiz), the keeper's flame is lit by the doing, and only then may the lantern be lit by hand. The release ships with the slate attached.
 - **Codex stone:** *The Lantern Stone.* **A result unexamined is a gate unrun.** Fallible results are marked must-use because an unlooked-at outcome is indistinguishable from success. It works because it makes the *looking* mandatory — the evidence, not the indicator, becomes the gate.
 - **Loot:** **The Gatehouse Key** — the Hoard raised to release grade: documented, checklisted, stamped with its oldest road.
-- **Wielded later:** Floor 17 (the publication rite is performed on this artifact) and everywhere: it is the standing example of "done" for a public surface, and later keepers cite it.
+- **Wielded later:** Floor 18 (the publication rite is performed on this artifact) and everywhere: it is the standing example of "done" for a public surface, and later keepers cite it.
 - **Mastery unlock:** the API checklist becomes the review standard for all later loot; undocumented public items in later floors' mechanisms are treated as defects the player may call out — several later chambers hide exactly that call-out as their diagnosis.
 - **Stairs relevance:** one of the two FOEs (2 or 3) the Stratum I stairs require; separately, the Stratum I stairs require all Stratum I boss crates clippy-clean — in game terms, no descent until every valley lantern is keeper-lit.
 - **Platform / input notes:** the checklist is the floor's long-text surface — minimum text sizes and reflow rules of §7.3 apply; the log-slate reconciliation is a matching interaction with full touch and keyboard equivalence.
@@ -323,7 +324,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-cut the foundation's model twice, as the guild requires: one set of stones to the foreign spec (every offset asserted) and one free set under a stated size budget — the player lays both and the line verifies each.
 - **Codex stone:** *The Brass Eye Stone.* **Distinct quantities get distinct types.** A measurement in view-space and the same number in model-space are different kinds of thing, so a proxy cannot be silently substituted for the quantity. It works because the substitution, when attempted, fails at the door instead of failing at sea.
 - **Loot:** **The Plumb Line** — a layout-assertion instrument: any size or offset claim made in its presence is proven or refused on the spot.
-- **Wielded later:** Floors 5, 9, 10, 13, 14 — layout claims on all of them are Plumb-Line claims.
+- **Wielded later:** Floors 5, 9, 10, 14, 15 — layout claims on all of them are Plumb-Line claims.
 - **Mastery unlock:** prose about sizes stops being evidence anywhere in the descent; later keepers accept only line-proven dimensions.
 - **Stairs relevance:** load-bearing — the Stratum II stairs require this FOE fallen.
 - **Platform / input notes:** prediction entry is a numeric interaction — the same bounded stepper/keyboard field on all platforms; the bench must render quantities in large, tabular figures (§7.3).
@@ -404,9 +405,9 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** impose the house rule: the player re-posts the stairs charter with a single total order in which stairs may be claimed, and re-cuts the servants' claim plaques to it. The model loom then explores the same bounded space and finds no cycle to exhibit — the shape is gone, not the instance.
 - **Codex stone:** *The Porters' Stone.* **A global order forbids cycles.** If every lock in a program is taken in the same total order, the waits-for graph can never contain a cycle — and deadlock *is* a cycle. It works because it removes the shape of the failure, not the instance: no diplomacy, just topology.
 - **Loot:** **The Threadweaver's Arc & Queue** — a jointly-owned counter and a bounded many-handed queue, model-verified.
-- **Wielded later:** Floor 8 (the executor's task queue), Floor 14 (kernel synchronization, read with experienced eyes).
+- **Wielded later:** Floor 8 (the executor's task queue), Floor 15 (kernel synchronization, read with experienced eyes).
 - **Mastery unlock:** from here down, an ordering may be chosen only with a written happens-before argument; "strongest ordering everywhere" is allowed — as a stated decision with a stated cost, never as an unexamined default.
-- **Stairs relevance:** counts toward the Stratum II stairs' "any two more"; load-bearing for Floor 14's prerequisites.
+- **Stairs relevance:** counts toward the Stratum II stairs' "any two more"; load-bearing for Floor 15's prerequisites.
 - **Platform / input notes:** the waits-for graph is the floor's signature diagram — it must render legibly at phone width with labelled (not colour-only) cycle highlighting (§6.7, §7.3). No live-timing input anywhere: the model loom is turn-stepped.
 
 ### Floor 8 — The Stillroom of Hours
@@ -431,7 +432,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-found the bell system on typed signals: each errand's completion becomes its own kind of message, carrying its errand's seal and generation, and the attendant's roster accepts a completion only when seal and generation match the living errand. The stale waker may ring forever; its bell is now a letter in a language the hall no longer mistakes.
 - **Codex stone:** *The Herald Stone.* **Let the type carry the errand.** Signals are distinct types, not sounds to be pattern-matched on hope — one message kind per meaning. It works because the matching is checked: a handler for *Errand Completed* cannot be handed a *Bell Rung*; they were never the same type. (And the freshness half of the lesson is the dialect's own: a generation token means stale completions cannot publish.)
 - **Loot:** **The Pinwright's Executor** — the attendant, the roster, the timer jars, and the typed bell system.
-- **Wielded later:** Floor 13 (its overhead is a profiling specimen), Floor 15 (async desugaring read in the mirror with recognition).
+- **Wielded later:** Floor 14 (its overhead is a profiling specimen), Floor 16 (async desugaring read in the mirror with recognition).
 - **Mastery unlock:** async stops being weather: in later floors, a suspended task is a state machine the player could in principle have written by hand, and `Pin` is a promise they can state.
 - **Stairs relevance:** counts toward the Stratum II stairs' "any two more."
 - **Platform / input notes:** the roster is an event list — it must be fully operable by keyboard and touch with identical ordering (§7.7); the hall's "sleep" state uses dimming, never flashing (§6.7).
@@ -458,10 +459,10 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **The seam:** the census is arithmetic over overlapping ledgers. Each steward's tally is honest; the sum is a lie, because the overlap was counted twice and thrice — and the census travels through the whole frontier stamped as a bare number, believed everywhere because it is a number.
 - **Diagnosis:** the player reconciles by identity, not arithmetic: sample the hoard's contents item by item against the three ledgers (a full census at FOE scale, operable in batches), exhibiting items that appear in two and three tallies. The diagnosis completes when the overlap classes are enumerated — shelved-only, cellar-only, arena-and-shelved, all-three — with counts proven against the physical hoard.
 - **Proof required:** the reconciled census — a count *stamped with the census-scroll it came from*, its overlap classes exhibited — plus the floor's standing evidence: the differential trials, in which the player's Trio is run against the guild's reference instruments over at least ten thousand operations per structure with zero divergence, including the adversarial cases (empty-kind values, growth at capacity boundaries, collision flooding, arena exhaustion returning a documented refusal rather than a panic or a wraparound).
-- **Repair strike:** abolish the summed census: the counting-house thereafter issues only stamped counts — a number fused to the census that produced it, in a form (a sealed tally-scroll) that cannot be detached from its evidence or added to another stamped count. Bare numbers are refused at every frontier desk from this floor onward — the player will feel this refusal working *for* them on Floor 16.
+- **Repair strike:** abolish the summed census: the counting-house thereafter issues only stamped counts — a number fused to the census that produced it, in a form (a sealed tally-scroll) that cannot be detached from its evidence or added to another stamped count. Bare numbers are refused at every frontier desk from this floor onward — the player will feel this refusal working *for* them on Floor 17.
 - **Codex stone:** *The Toll Stone.* **Provenance is part of the value.** Wrap a bare number in a type that carries where it came from, so an unverified count cannot be handed where a verified one is required. It works because the check moves from discipline — remembering to verify — to structure: the desk itself refuses anything else.
 - **Loot:** **The Heapwarden's Trio** — the growing shelf, the key-cellar, and the bump quarry, differentially proven.
-- **Wielded later:** Floors 12, 13, 14 — the kernel's allocator is this Trio's descendant.
+- **Wielded later:** Floors 12, 14, 15 — the kernel's allocator is this Trio's descendant.
 - **Mastery unlock:** reaching for a standard collection on later floors becomes a stated choice with a known cost, never a reflex; keepers quote prices.
 - **Stairs relevance:** load-bearing — the Stratum III stairs require this FOE fallen.
 - **Platform / input notes:** census reconciliation runs in batches with progress shown by count and bar (never a spinner alone); the ten-thousand-operation trials are presented as a summarized record, not simulated in real time, identically on all platforms.
@@ -488,7 +489,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-found the sieve on the treaty itself: goods cross under *declared kind*, stated in the manifest and checked against the treaty wall's types — representation becomes a hint the desk may use, never the criterion. The painted panels, declared as what they are, cross openly as scenery, in the scenery store, harming no one.
 - **Codex stone:** *The Tapestry Stone.* **Type is what a thing is; representation is what it looks like.** Two values can share a representation and differ in type; a system keyed on representation inherits every coincidence of appearance. It works because meaning, once named as a type, can be checked — colour cannot testify about belonging.
 - **Loot:** **The Marchenvoy's Treaty** — the two-way library and its wrapper pattern: one artifact, both directions, one ownership treaty.
-- **Wielded later:** Floor 12 (vendor bindings are this, at scale), Floor 14 (the kernel's Linux-shore binding model is this treaty, formalized).
+- **Wielded later:** Floor 12 (vendor bindings are this, at scale), Floor 15 (the kernel's Linux-shore binding model is this treaty, formalized).
 - **Mastery unlock:** foreign mechanisms appear on later floors only behind a safe guild wrapper with a stated ownership contract; raw foreign machinery in the open is a defect from here down.
 - **Stairs relevance:** counts toward the Stratum III stairs' "any two more."
 - **Platform / input notes:** the staged demonstrations are stepwise (advance on player input), never auto-playing timed sequences; treaty text is long-form — §7.3 text rules apply.
@@ -515,7 +516,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-cut the master press so its tables are *exhaustive by construction*: a brief that does not name every destination does not compile — the press refuses the brief itself, upstream of any axe, and demands the census be completed by the author rather than defaulted by the machine.
 - **Codex stone:** *The Forester's Stone.* **Exhaustiveness is a census.** An exhaustive match must name every arm; a plan must name every keep. It works because whatever is not enumerated gets decided by default — and defaults, unexamined, are where destruction hides.
 - **Loot:** **The Runesmith's Die** — the proc-macro die and the declarative press, hardened.
-- **Wielded later:** Floor 15 (macro expansion read inside the mirror), Floor 17 (build-time code generation with judgement).
+- **Wielded later:** Floor 16 (macro expansion read inside the mirror), Floor 18 (build-time code generation with judgement).
 - **Mastery unlock:** code generation becomes a legal tool on later floors — which means hand-written repetition must thereafter justify itself against the die that could replace it.
 - **Stairs relevance:** counts toward the Stratum III stairs' "any two more."
 - **Platform / input notes:** the wax-tablet census is a long-list interaction with check-off in any order; expansion views are code-like text under §7.3's monospace and size rules.
@@ -542,15 +543,41 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** rebuild the dwelling as a single construction: one builder's rite, one contract — the cell is re-founded so its entry, failure rite, and exit are a single artifact that cannot be delivered in halves; the hermitage's gate thereafter accepts only whole dwellings, and a half-delivered one locks at the door rather than half-working.
 - **Codex stone:** *The Twin Bells Stone.* **Wholes that cannot be built in halves.** A structure that can only be constructed complete makes the half-installed state unrepresentable. It works because a failure class that cannot be constructed cannot be encountered: there is no path that meets a half-made mechanism.
 - **Loot:** **The Anchorite's Cell** — the firmware skeleton: boot, failure rite, bell, and exit as one whole.
-- **Wielded later:** Floor 14 (it is the Kernel's chassis), Floor 17 (built through a hand-written road-spec).
+- **Wielded later:** Floor 15 (it is the Kernel's chassis), Floor 18 (built through a hand-written road-spec).
 - **Mastery unlock:** the standard library stops being an assumption anywhere below; allocation becomes opt-in — taken deliberately, with its cost stated — never ambient.
 - **Stairs relevance:** load-bearing — the Stratum III stairs require this FOE fallen.
 - **Platform / input notes:** the scripted demonstration log is a text record the player steps through; the storm trial is turn-stepped, never real-time (§7.7).
 
-### Floor 13 — The Quicksilver Proving Grounds
+### Floor 13 — The Specimen Vault
+
+- **Stratum / region:** Stratum III — the deep vault on the frontier where captured constructs are kept in glass.
+- **Domain · Class:** 13, Malware analysis · Quarantine Warden.
+- **Prerequisites:** Floor 10, and the Stratum III stairs (§5.6). The door stands on Floor 10's hub: this floor's content prerequisite is Floor 10's binary literacy — reading foreign layouts and import tables.
+- **Floor theme:** a specimen vault: bound constructs behind glass, each with its papers — hashes, sizes, section entropies, strings, traces — and every paper a claim the behaviour must testify to. Every artifact on this floor is SYNTHETIC: invented hashes, authored strings and traces, family names the game's own. No real malware, no live samples, no real IOCs, ever; nothing on this floor is executable. The floor teaches READING malware — triage, anatomy, signatures, behaviour, document review — never writing it.
+- **Learning objective:** a specimen is known by its behaviour, not its bytes: a hash names a specimen but never describes it; capability is what the evidence carries, nothing more; and what a specimen cannot shed — its invariants — is the only identity that survives re-sealing.
+- **Chambers & ordinary encounters:**
+  1. *Triage: "Name the Specimen"* — six specimen cards (S-01…S-06): per specimen the player files PACKED or BARE (any section entropy ≥ 7.2 reads PACKED) and its class (DROPPER / BEACON / STEALER / WIPER / NONE). Judge: exact match, both fields, all six. S-06 is the benign over-claim control: no class is also an answer.
+  2. *Anatomy: "Read the Headers"* — one specimen (S-07 "Iron Confessor"; its import table is the evidence): the player assembles the capability set the imports PROVE from an 8-item slate. Proven set of record: {NETWORK, KEYLOGGING, PERSISTENCE, FILE-WRITE}; over-claiming fails exactly as under-claiming.
+  3. *Signatures: "Rules That Hold"* — target family GLASSWIDOW (the game's own name). The player authors a rule (2–4 strings + one condition: ALL / ANY / COUNT ≥ k) over the pinned presence matrix. Judge: the rule matches exactly {F1, F2, F3} and zero twins {T1, T2} — a rule that matches a twin fails the chamber; the false positive is a defect, not a rounding error.
+  4. *Behaviour: "The Sandbox Ledger"* — an ordered ten-line trace (the domain is `gate.invalid`, synthetic by construction): the player files each line's stage and the single TELL line. Stage sequence of record: [SPAWN, DROP, PERSISTENCE, BEACON, COLLECTION, EXFIL, CLEANUP]; the tell is the fixed 45-second beacon interval (trace line T7) — the invariant an analyst hands another analyst.
+  5. *The Sealed Letter: "Two Texts, One Letter"* — the EvilClippy class on a synthetic case file (four exhibits: the project stream's module list, the displayed source, the P-code disassembly, the dir stream's name records). The player files which representation executes on a version match (THE P-CODE), the true behaviour set read from the P-code, the two tells (the hidden module; the ASCII≠Unicode name pair), and the exact protection set from an 8-item slate. Judge: exact on all. The lesson is the floor's stone in miniature: in a compound file, the human-readable text is a claim, not the program, and divergence between representations IS the finding.
+- **Primary failure class:** none of the fifteen. The failure-class ledger (§3.2) closed before this floor existed; A-1 added the floor without assigning it a ledger class, and none is invented here. The FOE's failure is stated in its seam.
+- **FOE:** **The Polymorph** — a specimen that re-seals itself every generation (three generation exhibits: hash, entropy, family string mutating). Every byte-level skill fails in sequence: the hash names nothing twice, the signature's strings re-encode, the sections repack.
+- **The seam:** byte-level identity itself: every identifier the earlier chambers taught — hash, strings, sections — is a property the specimen can shed, so a diagnosis founded on bytes alone walks with the next generation.
+- **Diagnosis:** the player replays the C1–C3 evidence across the three generation exhibits, watching each byte-level identifier mutate, and takes C4's road: enumerate the behaviours the specimen cannot shed.
+- **Proof required:** the **invariant ledger** filed on the wax tablet — ordered, complete, exact: (1) beacon interval 45 s, fixed; (2) the `mtx_glob_` prefix family; (3) persistence by Run-key write; (4) target set: browser credential stores. A missing invariant, an extra invariant, or a wrong order = the Polymorph walks. Mirrors F11's enumeration doctrine: the default road is the enemy; exhaustive enumeration is the kill.
+- **Repair strike:** the authored rewrite to the checkable truths of the ledger: the specimen is thereafter filed as known by its invariant ledger, not by any byte it happens to be wearing.
+- **Codex stone:** *The Quarantine Stone.* **The text is a claim. The behaviour is the testimony.** It works because behaviour is what a specimen cannot shed: bytes re-seal every generation; the invariant ledger does not.
+- **Loot:** **The Warden's Seal** — the Quarantine Warden's seal, won when the Polymorph's invariant ledger is filed exactly.
+- **Wielded later:** no later wielding is specified in this floor's design of record, and none is invented here.
+- **Mastery unlock:** not separately stated in this floor's design of record; its disciplines — exact-match filing, and over-claiming failing exactly as under-claiming — are stated in its chambers.
+- **Stairs relevance:** counts toward the Stratum III stairs' "any two more" (§5.6).
+- **Platform / input notes:** the specimen cards, matrices, and ledgers are list and filing interactions — full touch and keyboard parity per §7.2; no timed elements anywhere on this floor.
+
+### Floor 14 — The Quicksilver Trial
 
 - **Stratum / region:** Stratum III — open proving fields above the frontier, all chronometers and measured miles.
-- **Domain · Class:** 13, Performance · Quicksilver Adept.
+- **Domain · Class:** 14, Performance · Quicksilver Adept.
 - **Prerequisites:** Floors 4 and 9.
 - **Floor theme:** a proving ground where every claim of speed is made twice: once by the clock, and once by the output — and the second claim outranks the first.
 - **Learning objective:** speed is a measurement with an equality proof attached, or it is a rumour — and the cost of a workload hides at its boundaries.
@@ -558,7 +585,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
   1. *Measurement discipline* — the chronometer house: the player benchmarks the Trio (Floor 9) against the guild's reference instruments on stated workloads; a run counts only if repeated runs agree within noise, and the harness must *report the variance*, not just the median.
   2. *Reading the machine's handwriting* — a hot mechanism's works are laid open (its assembly): the player finds one wasted check and one missed broadening (a vectorization), and removes both by restructuring the design, with the behaviour record unchanged.
   3. *Shape of the field (cache)* — the same troop drilled in two formations (array-of-structs vs struct-of-arrays): the player measures both, with *output equality proven between the formations* — the direction of improvement must be shown, not asserted.
-  4. *Broad strokes (SIMD)* — the wide scythe: a broad-stroke sum with a narrow fallback, differentially proven against the narrow version on the adversarial lengths — none, one, and the lengths that are not multiples of the scythe's width. Where the wide scythe *loses*, the record says so; the crossover point is written on the grounds' board honestly. (The wide scythe's broader magic is practised only in its stable form here; its unstable experimental forms are fenced ground, belonging to Floors 15 and 17's study — §2.3.)
+  4. *Broad strokes (SIMD)* — the wide scythe: a broad-stroke sum with a narrow fallback, differentially proven against the narrow version on the adversarial lengths — none, one, and the lengths that are not multiples of the scythe's width. Where the wide scythe *loses*, the record says so; the crossover point is written on the grounds' board honestly. (The wide scythe's broader magic is practised only in its stable form here; its unstable experimental forms are fenced ground, belonging to Floors 16 and 18's study — §2.3.)
   5. *Allocation and errand economy* — a hot road re-walked with Floor 9's counting steward in attendance: allocations counted, then cut with the quarry; errands batched. The count must fall to the stated number, and the clock must follow the count.
   - *Secondary class (#8, Brass Eye, in miniature):* an early enthusiast on the grounds has been timing the *lantern-lighting* instead of the race — a proxy metric, exquisitely precise, wholly wrong — and the player must name the quantity that matters before the grounds will record their own runs.
 - **Primary failure class:** #14, The Uncounted Last Mile — the general rule expires at the boundary, silently.
@@ -569,18 +596,18 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** re-lay the workload's road with its boundary as a designed stretch: the main road runs at full stride, and the last partial mile gets its own deliberate method (a named remainder, walked, not counted) — the split itself is the repair, and the proof covers both stretches.
 - **Codex stone:** *The Last Mile Stone.* **Boundaries are part of the contract.** Half-open ranges, slice ends, the final partial chunk: the edges are where a general rule's assumptions expire. It works because the boundaries are stated in the open — in the shape of the range, in named remainders — where they can be handled deliberately instead of discovered, short of food, at dusk.
 - **Loot:** **The Quicksilver Lens** — the benchmark harness and its handwriting notes: measurement with variance, equality with proof.
-- **Wielded later:** Floor 14 (kernel hot paths), Floor 15 (code generation read with a profiler's eye).
+- **Wielded later:** Floor 15 (kernel hot paths), Floor 16 (code generation read with a profiler's eye).
 - **Mastery unlock:** a performance claim anywhere later requires two things — a measured number and an output-equality proof; speed asserted without both is treated as a rumour, and keepers will say so.
 - **Stairs relevance:** counts toward the Stratum III stairs' "any two more."
 - **Platform / input notes:** all measurements in the fiction are *records*, not real device benchmarks — the grounds report the same numbers on every platform (§7.7, parity of information); no encounter measures the player's actual hardware.
 
 ---
 
-### Floor 14 — The Root of the Tree
+### Floor 15 — The Root of the Tree
 
 - **Stratum / region:** Stratum IV — the deep dark: the root chamber of the whole labyrinth, where the world's own operating machinery lives.
-- **Domain · Class:** 14, Kernel & OS · Rootwarden.
-- **Prerequisites:** Floors 12, 9, and 7. *Toolchain note: the root-engine's waking route — the hand-drawn road-spec and the build-std machinery beneath it — runs on nightly infrastructure. That dependence is Floor 17's subject, used here under its fence (§2.3); the machinery this floor itself teaches is stable throughout.*
+- **Domain · Class:** 15, Kernel & OS · Rootwarden.
+- **Prerequisites:** Floors 12, 9, and 7. *Toolchain note: the root-engine's waking route — the hand-drawn road-spec and the build-std machinery beneath it — runs on nightly infrastructure. That dependence is Floor 18's subject, used here under its fence (§2.3); the machinery this floor itself teaches is stable throughout.*
 - **Floor theme:** a tree's root hollow fitted as a working engine-room: boot-levers, a fault bell, page-ledgers, a heap grown in the dark, and two tireless servants (tasks) working by cooperation.
 - **Learning objective:** nothing below this floor is magic — boot, memory, and scheduling are mechanisms the player has personally operated; every abstraction above them is now visibly a convenience, priced and understood.
 - **Chambers & ordinary encounters:**
@@ -604,11 +631,11 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Stairs relevance:** one of the four FOEs whose fall unseals Niflhel.
 - **Platform / input notes:** the waking-log is a steppable text record with the success-sign stated in words and symbol, not colour; the cooperative roster is turn-stepped (§7.7).
 
-### Floor 15 — The Mirror Hall
+### Floor 16 — The Mirror Turned Inward
 
 - **Stratum / region:** Stratum IV — a hall of mirrors where the language looks at itself: every surface shows a mechanism reading a text about mechanisms.
-- **Domain · Class:** 15, Compiler internals · Mirrorwright.
-- **Prerequisites:** Floors 2 and 11. *This floor and Floor 17 are the fenced ground of §2.3: unstable and nightly-only machinery is studied here as a subject, labelled as such, and nothing outside these two floors depends on it.*
+- **Domain · Class:** 16, Compiler internals · Mirrorwright.
+- **Prerequisites:** Floors 2 and 11. *This floor and Floor 18 are the fenced ground of §2.3: unstable and nightly-only machinery is studied here as a subject, labelled as such, and nothing outside these two floors depends on it.*
 - **Floor theme:** mirrors within mirrors — the pipeline as a series of translations, each shown as a room the player walks a small text through.
 - **Learning objective:** the compiler is a text that can be read — its stages, solver, and borrow-checker are mechanisms with traces, and its output is a primary source that outranks theories.
 - **Chambers & ordinary encounters:**
@@ -616,7 +643,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
   2. *Resolution and expansion* — a Floor 11 die's expansion traced through the mirror end-to-end, with the player naming where hygiene is decided; the chamber's proof is predictive: the player forecasts an unseen expansion's shape before the mirror shows it.
   3. *Type and trait checking* — a real failing bond is taken to the solver's well: the player reads the obligation tree and identifies the exact obligation that cannot be satisfied; the diagnosis is confirmed by the minimal change that makes the bond hold.
   4. *Borrow checking in the mirror* — a real borrow refusal is mapped onto the mirror's flow-form: the player maps which statements and region-constraints produce it, and predicts — before compiling — whether a stated change moves, alters, or dissolves the error.
-  5. *The descent to iron* — one function followed from flow-form to machine handwriting, reconciled with Floor 13's handwriting skill; the write-up accounts for every nontrivial difference between the forms.
+  5. *The descent to iron* — one function followed from flow-form to machine handwriting, reconciled with Floor 14's handwriting skill; the write-up accounts for every nontrivial difference between the forms.
 - **Primary failure class:** #5, The Lantern That Lights Itself — *second order:* the gate's own gate unrun.
 - **FOE:** **The Mirror Turned Inward** — the hall's great lint-mirror, which reads the guild's texts and flags a named carelessness (the Floor 3 clerk's shout-suppressed habit: discarding fallible results bare-handed — the `unwrap` analogue of this world) outside the practice rooms. The mirror is celebrated. Its readings are green across the guild. And its *negative gallery* — the fixtures that must stay silent: the sanctioned invariant-shouts, the practice rooms, the infallible cases — has never once been run, because the mirror's keeper "knows it works." A text in the deep floors has begun exploiting exactly the infallible-case gap: formally within the mirror's pattern, actually a live hazard the mirror certifies daily.
 - **The seam:** the mirror's positive readings are real and its verdict travellers trust is *unexamined in the half that matters*: an instrument validated only on what it must catch, never on what it must spare, is a lantern lit by confidence.
@@ -626,15 +653,15 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Repair strike:** the negative gallery is hung beside the positive one, permanently, and the mirror's charter is amended: its green now means *both galleries ran*. The exploitation text is then re-read and refused — by the repaired mirror, in the player's presence.
 - **Codex stone:** *The Second Lantern Stone.* **Examine the examiner.** A gate is itself a mechanism whose results are must-use: an instrument proven only on what it must catch has not been proven. It works because the looking is made mandatory at the second order too — the evidence about the evidence becomes part of the gate.
 - **Loot:** **The Mirrorwright's Lens** — the lint-mirror plus the pipeline dissection dossier.
-- **Wielded later:** Floor 17; and standing — the Lens is the exemplar of a gate the guild can run on itself, cited by keepers whenever a new gate is proposed anywhere in the descent.
+- **Wielded later:** Floor 18; and standing — the Lens is the exemplar of a gate the guild can run on itself, cited by keepers whenever a new gate is proposed anywhere in the descent.
 - **Mastery unlock:** compiler output becomes a primary source for the player: when code fails below this floor, the mirror gets read before theories get formed.
 - **Stairs relevance:** one of the four FOEs whose fall unseals Niflhel.
 - **Platform / input notes:** fixture galleries are long lists — grouped, collapsible, identical across platforms (§7.3); mirror diagrams carry text equivalents (§6.7).
 
-### Floor 16 — The Assay Office
+### Floor 17 — The Assay of All Things
 
 - **Stratum / region:** Stratum IV — the depths' assay office: touchstones, balances, and furnaces where claims about metal are settled by test, not by shine.
-- **Domain · Class:** 16, Verification · Assayer.
+- **Domain · Class:** 17, Verification · Assayer.
 - **Prerequisites:** Floor 5. (Floor 7's standing required for the office's fourth chamber.)
 - **Floor theme:** an office that grades evidence: every artifact that passes through leaves with a stated evidence class — example-tested, property-tried, model-walked, or proven — and the class is stamped on its papers.
 - **Learning objective:** "it passes the tests" is never a sufficient claim — every artifact can state what *kind* of evidence stands behind it, and the statement means something because the office's own evidence is in order.
@@ -659,11 +686,11 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 - **Stairs relevance:** one of the four FOEs whose fall unseals Niflhel.
 - **Platform / input notes:** the reconciliation is the game's largest list interaction — batch operations and progress-by-count are required, with identical capability on touch and keyboard (§7.7); the furnace's budget is fictional time, stepped by the player, never wall-clock.
 
-### Floor 17 — The Roadwarden's Terminus
+### Floor 18 — The Road to Everywhere
 
 - **Stratum / region:** Stratum IV — the end of the maintained road: the terminus where every road the guild keeps is surveyed, signposted, and handed over.
-- **Domain · Class:** 17, Toolchain internals · Roadwarden.
-- **Prerequisites:** Floor 11. Standing in Stratum III recommended. *Fenced ground (§2.3), as Floor 15: the road's unstable machinery is studied here as a subject.*
+- **Domain · Class:** 18, Toolchain internals · Roadwarden.
+- **Prerequisites:** Floor 11. Standing in Stratum III recommended. *Fenced ground (§2.3), as Floor 16: the road's unstable machinery is studied here as a subject.*
 - **Floor theme:** a road-works terminus: feature-signposts, a generating mill, a surveyor's chain for dependencies, hand-drawn road-specs for foreign country, and the departure board where journeys are published.
 - **Learning objective:** the toolchain is not weather — resolver, features, code generation, and packaging are mechanisms the player has operated by hand, and the road's future (editions, proposals) is read as part of the trade.
 - **Chambers & ordinary encounters:**
@@ -688,7 +715,7 @@ Each floor spec uses the same fields. **Chambers** are the floor's five rooms, m
 
 ### The sealed depth — Niflhel
 
-Below Floor 17 there are no more floors. Niflhel's design is §5.10; it is recorded here, in the matrix's place, only to fix its status: **Niflhel is not Floor 18.** It has no domain, no class, no chambers, no FOE, and no loot. It is the win state (§5.10), and its seal is the fourth Stratum IV stairs gate: when Floors 14, 15, 16, and 17 have all fallen, it opens.
+Below Floor 18 there are no more floors. Niflhel's design is §5.10; it is recorded here, in the matrix's place, only to fix its status: **Niflhel is not a floor.** It has no domain, no class, no chambers, no FOE, and no loot. It is the win state (§5.10), and its seal is the fourth Stratum IV stairs gate: when Floors 15, 16, 17, and 18 have all fallen, it opens.
 
 ---
 
@@ -724,23 +751,24 @@ The map is a first-class system with the tracker's convention as its law:
   | 10 | 4, 5 |
   | 11 | 2 |
   | 12 | 5 (9 recommended) |
-  | 13 | 4, 9 |
-  | 14 | 12, 9, 7 |
-  | 15 | 2, 11 |
-  | 16 | 5 (7 required for chamber 4) |
-  | 17 | 11 (Stratum III standing recommended) |
+  | 13 | 10, plus the Stratum III stairs (§5.6) |
+  | 14 | 4, 9 |
+  | 15 | 12, 9, 7 |
+  | 16 | 2, 11 |
+  | 17 | 5 (7 required for chamber 4) |
+  | 18 | 11 (Stratum III standing recommended) |
 
-  "Requires" means the prerequisite floor's FOE has fallen, except where a chamber depth is stated (Floor 6; Floor 16's chamber 4). "Recommended" never gates: a recommended-but-unmet prerequisite is shown on the map as a keeper's marginal note, and the floor's keeper remarks on it once — the game warns, it does not bar.
+  "Requires" means the prerequisite floor's FOE has fallen, except where a chamber depth is stated (Floor 6; Floor 17's chamber 4). "Recommended" never gates: a recommended-but-unmet prerequisite is shown on the map as a keeper's marginal note, and the floor's keeper remarks on it once — the game warns, it does not bar.
 - **Mastery is cross-domain legality.** When a FOE falls, its floor's mastery (stated per floor in §4) takes effect everywhere: mechanisms, instruments, and standards from that floor become usable and *expected* in later chambers. Mastery is not a stat; it is the game's content gating what diagnoses are available to the player. The codex (§5.5) is the player's record of masteries.
 - **No levels, no XP, no currency of power.** The only progression resources are: charted chambers, fallen FOEs, loot (§5.3), stones (§5.5), and the expedition log (§5.8). Nothing is purchasable and nothing is grindable; a stuck player needs a hint (§1.11) or a different floor whose prerequisites they meet — the graph always offers at least one open floor until Stratum IV.
 - **FOEs are routable.** A standing FOE blocks only what lists it as a prerequisite. The map's openness is deliberate: the descent is a graph, not a corridor.
 
 ### 5.3 Equipment and inventory
 
-- **The pack is the loot list.** Seventeen artifacts exist (one per FOE, §4), each unique, each named, each carried from the moment its FOE falls. There is no other equipment, no consumables, no vendor trash, and no inventory Tetris: the pack screen is a roll of seventeen slots that fill in fall order, each opening to the artifact's card (what it is, where it was won, where it is wielded — mirroring the tracker's inventory table).
+- **The pack is the loot list.** Eighteen artifacts exist (one per FOE, §4), each unique, each named, each carried from the moment its FOE falls. There is no other equipment, no consumables, no vendor trash, and no inventory Tetris: the pack screen is a roll of eighteen slots that fill in fall order, each opening to the artifact's card (what it is, where it was won, where it is wielded — mirroring the tracker's inventory table).
 - **Loot is wielded by being relevant.** An artifact's use is contextual and explicit: a chamber whose mechanism involves the artifact *names it* ("the Plumb Line is wanted here"), and its presence unlocks the diagnosis actions it enables. The player never guesses which item applies; the design rule is that loot gates *capabilities*, and capabilities announce themselves. Where the curriculum says an artifact is wielded, §4's floor specs say how.
-- **Combinations are authored, not emergent.** Where two artifacts compose (the Anchorite's Cell as the Kernel's chassis; the Trio under the Assay Office's benches), the composition is a scripted chamber beat, not a crafting system. The guildhall workshop (§5.9) exists to *show* compositions and record recipes, not to be a crafting minigame.
-- **The recipe wall.** Every artifact has a recipe — its construction record — kept in the workshop. Recipes are diegetic §2 documents: complete enough for a stranger to rebuild from. Floor 17's FOE turns on exactly this.
+- **Combinations are authored, not emergent.** Where two artifacts compose (the Anchorite's Cell as the Kernel's chassis; the Trio under the Assay of All Things' benches), the composition is a scripted chamber beat, not a crafting system. The guildhall workshop (§5.9) exists to *show* compositions and record recipes, not to be a crafting minigame.
+- **The recipe wall.** Every artifact has a recipe — its construction record — kept in the workshop. Recipes are diegetic §2 documents: complete enough for a stranger to rebuild from. Floor 18's FOE turns on exactly this.
 
 ### 5.4 The resolution model: diagnose, prove, repair
 
@@ -756,9 +784,9 @@ All challenges — chamber and FOE — resolve through one state machine. This i
 
 ### 5.5 The codex in play
 
-- **Stones.** Each FOE yields its floor's stone (§4). Each chamber cleared *at full standard* (no rung-4 hint, §1.11) yields a **facet**: a small stone carrying the chamber's secondary-class principle where one is assigned (§3.2), or a restatement of the floor's primary principle at chamber scale where none is. The codex screen is the pack's second roll: 17 stones, up to 85 facets, each readable at any rest point.
+- **Stones.** Each FOE yields its floor's stone (§4). Each chamber cleared *at full standard* (no rung-4 hint, §1.11) yields a **facet**: a small stone carrying the chamber's secondary-class principle where one is assigned (§3.2), or a restatement of the floor's primary principle at chamber scale where none is. The codex screen is the pack's second roll: 18 stones, up to 90 facets, each readable at any rest point.
 - **Reading is free and unpenalized.** The codex may be opened anywhere, any time, including mid-challenge. Deeper floors assume it (§1.12): keepers reference stones by name, and some proof slots are labelled with the stone whose principle governs the slot's kind — a kindness the game extends only for *earned* stones; unearned slots are labelled by kind alone.
-- **The codex as equipment.** Three mechanics use the codex actively: (i) **Citing** — in designated chambers, Exhibiting a *stone* (rather than a world-fact) is the required proof kind, modelling "apply the principle you already hold"; (ii) **The Assay re-grade** — Floor 16's fall triggers the codex's own stamping: every stone gains its evidence class (§4.16); (iii) **Niflhel** — the completed codex is one of the two artifacts on the stone table (§5.10).
+- **The codex as equipment.** Three mechanics use the codex actively: (i) **Citing** — in designated chambers, Exhibiting a *stone* (rather than a world-fact) is the required proof kind, modelling "apply the principle you already hold"; (ii) **The Assay re-grade** — Floor 17's fall triggers the codex's own stamping: every stone gains its evidence class (§4.17); (iii) **Niflhel** — the completed codex is one of the two artifacts on the stone table (§5.10).
 - **Inscription format.** Every stone's text follows §2.2: plain statement first, mechanism second, no syntax, no version claims. Stone texts are content-locked to §4's codex entries; paraphrase drift between the floor spec and the shipped text is a defect class in review (§8.5).
 
 ### 5.6 Stairs gates
@@ -767,8 +795,8 @@ Between strata, the stairs state their conditions as literal inscriptions, per t
 
 - **Stratum I → II:** FOE 1 fallen, plus FOE 2 or FOE 3; and every Stratum I lantern keeper-lit (in system terms: Floors 1–3's FOE crates at standing-gate standard — represented in-game by each Gatehouse-style check being completable; no separate grind is imposed: if FOEs 1 and (2 or 3) have fallen, the remaining valley FOE's lantern is lit by completing its chambers, FOE attempt not required for the stairs, though its square stays blank until it falls).
 - **Stratum II → III:** FOEs 4 and 5 fallen, plus any two more of Stratum II's five.
-- **Stratum III → IV:** FOEs 9 and 12 fallen, plus any two more of Stratum III's five.
-- **Stratum IV → Niflhel:** all four FOEs (14, 15, 16, 17) fallen. The final stairs have no gate text (§5.10).
+- **Stratum III → IV:** FOEs 9 and 12 fallen, plus any two more of Stratum III's six.
+- **Stratum IV → Niflhel:** all four FOEs (15, 16, 17, 18) fallen. The final stairs have no gate text (§5.10).
 
 Stairs are *in addition to* per-floor prerequisites (§5.2), exactly as the tracker states. A stairs condition that fails is communicated by the inscription lighting its unmet clauses — never by a locked-door buzz.
 
@@ -787,7 +815,7 @@ Niflheim has no score in the arcade sense. Its records are:
 - **The map** (§5.1) — the primary record: what is proven.
 - **The expedition log** — a dated journal the game keeps with the player: attempts, collapses, doubts, and falls, in the tracker's spirit ("failed attempts belong in the log, where they are useful"). The log is readable at any rest point and is the credits sequence's source text (§5.10).
 - **The Cartographer's Standard** — an optional distinction, shown on the map's cover: a floor is *Standard-kept* if completed without any rung-4 hint (§1.11). The Standard is a record of *how* the descent was made, never a gate: Niflhel opens for every completed descent, Standard or not, and the game states this on the cover itself so no player mistakes it for a requirement.
-- **Evidence classes** — after Floor 16, artifacts and stones carry their evidence-class stamps (§5.5); before it, the concept exists in keeper dialogue but stamps appear only from the Assay Office onward. Retroactive stamping is automatic on Floor 16's fall.
+- **Evidence classes** — after Floor 17, artifacts and stones carry their evidence-class stamps (§5.5); before it, the concept exists in keeper dialogue but stamps appear only from the Assay of All Things onward. Retroactive stamping is automatic on Floor 17's fall.
 - **No leaderboards, no time records, no completion percentage** displayed as a number. (A bare "% complete" would be, in this game's own terms, an unstamped number; the map *is* the percentage, drawn honestly.)
 
 ### 5.9 The guildhall and the economy of trust
@@ -801,7 +829,7 @@ The guildhall is the between-floors space: rest point, workshop (§5.3), codex f
 ### 5.10 Niflhel and the endgame
 
 - **Opening.** When the fourth Stratum IV FOE falls, the player is returned to the Stratum IV stairs. The final stairs have no inscription. The sealed square on the map is shown filling *around* its border (§5.1). The descent to Niflhel is a single authored walk: no challenges, no pressure, lit only by the player's own lantern (the Gatehouse's flame, carried).
-- **The room.** At the bottom: a room, the Rootwarden's Kernel running — the player's own engine, assembled across seventeen floors from their loot, presented running its four proof behaviours in a quiet loop — and a stone table bearing two artifacts: the completed map and the completed codex. The player places them (the one interaction in the room). There is no boss, no test, no final quiz. The room's single inscription is the map's own convention, restated: *a square fills only when its proof has been seen. You have seen them all.*
+- **The room.** At the bottom: a room, the Rootwarden's Kernel running — the player's own engine, assembled across eighteen floors from their loot, presented running its four proof behaviours in a quiet loop — and a stone table bearing two artifacts: the completed map and the completed codex. The player places them (the one interaction in the room). There is no boss, no test, no final quiz. The room's single inscription is the map's own convention, restated: *a square fills only when its proof has been seen. You have seen them all.*
 - **Ending and credits.** The game acknowledges the descent complete; the credits are the expedition log, read as a scroll — attempts and falls alike. The save is marked DESCENT COMPLETE with its date, mirroring the tracker's FOE-fallen dates.
 - **After.** The completed game remains open: the player may revisit any floor (chambers replayable in their repaired state — a "walking the mended road" mode in which keepers discuss what was fixed), re-read the codex, and view the map. There is no New Game Plus and no post-game content tier; completeness is the ending. A fresh descent may be started as a new expedition (separate save), with the completed one retained.
 
@@ -836,8 +864,8 @@ Each stratum has a region identity; each floor a distinct place within it (full 
 
 - **Stratum I — The Home Valley (surface, daylight).** Guild country: vaults, plugin-houses, the gatehouse. Palette of parchment, brass, green fields. The valley is the only stratum with weather and civilians; it establishes what the mechanisms are *for* — caravans, crossings, travellers — so deeper abstractions never lose their purpose.
 - **Stratum II — The Machine Warrens (underground, lamplight).** Mechanisms run exposed: the player stands inside a lock while it is held, walks a memory-yard, watches a borrow being honoured. Cross-sections and contract cards everywhere; the warrens' beauty is *legibility* — everything shows its seams, which is why failures here are findable.
-- **Stratum III — The Working Frontier (border country, dusk).** Hoards, the treaty port, hermitage cells, proving grounds: the places where the guild's work meets scale, foreigners, poverty of means, and speed. The frontier is wider, emptier, and less supervised — keepers here are peers, not teachers.
-- **Stratum IV — The Deep Dark (below the maintained road).** The Root, the Mirror Hall, the Assay Office, the Terminus. Light is carried, not provided. Keepers here speak as equals or not at all. The dark is quiet, not hostile — nothing in Stratum IV jumps out; everything in it *matters*.
+- **Stratum III — The Working Frontier (border country, dusk).** Hoards, the treaty port, hermitage cells, the specimen vault, proving grounds: the places where the guild's work meets scale, foreigners, poverty of means, and speed. The frontier is wider, emptier, and less supervised — keepers here are peers, not teachers.
+- **Stratum IV — The Deep Dark (below the maintained road).** The Root of the Tree, the Mirror Turned Inward, the Assay of All Things, the Road to Everywhere. Light is carried, not provided. Keepers here speak as equals or not at all. The dark is quiet, not hostile — nothing in Stratum IV jumps out; everything in it *matters*.
 - **Niflhel — the unlit room.** Designed as the visual inverse of the valley: no weather, no civilians, one engine's quiet light, two artifacts on a table.
 
 ### 6.3 Visual language
@@ -885,7 +913,7 @@ Accessibility is specified here as requirements on the design, not as a post-pro
 
 - **Plain first, mechanism second** — the codex's rule (§2.2) is the whole game's prose rule. Keeper dialogue states the situation plainly, then precisely. Nobody speaks in riddles; difficulty lives in mechanisms, not in obscured text.
 - **The guild's register** is working language: ledgers, treaties, charters, rites. Refusals are courteous and specific; praise is specific or absent. Keepers never mock an error — the guild's failure mode was never stupidity, and the writing may not pretend otherwise.
-- **Humour** is dry, sparse, and always at the expense of *systems*, never of people or of the player's mistakes (the copying-clerk of the Assay Office is remembered with weary affection, not contempt).
+- **Humour** is dry, sparse, and always at the expense of *systems*, never of people or of the player's mistakes (the copying-clerk of the Assay of All Things is remembered with weary affection, not contempt).
 - **No real-world references:** no brands, no in-jokes about real tools or languages beyond the craft itself, nothing that dates. The world is sealed; its only imports are principles.
 
 ### 6.9 Tutorialisation through play
@@ -953,7 +981,7 @@ Rules: every action exists in every family (no touch-only or keyboard-only verbs
 Budgets are stated as requirements on the *experience*, engine-agnostic:
 
 - **Frame budget:** the game is not reflex-based; the requirement is smoothness of presentation — scene rendering must hold the device's native refresh on a mid-range Android phone of the release year for all ambient and mechanism animation, and must degrade by reducing ambient motion (never mechanism legibility) on weaker devices.
-- **Load budgets:** cold start to interactive title ≤ 3 s on the reference phone; floor load ≤ 1 s; resume ≤ 2 s (§7.4). The full game (all 17 floors' content) must fit a download/storage budget appropriate to a phone: target ≤ 500 MB installed, stated here so content production (§8.4) plans asset weight per floor.
+- **Load budgets:** cold start to interactive title ≤ 3 s on the reference phone; floor load ≤ 1 s; resume ≤ 2 s (§7.4). The full game (all 18 floors' content) must fit a download/storage budget appropriate to a phone: target ≤ 500 MB installed, stated here so content production (§8.4) plans asset weight per floor.
 - **Battery/thermal:** no background work when suspended; sustained play must not thermally throttle a mid-range phone within a 45-minute session at default settings (mechanism animation is the load; it is budgeted, ambient-first to degrade).
 - **Memory:** the game must run within the per-app limits of a 4 GB-RAM Android phone without eviction during a session, including at the map and census screens (the largest list states).
 
@@ -988,14 +1016,14 @@ The engine decision is a later commission. The three-platform ruling plus this d
 | Content | Count | Notes |
 |---|---|---|
 | Strata / regions | 4 + Niflhel | §6.2 |
-| Floors | 17 | one per curriculum domain, §4 |
-| Chambers | 85 | 5 per floor, mirroring the domains' levels |
-| FOEs | 17 | one per floor; 2 carry second-order primary classes (§3.3) |
-| Failure classes | 15 | all assigned (§3.2): 17 primary assignments (15 classes, 2 recurring at second order), 18 secondary assignments |
-| Artifacts (loot) | 17 | one per FOE, §5.3 |
-| Principle stones | 17 | one per FOE, texts locked to §4 |
-| Codex facets | up to 85 | one per chamber at full standard (§5.5) |
-| Keepers | 17 | one per floor, plus the guildmaster |
+| Floors | 18 | one per curriculum domain, plus the Specimen Vault (A-1), §4 |
+| Chambers | 90 | 5 per floor, mirroring the domains' levels |
+| FOEs | 18 | one per floor; 2 carry second-order primary classes (§3.3) |
+| Failure classes | 15 | all assigned (§3.2): 17 primary assignments over 18 FOEs (15 classes, 2 recurring at second order; Floor 13's FOE carries no ledger class), 18 secondary assignments |
+| Artifacts (loot) | 18 | one per FOE, §5.3 |
+| Principle stones | 18 | one per FOE, texts locked to §4 |
+| Codex facets | up to 90 | one per chamber at full standard (§5.5) |
+| Keepers | 18 | one per floor, plus the guildmaster |
 | Stairs gates | 4 | §5.6 |
 | Core diagnosis verbs | 6 | §5.4, invariant across floors |
 | Platforms | 3 | Android phone, Linux desktop, Windows desktop (§7) |
@@ -1019,12 +1047,12 @@ The vertical slice proves the game's thesis end-to-end on real targets. It conta
 - Strata I and II complete: Floors 1–8, all chambers, FOEs, loot, stones, stairs gates I→II and II→III functional.
 - All §5 systems functional end-to-end (codex facets, Standard record, Assay stamps stubbed as locked content, guildhall trust dialogue for built floors).
 - All three platforms building; content complete for built floors; polish (animation set-pieces, regional music) at draft quality.
-- Floors 9–17 present on the map as charted-but-sealed regions (their squares and prerequisites display; their content is not in the alpha).
+- Floors 9–18 present on the map as charted-but-sealed regions (their squares and prerequisites display; their content is not in the alpha).
 
 ### 8.4 Full-release scope
 
-- All 17 floors and Niflhel, at the full standard of §4: every chamber, FOE (including Stratum IV false seams), secondary-class encounter, and keeper arc.
-- All systems at full function, including Floor 16's retroactive evidence stamping and the workshop recipe wall.
+- All 18 floors and Niflhel, at the full standard of §4: every chamber, FOE (including Stratum IV false seams), secondary-class encounter, and keeper arc.
+- All systems at full function, including Floor 17's retroactive evidence stamping and the workshop recipe wall.
 - All three platforms at release quality, simultaneous content parity (§7.7), and the complete §6.7 accessibility set.
 - Full audio: regional music and mechanism sound per §6.6.
 
@@ -1077,7 +1105,7 @@ The build may start when every box is honestly checked:
 
 | Risk | Shape | Mitigation in this design |
 |---|---|---|
-| Content volume | 85 authored chambers + 17 FOEs is a large authored surface; puzzle quality may vary | Floors share one resolution model and six verbs (§5.4); production in stratum order with per-stratum exit reviews; slice validates the template before mass production |
+| Content volume | 90 authored chambers + 18 FOEs is a large authored surface; puzzle quality may vary | Floors share one resolution model and six verbs (§5.4); production in stratum order with per-stratum exit reviews; slice validates the template before mass production |
 | Difficulty miscalibration | Diagnosis puzzles can silently become either trivial or opaque | §8.6's discrimination criteria measured per stratum; hint ladder gathers per-challenge usage data (locally, in-save) that names the miscalibrated chambers |
 | The game drifts into a coding game | Pressure to "teach real Rust" by adding syntax | §1.2 and §2.4 forbid it structurally: no text input of code, no syntax-dependent challenges; the curriculum is the other artifact, on purpose |
 | Engine commission stalls | §7.8's three-target proof is real work | The design is engine-free by construction; content (floors, texts, evidence sets) can be produced in engine-neutral form while the commission runs |
@@ -1106,14 +1134,14 @@ This section verifies the document against its sources and states the results. C
 
 ### 9.1 Traceability and consistency checks
 
-- **Seventeen floors, exactly.** §4 specifies Floors 1–17 — no more, no fewer. Strata: I = 1–3, II = 4–8, III = 9–13, IV = 14–17, matching the curriculum's strata.
-- **Every curriculum domain appears exactly once.** Domain 1 Ownership → Floor 1; 2 Traits → 2; 3 API design → 3; 4 Memory layout → 4; 5 Unsafe & aliasing → 5; 6 Interior mutability → 6; 7 Concurrency & atomics → 7; 8 Async & Pin → 8; 9 Collections & allocators → 9; 10 FFI & ABI → 10; 11 Macros → 11; 12 no_std & embedded → 12; 13 Performance → 13; 14 Kernel & OS → 14; 15 Compiler internals → 15; 16 Verification → 16; 17 Toolchain internals → 17. Class names match the curriculum in every case (Oathwarden, Sigilwright, Gatewright, Plumbmason, Veilwalker, Lockheart, Threadweaver, Pinwright, Heapwarden, Marchenvoy, Runesmith, Anchorite, Quicksilver Adept, Rootwarden, Mirrorwright, Assayer, Roadwarden).
-- **Every FOE name matches the curriculum's FOE for its domain** (The Borrowed Hoard, The Menagerie, The Gatehouse Release, The Crooked Foundation, The Thing Behind the Veil, The Heart Locked Twice, The Loom of Many Hands, The Suspended Hour, The Hoard Beneath, The Treaty of Two Tongues, The Second Tongue, The Cell Without Windows, The Quicksilver Trial, The Root of the Tree, The Mirror Turned Inward, The Assay of All Things, The Road to Everywhere) — 17 of 17.
-- **Every failure class from the concept design is assigned.** All 15 rows of `GAME-DESIGN.md`'s mapping table appear in §3.2's ledger with at least one primary floor; no class remains palette-only. Primaries total 17 (one per FOE): 13 classes primary once; classes #1 and #5 primary twice, explicitly as second-order recurrences (Floors 16 and 15), per §3.3 item 2.
-- **Every FOE has a codex principle and loot.** Each of the 17 floor specs in §4 states a named codex stone with its principle and why-it-works, and a named artifact. 17 stones, 17 artifacts.
-- **Loot reuse is accounted for.** Each spec's "wielded later" field was checked against the tracker's equipment inventory (`MAP.md`): all 17 rows agree. Reverse check: every "wielded in" destination in the inventory is honoured in the destination floor's spec — the Interner's Hoard is Floor 3's specimen, Floor 9's rebuild, Floor 14's string discipline; the Anchorite's Cell is Floor 14's chassis and Floor 17's custom-spec build; the Gatehouse Key is Floor 17's publication subject; the Plumb Line is invoked by name on Floors 5, 9, 10, 13, 14; the Assayer's Touchstone's retroactive wielding is mechanized in §5.5 as the re-grade. No artifact is won and never used; no floor requires an artifact before its source FOE can have fallen (checked against §5.2's prerequisites — e.g., Floor 8 wields the Lockheart Pair, and Floor 6 is a stated prerequisite of Floor 8).
-- **Prerequisites and stairs match the record.** §5.2's table reproduces `MAP.md`'s governing edge list, including its two chamber-depth refinements (Floor 6 ← Floor 5 through Level 3; Floor 16's Level 4 ← Floor 7). §5.6's stairs gates reproduce the curriculum's three stairs texts and the Niflhel seal condition; the one elaboration (Stratum I's lantern clause) is a presentation of the curriculum's clippy-clean stairs condition, flagged in place as such.
-- **Niflhel is the win state, not an eighteenth domain.** It appears in §4 only as a status note, has no domain, class, chambers, FOE, or loot anywhere in this document, and its full design is the endgame of §5.10. The floor count remains 17.
+- **Eighteen floors, exactly.** §4 specifies Floors 1–18 — no more, no fewer. Strata: I = 1–3, II = 4–8, III = 9–14, IV = 15–18. (The eighteenth floor and the moved strata boundaries are the Owner's A-1 ruling: the Specimen Vault joined Stratum III at Floor 13, and Stratum IV now opens at Floor 15.)
+- **Every curriculum domain appears exactly once.** Domain 1 Ownership → Floor 1; 2 Traits → 2; 3 API design → 3; 4 Memory layout → 4; 5 Unsafe & aliasing → 5; 6 Interior mutability → 6; 7 Concurrency & atomics → 7; 8 Async & Pin → 8; 9 Collections & allocators → 9; 10 FFI & ABI → 10; 11 Macros → 11; 12 no_std & embedded → 12; 13 Performance → 14; 14 Kernel & OS → 15; 15 Compiler internals → 16; 16 Verification → 17; 17 Toolchain internals → 18. Floor 13 (Malware analysis, The Specimen Vault) has no curriculum domain: it is the floor A-1 added. Class names match the curriculum in every case where a domain exists (Oathwarden, Sigilwright, Gatewright, Plumbmason, Veilwalker, Lockheart, Threadweaver, Pinwright, Heapwarden, Marchenvoy, Runesmith, Anchorite, Quicksilver Adept, Rootwarden, Mirrorwright, Assayer, Roadwarden); Floor 13's class, Quarantine Warden, is new with its floor.
+- **Every FOE name matches the curriculum's FOE for its domain** (The Borrowed Hoard, The Menagerie, The Gatehouse Release, The Crooked Foundation, The Thing Behind the Veil, The Heart Locked Twice, The Loom of Many Hands, The Suspended Hour, The Hoard Beneath, The Treaty of Two Tongues, The Second Tongue, The Cell Without Windows, The Quicksilver Trial, The Root of the Tree, The Mirror Turned Inward, The Assay of All Things, The Road to Everywhere) — 17 of 17. Floor 13's FOE, The Polymorph, has no curriculum counterpart (A-1).
+- **Every failure class from the concept design is assigned.** All 15 rows of `GAME-DESIGN.md`'s mapping table appear in §3.2's ledger with at least one primary floor; no class remains palette-only. Primaries total 17: 13 classes primary once; classes #1 and #5 primary twice, explicitly as second-order recurrences (Floors 17 and 16), per §3.3 item 2. The eighteenth FOE (Floor 13's Polymorph) carries no ledger class — A-1 added its floor after the ledger closed.
+- **Every FOE has a codex principle and loot.** Each of the 18 floor specs in §4 states a named codex stone with its principle and why-it-works, and a named artifact. 18 stones, 18 artifacts.
+- **Loot reuse is accounted for.** Each spec's "wielded later" field was checked against the tracker's equipment inventory (`MAP.md`): all 17 rows agree. Reverse check: every "wielded in" destination in the inventory is honoured in the destination floor's spec — the Interner's Hoard is Floor 3's specimen, Floor 9's rebuild, Floor 15's string discipline; the Anchorite's Cell is Floor 15's chassis and Floor 18's custom-spec build; the Gatehouse Key is Floor 18's publication subject; the Plumb Line is invoked by name on Floors 5, 9, 10, 14, 15; the Assayer's Touchstone's retroactive wielding is mechanized in §5.5 as the re-grade. No artifact is won and never used; no floor requires an artifact before its source FOE can have fallen (checked against §5.2's prerequisites — e.g., Floor 8 wields the Lockheart Pair, and Floor 6 is a stated prerequisite of Floor 8).
+- **Prerequisites and stairs match the record.** §5.2's table reproduces `MAP.md`'s governing edge list, including its two chamber-depth refinements (Floor 6 ← Floor 5 through Level 3; Floor 17's Level 4 ← Floor 7). §5.6's stairs gates reproduce the curriculum's three stairs texts and the Niflhel seal condition; the one elaboration (Stratum I's lantern clause) is a presentation of the curriculum's clippy-clean stairs condition, flagged in place as such.
+- **Niflhel is the win state, not a nineteenth domain.** It appears in §4 only as a status note, has no domain, class, chambers, FOE, or loot anywhere in this document, and its full design is the endgame of §5.10. The floor count remains 18.
 - **No exercise solutions.** §4's chambers describe in-game challenges that teach the levels' mechanisms as physics; the curriculum's exercise specs (names, pass checks, gate commands) are referenced as the syllabus twin but never reproduced, solved, or walked through.
 - **MAP.md untouched.** This pass changed no status in the tracker: design work is not an expedition gate, and every cell remains exactly as it was — UNCHARTED. A square fills on a verified gate run; there has not been one, and this document does not pretend otherwise.
 
@@ -1130,9 +1158,9 @@ The curriculum was audited against §2's standard (Tiger Style Rust; edition flu
 **Named amendments for a later curriculum revision** (gaps where the level/exercise specs do not yet cash out the stated policy; the design pass did not rewrite exercise specs — A-1…A-4 were applied by the amendment pass D-811, and each entry below records its application):
 
 - **A-1 — Domain 3 (MSRV, semver, deprecation).** The dialect note assigns `rust-version` declaration, semver, and deprecation discipline to Domain 3, and this design teaches them at Floor 3 — but no Domain 3 level or FOE criterion currently grades them. *Amendment:* add an MSRV stamp and a deprecation exercise to Domain 3's Level 5 audit (or a named FOE pass item). **Applied (D-811):** Domain 3's Level 5 audit now closes with the `rust-version` stamp (proven on the declared-oldest toolchain) and a performed deprecation rite, both graded in its pass criteria; Floor 3's FOE proof grades the oldest-road stamp and one amendment rite on the log-slate.
-- **A-2 — Domain 17 (edition migration; RFC habit).** The note assigns edition migration (`cargo fix --edition`, edition guides) and RFC/release-note reading to Domain 17, and Floor 17's fourth chamber is built around the edition rite — but no Domain 17 level spec covers them. *Amendment:* add an edition-migration exercise (a candidate home is beside Level 1's feature work or as a sixth pass item in the FOE drill) and name the reading habit in the domain header. **Applied (D-811):** Domain 17's header now names the reading habit (edition guides, the RFC book, release notes), and the FOE drill carries the migration leg — `cargo fix --edition` on an old-edition fixture, its suite re-run, every diff hunk accounted for; Floor 17's FOE proof grades the crossing re-performed for the departure record.
-- **A-3 — Domain 13, Level 4 (portable SIMD fencing).** Level 4 teaches portable SIMD, which is nightly-only and unstable, outside the Domains 15/17 fence the policy now states. *Amendment:* either fence Level 4's portable-SIMD half as nightly-subject study, or rest the exercise on stable `core::arch` intrinsics with portable SIMD as the comparison. (Floor 13's fourth chamber in this design already takes the second path.) **Applied (D-811):** the second path is now taken in both documents — Domain 13's Level 4 rests on stable `core::arch` intrinsics with portable SIMD as the named comparison, its depth routed to Domains 15 and 17 by cross-reference; Floor 13's fourth chamber already complied and is unchanged.
-- **A-4 — Domain 14 (nightly build machinery, unfenced).** The kernel build route depends in practice on nightly build-std/custom-target machinery inherited from Domain 17's remit; the curriculum does not say so. *Amendment:* state in Domain 14's header that its nightly dependence is toolchain infrastructure (Domain 17's subject, used under its fence), while the domain's taught language content remains stable. **Applied (D-811):** Domain 14's header carries the toolchain note (custom target, `-Zbuild-std`, boot image = nightly infrastructure, Domain 17's subject used under its fence; taught language stable), and Floor 14's prerequisites carry the same statement in the design's terms.
+- **A-2 — Domain 17 (edition migration; RFC habit).** The note assigns edition migration (`cargo fix --edition`, edition guides) and RFC/release-note reading to Domain 17, and Floor 18's fourth chamber is built around the edition rite — but no Domain 17 level spec covers them. *Amendment:* add an edition-migration exercise (a candidate home is beside Level 1's feature work or as a sixth pass item in the FOE drill) and name the reading habit in the domain header. **Applied (D-811):** Domain 17's header now names the reading habit (edition guides, the RFC book, release notes), and the FOE drill carries the migration leg — `cargo fix --edition` on an old-edition fixture, its suite re-run, every diff hunk accounted for; Floor 18's FOE proof grades the crossing re-performed for the departure record.
+- **A-3 — Domain 13, Level 4 (portable SIMD fencing).** Level 4 teaches portable SIMD, which is nightly-only and unstable, outside the Domains 15/17 fence the policy now states. *Amendment:* either fence Level 4's portable-SIMD half as nightly-subject study, or rest the exercise on stable `core::arch` intrinsics with portable SIMD as the comparison. (Floor 14's fourth chamber in this design already takes the second path.) **Applied (D-811):** the second path is now taken in both documents — Domain 13's Level 4 rests on stable `core::arch` intrinsics with portable SIMD as the named comparison, its depth routed to Domains 15 and 17 by cross-reference; Floor 14's fourth chamber already complied and is unchanged.
+- **A-4 — Domain 14 (nightly build machinery, unfenced).** The kernel build route depends in practice on nightly build-std/custom-target machinery inherited from Domain 17's remit; the curriculum does not say so. *Amendment:* state in Domain 14's header that its nightly dependence is toolchain infrastructure (Domain 17's subject, used under its fence), while the domain's taught language content remains stable. **Applied (D-811):** Domain 14's header carries the toolchain note (custom target, `-Zbuild-std`, boot image = nightly infrastructure, Domain 17's subject used under its fence; taught language stable), and Floor 15's prerequisites carry the same statement in the design's terms.
 - **A-5 — Domain 15 (pin mechanism).** The FOE spec says "the estate's pinned nightly" without naming the mechanism; the dialect note now fixes the pin as an exact date in `rust-toolchain.toml`. No further amendment needed — recorded as closed by the note.
 
 **Audited and found aligned (no gap):** typed, hand-rolled error taxonomies (Domain 3, against broad error types); bounded queues with documented full-behaviour (Domain 7); stated budgets where work is bounded (Domain 16's 300-second fuzz budget; Domain 9's stated operation counts); determinism as a gate property (Domain 8's event-for-event interleaving, Domain 13's output-hash equality); assertions as the contract mechanism (Domain 4's Plumb Line discipline); minimal-dependency posture (the curriculum hand-builds what ecosystems would provide, throughout); `forbid(unsafe_code)` where unsafe is not the subject (Domain 1).
