@@ -2420,10 +2420,69 @@ pub fn hit_map(game: &Game) -> Vec<StageHit> {
                 ),
                 core: (stone.cx(), stone.cy()),
             });
+            if let Screen::Chamber(0) = game.screen {
+                // The room's stations, always (v2.1, §13):
+                // the fight no longer stands in this room —
+                // it has its own screen, whose hit surface
+                // is the core layout, not this map.
+                case_station_hits(game, &mut hits);
+            }
         }
         _ => {}
     }
     hits
+}
+
+/// The pilot case's station hits (chamber battle programme):
+/// the stations are DRAWN at their design rects (shell UI,
+/// not stage world), while pointer input arrives
+/// camera-unprojected — so each station's hit rect is its
+/// design rect carried through the chamber camera's inverse,
+/// meaning its design centre. (The mechanism's hit is
+/// authored in stage space because the mechanism is DRAWN in
+/// stage space; the law is the same: the hit region tracks
+/// the drawn region under the input transform.) Pushed after
+/// the mechanism's broad hit, so a station wins where the
+/// two overlap — the seal stands before the desk's housing.
+/// Without these, a mouse click on a station falls through
+/// to the floor mapping and merely walks the delver.
+fn case_station_hits(game: &Game, hits: &mut Vec<StageHit>) {
+    let room = stage_room(game.screen);
+    let cam = desired_camera(game, room);
+    let mut station = |el: El, rect: Rect| {
+        let near = camera_unapply(cam, room, (rect.x, rect.y));
+        let far = camera_unapply(cam, room, (rect.x + rect.w, rect.y + rect.h));
+        hits.push(StageHit {
+            el,
+            stage_rect: Rect::new(near.0, near.1, far.0 - near.0, far.1 - near.1),
+            core: (rect.cx(), rect.cy()),
+        });
+    };
+    station(El::ResetChamber, game::geom::case_reset());
+    station(El::PanelTab(0), game::geom::case_tab(0));
+    station(El::PanelTab(1), game::geom::case_tab(1));
+    if game.c1_view() == 0 {
+        for item in 0..crate::content::PACK_ITEMS.len() {
+            for porter in 0..crate::content::PORTERS.len() {
+                station(
+                    El::HolderToggle(item as u8, porter as u8),
+                    game::geom::case_holder_btn(item, porter),
+                );
+            }
+        }
+    } else {
+        for choice in 0..crate::content::TOLL_CANDIDATES.len() {
+            station(
+                El::TollChoice(choice as u8),
+                game::geom::case_toll_btn(choice),
+            );
+        }
+    }
+    station(El::Seal, game::geom::case_seal());
+    if game.seal_armed() {
+        station(El::SealConfirm, game::geom::case_seal_confirm());
+        station(El::SealCancel, game::geom::case_seal_cancel());
+    }
 }
 
 /// Translate a rendered pointer position on a stage screen
@@ -2882,6 +2941,95 @@ mod tests {
                 hit.core
             );
         }
+    }
+
+    /// Validation (chamber battle programme): every pilot
+    /// station is on the chamber's hit map, and a click at
+    /// the centre of the station as DRAWN (its design rect —
+    /// the shell draws the stations in design space) maps
+    /// back through the chamber camera to a core point the
+    /// layout hit-tests as that station: a mouse player can
+    /// reach every control the room shows.
+    #[test]
+    fn chamber_controls_round_trip_through_the_camera() {
+        let room = stage_room(Screen::Chamber(0));
+        let mut game = Game::new();
+        game.screen = Screen::Chamber(0);
+        let cam = desired_camera(&game, room);
+        // The battle is its own mode now (chamber battle
+        // programme v2.1): the fight's controls are not in
+        // this room's hit map at all — the battle screen is
+        // not a stage screen, and its elements round-trip
+        // through the core layout's own hit test, centre to
+        // element, on the scene itself.
+        assert!(!is_stage_screen(Screen::Battle));
+        assert!(
+            hit_map(&game).iter().all(|h| !matches!(
+                h.el,
+                El::BattleWithdraw | El::BattleTarget(_) | El::BattleAction(..)
+            )),
+            "no battle control stands in the room's hit map"
+        );
+        game.screen = Screen::Battle;
+        let layout = game::layout(&game);
+        for el in [
+            El::BattleWithdraw,
+            El::BattleTarget(0),
+            El::BattleTarget(1),
+            El::BattleAlly(0),
+            El::BattleAlly(1),
+            El::BattleAction(0, 0),
+            El::BattleAction(0, 2),
+            El::BattleAction(1, 1),
+            El::BattleAction(1, 3),
+        ] {
+            let drawn = layout
+                .iter()
+                .find(|(e, _)| *e == el)
+                .unwrap_or_else(|| panic!("layout is missing {el:?}"))
+                .1;
+            assert_eq!(
+                game::hit_test(&game, drawn.cx(), drawn.cy()),
+                Some(el),
+                "{el:?}: the scene point hit-tests as another element"
+            );
+        }
+        game.screen = Screen::Chamber(0);
+        // Victory returns the stations, and they round-trip
+        // as the pilot established.
+        if let Some(encounter) = game.expedition.battles.battle_mut(1, 0) {
+            encounter.won = true;
+            encounter.monsters = [0, 0, 0];
+        }
+        let hits = hit_map(&game);
+        let layout = game::layout(&game);
+        for el in [
+            El::ResetChamber,
+            El::PanelTab(0),
+            El::PanelTab(1),
+            El::HolderToggle(0, 1),
+            El::HolderToggle(7, 2),
+            El::Seal,
+        ] {
+            assert!(hits.iter().any(|h| h.el == el), "hit map is missing {el:?}");
+            let drawn = layout
+                .iter()
+                .find(|(e, _)| *e == el)
+                .unwrap_or_else(|| panic!("layout is missing {el:?}"))
+                .1;
+            let back = stage_to_core(&hits, cam, room, (drawn.cx(), drawn.cy()))
+                .expect("a click on a drawn station must map back");
+            assert_eq!(
+                game::hit_test(&game, back.0, back.1),
+                Some(el),
+                "{el:?}: the mapped-back point hit-tests as another element"
+            );
+        }
+        // The toll view swaps the rows for the candidates.
+        game.activate(El::PanelTab(1));
+        let hits = hit_map(&game);
+        assert!(hits.iter().any(|h| h.el == El::TollChoice(1)));
+        assert!(hits.iter().all(|h| h.el != El::HolderToggle(0, 0)));
     }
 
     #[test]

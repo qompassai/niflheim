@@ -197,6 +197,34 @@ pub fn el_label(game: &Game, el: El, authored: &[(El, String)]) -> String {
         El::SealCancel => "Stand the seal down".to_string(),
         El::EditorOpen => "Open the draft editor".to_string(),
         El::RunGate => "Run the gate".to_string(),
+        El::FileSnippet => "File the action".to_string(),
+        El::BattleWithdraw => "Withdraw from the fight".to_string(),
+        El::BattleTarget(index) => match crate::content::chamber_encounter(1, 0)
+            .and_then(|def| def.monsters.get(usize::from(index)))
+        {
+            Some(monster) => format!("Target: {}", monster.name),
+            None => "Target the monster".to_string(),
+        },
+        El::BattleAlly(actor) => {
+            format!(
+                "Mend target: {}",
+                crate::state::battle_actor_name(1, usize::from(actor))
+            )
+        }
+        El::BattleAction(actor, kind) => {
+            let who = crate::state::battle_actor_name(1, usize::from(actor));
+            match kind {
+                0 | 1 => match crate::content::chamber_actions(1, 0) {
+                    Some(actions) => {
+                        let action = &actions[usize::from(actor) * 2 + usize::from(kind)];
+                        format!("{who}: {} (base {})", action.name, action.base)
+                    }
+                    None => format!("{who}: act"),
+                },
+                2 => format!("{who}: Write in — high risk, high reward"),
+                _ => format!("{who}: Hold (+{} poise)", crate::battle::HOLD_RECOVER),
+            }
+        }
         El::GateRecordBtn => "The gate record".to_string(),
         El::F3Lantern(0) => "Lantern: format".to_string(),
         El::F3Lantern(_) => "Lantern: lint".to_string(),

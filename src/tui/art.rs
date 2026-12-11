@@ -23,6 +23,13 @@ pub enum Piece {
     Portrait,
     /// The delver token.
     Token,
+    /// The Oathwarden's sheet, first frame (chamber battle
+    /// programme v2.1): the keeper standing in the battle.
+    Keeper,
+    /// The Second Holder's sheet, first frame (v2.1).
+    Holder,
+    /// The Tallier's Echo's sheet, first frame (v2.1).
+    Echo,
 }
 
 impl Piece {
@@ -32,6 +39,9 @@ impl Piece {
             Piece::Vista => "vista.png",
             Piece::Portrait => "portrait.png",
             Piece::Token => "token.png",
+            Piece::Keeper => "oathwarden-sheet.png",
+            Piece::Holder => "holder-sheet.png",
+            Piece::Echo => "echo-sheet.png",
         }
     }
 }
@@ -53,10 +63,32 @@ impl Art {
     /// Missing files and decode failures leave the piece absent.
     pub fn load(dir: &std::path::Path, truecolor: bool) -> Art {
         let mut images = HashMap::new();
-        for piece in [Piece::Vista, Piece::Portrait, Piece::Token] {
+        for piece in [
+            Piece::Vista,
+            Piece::Portrait,
+            Piece::Token,
+            Piece::Keeper,
+            Piece::Holder,
+            Piece::Echo,
+        ] {
             let path = dir.join(piece.file_name());
             if let Ok(img) = image::open(&path) {
-                images.insert(piece, img.to_rgba8());
+                let mut rgba = img.to_rgba8();
+                // The sheets carry frames side by side; a
+                // placement paints the first frame only.
+                // The cell grids mirror `sprites` (GUI-gated,
+                // so the constants are restated here): the
+                // character cell 48x64, the monster cell
+                // 96x128 (PROGRAMME.md §13).
+                let cell = match piece {
+                    Piece::Keeper => Some((48, 64)),
+                    Piece::Holder | Piece::Echo => Some((96, 128)),
+                    _ => None,
+                };
+                if let Some((w, h)) = cell {
+                    rgba = image::imageops::crop_imm(&rgba, 0, 0, w, h).to_image();
+                }
+                images.insert(piece, rgba);
             }
         }
         Art {

@@ -28,6 +28,7 @@
 
 #[cfg(feature = "gui")]
 pub mod anim;
+pub mod battle;
 pub mod combat;
 pub mod content;
 pub mod core;

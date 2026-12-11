@@ -61,6 +61,24 @@ pub fn holders_reading(mask: u8) -> String {
 /// Judge a packing list. `assignments` is one holder-bitmask per
 /// item in [`PACK_ITEMS`] order. Returns every problem found, in
 /// item order; an empty list means the packing proof holds.
+/// Whether one packing item stands satisfied under the
+/// packing rule — the per-element form of [`packing_problems`]
+/// (the chamber battle programme's element decomposition for
+/// Floor 1 Chamber 1: an item is satisfied exactly when it
+/// contributes no problem).
+pub fn packing_item_ok(assignments: &[u8], item: usize) -> bool {
+    let Some(pack_item) = PACK_ITEMS.get(item) else {
+        return false;
+    };
+    let mask = assignments.get(item).copied().unwrap_or(0);
+    let count = mask.count_ones();
+    if pack_item.copiable {
+        count >= 1
+    } else {
+        count == 1
+    }
+}
+
 pub fn packing_problems(assignments: &[u8]) -> Vec<String> {
     let mut problems = Vec::new();
     for (index, item) in PACK_ITEMS.iter().enumerate() {
@@ -510,6 +528,34 @@ mod tests {
         assert!(problems[1].contains("Rope Ladder"));
         let repaired = vec![0b001, 0b001, 0b011, 0b010, 0b100, 0b010, 0b100, 0b010];
         assert!(packing_problems(&repaired).is_empty());
+    }
+
+    /// The per-element predicate agrees with the problem list
+    /// on every plan: an item is satisfied exactly when it
+    /// contributes no problem (the case programme's ward
+    /// derivation stands on this agreement).
+    #[test]
+    fn packing_item_ok_agrees_with_problems() {
+        let plans: Vec<Vec<u8>> = vec![
+            vec![0; 8],
+            vec![0b111; 8],
+            vec![0b001, 0b001, 0b011, 0b010, 0b100, 0b010, 0b100, 0b010],
+            PACK_ITEMS
+                .iter()
+                .map(|item| {
+                    item.initial_holders
+                        .iter()
+                        .fold(0u8, |mask, p| mask | (1 << p))
+                })
+                .collect(),
+        ];
+        for plan in &plans {
+            let unsatisfied = (0..PACK_ITEMS.len())
+                .filter(|&item| !packing_item_ok(plan, item))
+                .count();
+            assert_eq!(unsatisfied, packing_problems(plan).len());
+        }
+        assert!(!packing_item_ok(&plans[0], 99), "no such item");
     }
 
     /// Validation: the toll reconciles to the union count, which

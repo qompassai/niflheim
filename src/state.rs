@@ -1558,6 +1558,350 @@ fn combat_record_is_pristine(record: &CombatRecord) -> bool {
     *record == CombatRecord::new()
 }
 
+/// How many monsters one encounter can field (chamber
+/// battle programme v2, PROGRAMME.md §1).
+pub const MAX_MONSTERS: usize = 3;
+
+/// The fight party's size: the delver and the chamber's
+/// keeper (PROGRAMME.md §1). Actor indices everywhere in the
+/// battle layer are 0 = the delver, 1 = the keeper.
+pub const PARTY_SIZE: usize = 2;
+
+/// The fight log's bound: the oldest lines fall away past
+/// this many (the transcript discipline, in words).
+pub const BATTLE_LOG_MAX: usize = 24;
+
+/// One chamber's encounter state (chamber battle programme
+/// v2): the turn-based fight against the monsters holding
+/// the room. All integers and booleans — a recorded fight
+/// replays exactly. Chambers without an authored row
+/// ([`crate::content::chamber_encounter`]) hold the dormant
+/// state (no monsters, not standing) forever.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct EncounterState {
+    /// Each monster slot's hit points; 0 is fallen — or, past
+    /// the row's own count, never fielded.
+    pub monsters: [u16; MAX_MONSTERS],
+    /// The party's poise, by actor.
+    pub poise: [u16; PARTY_SIZE],
+    /// The round in progress (0 before the first filing).
+    pub round: u16,
+    /// The encounter has been won: the room stands clear.
+    pub won: bool,
+    /// Times the party has been driven back from this room.
+    pub defeats: u16,
+    /// Each actor's write-in is spent (once per encounter).
+    pub write_ins: [bool; PARTY_SIZE],
+    /// The clean bonus still stands (PROGRAMME.md §3.2).
+    pub clean: bool,
+    /// Each actor has acted this round.
+    pub acted: [bool; PARTY_SIZE],
+    /// The actor who most recently damaged each monster —
+    /// the intent rule's memory (−1 = none yet).
+    pub last_hit: [i8; MAX_MONSTERS],
+    /// The party's snippet drafts: per actor, [strike, mend,
+    /// write-in]. A player's improved snippet is theirs —
+    /// kept across defeats and sessions.
+    pub drafts: [[String; 3]; PARTY_SIZE],
+    /// The fight's story so far, oldest first, bounded.
+    pub log: Vec<String>,
+}
+
+impl EncounterState {
+    /// The dormant state: a chamber with no encounter row.
+    pub fn dormant() -> Self {
+        Self {
+            monsters: [0; MAX_MONSTERS],
+            poise: [crate::battle::POISE_MAX; PARTY_SIZE],
+            round: 0,
+            won: false,
+            defeats: 0,
+            write_ins: [false; PARTY_SIZE],
+            clean: true,
+            acted: [false; PARTY_SIZE],
+            last_hit: [-1; MAX_MONSTERS],
+            drafts: Default::default(),
+            log: Vec::new(),
+        }
+    }
+
+    /// Whether any fielded monster still stands.
+    pub fn any_monster_standing(&self, def: &crate::content::EncounterDef) -> bool {
+        def.monsters
+            .iter()
+            .enumerate()
+            .any(|(index, _)| self.monsters[index] > 0)
+    }
+}
+
+/// Every chamber encounter in the campaign, indexed by
+/// `(floor − 1) * 5 + chamber` (chamber 0-based) — the
+/// battle record's shape mirrors the case record it
+/// replaces, under the same serde discipline.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BattleRecord {
+    /// The sixty chambers' encounters, in floor-then-chamber
+    /// order. Serde's own array impls stop at 32 elements, so
+    /// the field rides a slice/vec helper that checks the
+    /// length on the way back in.
+    #[serde(with = "battle_encounters")]
+    pub encounters: [EncounterState; 60],
+}
+
+/// Serde plumbing for the sixty-encounter array (see
+/// [`BattleRecord::encounters`]).
+mod battle_encounters {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::EncounterState;
+
+    pub fn serialize<S: Serializer>(
+        encounters: &[EncounterState; 60],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        encounters.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<[EncounterState; 60], D::Error> {
+        let encounters = Vec::<EncounterState>::deserialize(deserializer)?;
+        encounters
+            .try_into()
+            .map_err(|encounters: Vec<EncounterState>| {
+                serde::de::Error::invalid_length(encounters.len(), &"the sixty chamber encounters")
+            })
+    }
+}
+
+impl BattleRecord {
+    /// A fresh record: every encounter at rest (see
+    /// [`encounter_at_rest`]).
+    pub fn new() -> Self {
+        Self {
+            encounters: std::array::from_fn(|index| encounter_at_rest(index / 5 + 1, index % 5)),
+        }
+    }
+
+    /// The encounter for `floor` (1-based) and `chamber`
+    /// (0-based).
+    pub fn battle(&self, floor: usize, chamber: usize) -> Option<&EncounterState> {
+        let index = floor.checked_sub(1)?.checked_mul(5)?.checked_add(chamber)?;
+        self.encounters.get(index)
+    }
+
+    /// The encounter for `floor` (1-based) and `chamber`
+    /// (0-based), writable.
+    pub fn battle_mut(&mut self, floor: usize, chamber: usize) -> Option<&mut EncounterState> {
+        let index = floor.checked_sub(1)?.checked_mul(5)?.checked_add(chamber)?;
+        self.encounters.get_mut(index)
+    }
+}
+
+impl Default for BattleRecord {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One chamber's encounter at rest: the authored fresh
+/// fight — monsters and party at full, round 0, nothing
+/// spent, drafts at their scaffolds, the log at its authored
+/// opening. The dormant state for a chamber without a row.
+fn encounter_at_rest(floor: usize, chamber: usize) -> EncounterState {
+    let Some(def) = crate::content::chamber_encounter(floor, chamber) else {
+        return EncounterState::dormant();
+    };
+    let mut state = EncounterState::dormant();
+    for (index, monster) in def.monsters.iter().enumerate() {
+        state.monsters[index] = monster.hp;
+    }
+    if let Some(actions) = crate::content::chamber_actions(floor, chamber) {
+        state.drafts[0][0] = actions[0].scaffold.to_string();
+        state.drafts[0][1] = actions[1].scaffold.to_string();
+        state.drafts[1][0] = actions[2].scaffold.to_string();
+        state.drafts[1][1] = actions[3].scaffold.to_string();
+    }
+    state.drafts[0][2] = crate::content::WRITE_IN_SCAFFOLD.to_string();
+    state.drafts[1][2] = crate::content::WRITE_IN_SCAFFOLD.to_string();
+    state.log = def.intro.iter().map(|line| line.to_string()).collect();
+    state
+}
+
+/// The battle record at rest: every encounter as authored.
+/// A save whose record equals this has seen no battle
+/// progress (see the `battles` field of `SaveFile`).
+fn battle_record_at_rest() -> BattleRecord {
+    BattleRecord::new()
+}
+
+/// Whether the battle record is pristine: every encounter
+/// at rest (see the `battles` field of `SaveFile`).
+fn battle_record_is_pristine(record: &BattleRecord) -> bool {
+    *record == battle_record_at_rest()
+}
+
+/// A battle party member's name, as the fight log and the
+/// cards speak it: actor 0 is always the delver; actor 1 is
+/// the chamber's keeper, named by floor where the estate
+/// has named them.
+pub fn battle_actor_name(floor: usize, actor: usize) -> &'static str {
+    match actor {
+        0 => "The delver",
+        _ => match floor {
+            1 => "The Oathwarden",
+            _ => "The keeper",
+        },
+    }
+}
+
+/// Append a line to an encounter's fight log, bounded: the
+/// oldest lines fall away past [`BATTLE_LOG_MAX`].
+fn battle_log_push(encounter: &mut EncounterState, line: String) {
+    encounter.log.push(line);
+    if encounter.log.len() > BATTLE_LOG_MAX {
+        let excess = encounter.log.len() - BATTLE_LOG_MAX;
+        encounter.log.drain(..excess);
+    }
+}
+
+/// A monster's target, by the stated intent rule
+/// (PROGRAMME.md §1): it answers the character who most
+/// recently damaged it; if none has, it strikes the delver;
+/// a fallen target turns it on the other character.
+fn intent_target(encounter: &EncounterState, monster: usize) -> usize {
+    let first = if encounter.last_hit[monster] == 1 {
+        1
+    } else {
+        0
+    };
+    if encounter.poise[first] > 0 {
+        first
+    } else {
+        1 - first
+    }
+}
+
+/// Apply one filed effect to the fight: a strike's damage
+/// to its monster (retargeted to the first standing monster
+/// if its named target has already fallen), or a mend's
+/// healing to its ally — a mend can raise a fallen ally,
+/// which is the party's one road back from the edge.
+/// One filed effect, bundled for [`battle_apply_effect`].
+struct EffectHit<'a> {
+    actor: usize,
+    kind: crate::battle::ActionKind,
+    target: usize,
+    amount: u16,
+    label: &'a str,
+}
+
+fn battle_apply_effect(
+    encounter: &mut EncounterState,
+    def: &crate::content::EncounterDef,
+    floor: usize,
+    hit: EffectHit<'_>,
+) {
+    let actor = hit.actor;
+    let kind = hit.kind;
+    let target = hit.target;
+    let amount = hit.amount;
+    let label = hit.label;
+    use crate::battle::ActionKind;
+    let actor_name = battle_actor_name(floor, actor);
+    match kind {
+        ActionKind::Strike => {
+            let target = if target < def.monsters.len() && encounter.monsters[target] > 0 {
+                target
+            } else {
+                match (0..def.monsters.len()).find(|&index| encounter.monsters[index] > 0) {
+                    Some(index) => index,
+                    None => return,
+                }
+            };
+            let monster = &def.monsters[target];
+            encounter.monsters[target] = encounter.monsters[target].saturating_sub(amount);
+            encounter.last_hit[target] = i8::try_from(actor).unwrap_or(0);
+            if encounter.monsters[target] == 0 {
+                battle_log_push(
+                    encounter,
+                    format!(
+                        "{actor_name} files {label}: {} takes {amount} — and falls.",
+                        monster.name
+                    ),
+                );
+            } else {
+                battle_log_push(
+                    encounter,
+                    format!(
+                        "{actor_name} files {label}: {} takes {amount}.",
+                        monster.name
+                    ),
+                );
+            }
+        }
+        ActionKind::Mend => {
+            let target = target.min(PARTY_SIZE - 1);
+            let before = encounter.poise[target];
+            encounter.poise[target] = (before + amount).min(crate::battle::POISE_MAX);
+            let healed = encounter.poise[target] - before;
+            battle_log_push(
+                encounter,
+                format!(
+                    "{actor_name} files {label}: {} recovers {healed} poise.",
+                    battle_actor_name(floor, target)
+                ),
+            );
+        }
+        ActionKind::WriteIn => {}
+    }
+}
+
+/// The monsters' answer: each standing monster acts once,
+/// in authored order, against its intent's target. In
+/// Dynamic the blows land; in Judged they are verdicts and
+/// deal nothing (PROGRAMME.md §2). Also serves as a failed
+/// write-in's free acts — the same blows, taken at once.
+fn monster_phase(
+    encounter: &mut EncounterState,
+    def: &crate::content::EncounterDef,
+    floor: usize,
+    dynamic: bool,
+) {
+    for (index, monster) in def.monsters.iter().enumerate() {
+        if encounter.monsters[index] == 0 {
+            continue;
+        }
+        if encounter.poise.iter().all(|&poise| poise == 0) {
+            break;
+        }
+        let target = intent_target(encounter, index);
+        let target_name = battle_actor_name(floor, target);
+        if dynamic {
+            encounter.poise[target] = encounter.poise[target].saturating_sub(monster.attack);
+            battle_log_push(
+                encounter,
+                format!(
+                    "{} uses {} on {target_name}: {} poise.",
+                    monster.name, monster.attack_name, monster.attack
+                ),
+            );
+            if encounter.poise[target] == 0 {
+                encounter.clean = false;
+                battle_log_push(encounter, format!("{target_name} falls."));
+            }
+        } else {
+            battle_log_push(
+                encounter,
+                format!(
+                    "{} uses {} on {target_name} — in Judged, the blow is only a verdict.",
+                    monster.name, monster.attack_name
+                ),
+            );
+        }
+    }
+}
+
 /// The save file itself: fixed field order, unknown fields refused.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1610,6 +1954,21 @@ struct SaveFile {
     /// whole.
     #[serde(default, skip_serializing_if = "combat_record_is_pristine")]
     combat: CombatRecord,
+    /// The chamber battles' record (chamber battle programme
+    /// v2, Owner rulings 2026-11-18): one cross-cutting field
+    /// under the same discipline as `combat` — defaulted to
+    /// the at-rest record, so pre-programme saves load whole,
+    /// and a record at rest is not written at all, so a save
+    /// with no battle progress stays byte-for-byte a
+    /// pre-programme save. The field replaces v1's `cases` at
+    /// the same position; the pilot never shipped, so no
+    /// pilot-format save is owed a migration (PROGRAMME.md
+    /// §8).
+    #[serde(
+        default = "battle_record_at_rest",
+        skip_serializing_if = "battle_record_is_pristine"
+    )]
+    battles: BattleRecord,
 }
 
 /// The longest Delver name the guild book holds, in characters.
@@ -1658,6 +2017,9 @@ pub struct Expedition {
     pub floor12: Floor12Progress,
     /// The combat layer's record: every built FOE's fight.
     pub combat: CombatRecord,
+    /// The chamber battle programme's record (v2): every
+    /// chamber's encounter, at rest until its room is fought.
+    pub battles: BattleRecord,
 }
 
 impl Default for Expedition {
@@ -1708,6 +2070,7 @@ impl Expedition {
             floor11: Floor11Progress::new(),
             floor12: Floor12Progress::new(),
             combat: CombatRecord::new(),
+            battles: battle_record_at_rest(),
         }
     }
 
@@ -1788,6 +2151,13 @@ impl Expedition {
             progress.state = ChamberState::Unworked;
             progress.facet = false;
             progress.work = ChamberWork::initial(chamber);
+        }
+        // The chamber's encounter returns to rest with its
+        // work (chamber battle programme v2): monsters and
+        // party at full, drafts back at their scaffolds, the
+        // fight forgotten whole.
+        if let Some(encounter) = self.battles.battle_mut(1, chamber) {
+            *encounter = encounter_at_rest(1, chamber);
         }
     }
 
@@ -2712,6 +3082,393 @@ impl Expedition {
         let behaviour = crate::content::FOE_BEHAVIOURS.get(floor.wrapping_sub(1))?;
         let fight = self.combat.fight(floor)?;
         Some(crate::combat::snapshot(fight, behaviour))
+    }
+
+    // ------------------------------------------------------------------
+    // The chamber battles (chamber battle programme v2, Owner
+    // rulings 2026-11-18 15:57 + 16:00) — the seams. A chamber's
+    // monsters hold its room: the party — the delver and the
+    // chamber's keeper — fights them in turns with snippet
+    // actions, each filed through a real gate whose verdict is
+    // the action's effectiveness (crate::battle). Nothing here
+    // advances on a clock: a turn is a filed action, a Hold, or
+    // a write-in, and the monsters answer once per round.
+    // Judged mode removes the economy, not the fight
+    // (PROGRAMME.md §2): the monsters still act, but their
+    // blows are verdicts and deal no poise damage, backlash is
+    // inert, and the party cannot be driven back.
+    // ------------------------------------------------------------------
+
+    /// Whether the chamber's encounter stands: a row exists
+    /// and it has not been won. While it stands, the room's
+    /// stations are barred (PROGRAMME.md §6).
+    pub fn battle_standing(&self, floor: usize, chamber: usize) -> bool {
+        if crate::content::chamber_encounter(floor, chamber).is_none() {
+            return false;
+        }
+        match self.battles.battle(floor, chamber) {
+            Some(encounter) => !encounter.won,
+            None => false,
+        }
+    }
+
+    /// The encounter's state, for the shells to draw.
+    pub fn battle_state(&self, floor: usize, chamber: usize) -> Option<&EncounterState> {
+        self.battles.battle(floor, chamber)
+    }
+
+    /// Whether an actor may still act this round: the
+    /// encounter stands, the actor stands, and they have not
+    /// acted.
+    pub fn battle_may_act(&self, floor: usize, chamber: usize, actor: usize) -> bool {
+        if !self.battle_standing(floor, chamber) || actor >= PARTY_SIZE {
+            return false;
+        }
+        match self.battles.battle(floor, chamber) {
+            Some(encounter) => encounter.poise[actor] > 0 && !encounter.acted[actor],
+            None => false,
+        }
+    }
+
+    /// Each fielded monster's intent as (target actor, poise
+    /// damage), in authored order — the telegraph the cards
+    /// show before the party acts (PROGRAMME.md §1). Fallen
+    /// monsters report (0, 0) and are skipped by the shells.
+    pub fn battle_intents(&self, floor: usize, chamber: usize) -> Vec<(usize, u16)> {
+        let Some(def) = crate::content::chamber_encounter(floor, chamber) else {
+            return Vec::new();
+        };
+        let Some(encounter) = self.battles.battle(floor, chamber) else {
+            return Vec::new();
+        };
+        def.monsters
+            .iter()
+            .enumerate()
+            .map(|(index, monster)| {
+                if encounter.monsters[index] == 0 {
+                    return (0, 0);
+                }
+                (intent_target(encounter, index), monster.attack)
+            })
+            .collect()
+    }
+
+    /// One actor's snippet draft (slot 0 strike, 1 mend, 2
+    /// write-in), for the editor.
+    pub fn battle_draft(
+        &self,
+        floor: usize,
+        chamber: usize,
+        actor: usize,
+        slot: usize,
+    ) -> Option<&str> {
+        let encounter = self.battles.battle(floor, chamber)?;
+        encounter
+            .drafts
+            .get(actor)
+            .and_then(|slots| slots.get(slot))
+            .map(String::as_str)
+    }
+
+    /// The battle draft for (actor, slot), or the plain
+    /// editor draft when the encounter row is absent — one
+    /// borrow over disjoint fields, so the game's editor
+    /// routing can take it in a single call.
+    pub fn battle_draft_mut_or_editor(
+        &mut self,
+        floor: usize,
+        chamber: usize,
+        actor: usize,
+        slot: usize,
+    ) -> &mut String {
+        if floor == 0 || actor >= PARTY_SIZE || slot >= 3 {
+            return &mut self.editor_code;
+        }
+        let index = (floor - 1) * 5 + chamber;
+        let Expedition {
+            battles,
+            editor_code,
+            ..
+        } = self;
+        match battles.encounters.get_mut(index) {
+            Some(encounter) => &mut encounter.drafts[actor][slot],
+            None => editor_code,
+        }
+    }
+
+    /// One actor's snippet draft, writable (the editor's
+    /// edits are the player's own, kept on the record).
+    pub fn battle_draft_mut(
+        &mut self,
+        floor: usize,
+        chamber: usize,
+        actor: usize,
+        slot: usize,
+    ) -> Option<&mut String> {
+        let encounter = self.battles.battle_mut(floor, chamber)?;
+        encounter
+            .drafts
+            .get_mut(actor)
+            .and_then(|slots| slots.get_mut(slot))
+    }
+
+    /// Restore one draft to its authored scaffold (the
+    /// editor's reset, while a filing is pending).
+    pub fn battle_reset_draft(&mut self, floor: usize, chamber: usize, actor: usize, slot: usize) {
+        let scaffold = match slot {
+            0 | 1 => crate::content::chamber_actions(floor, chamber)
+                .map(|actions| actions[actor * 2 + slot].scaffold.to_string()),
+            _ => Some(crate::content::WRITE_IN_SCAFFOLD.to_string()),
+        };
+        if let (Some(scaffold), Some(draft)) =
+            (scaffold, self.battle_draft_mut(floor, chamber, actor, slot))
+        {
+            *draft = scaffold;
+        }
+    }
+
+    /// File one snippet verdict into the fight (the gate has
+    /// run; this is the turn). Applies the tier's effect,
+    /// the clean bonus, a failed write-in's backlash, and —
+    /// when the round completes — the monsters' answer.
+    pub fn battle_apply_verdict(
+        &mut self,
+        floor: usize,
+        chamber: usize,
+        filed: &crate::battle::FiledVerdict<'_>,
+    ) -> crate::battle::BattleFlow {
+        use crate::battle::{ActionKind, BattleFlow, Tier};
+        let Some(def) = crate::content::chamber_encounter(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        let Some(actions) = crate::content::chamber_actions(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        if filed.actor >= PARTY_SIZE || !self.battle_may_act(floor, chamber, filed.actor) {
+            return BattleFlow::Ongoing;
+        }
+        let dynamic = self.settings.combat_mode == CombatMode::Dynamic;
+        let tier = crate::battle::tier_of(filed.report);
+        let actor = filed.actor;
+        let actor_name = battle_actor_name(floor, actor);
+        let Some(encounter) = self.battles.battle_mut(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        if filed.kind == ActionKind::WriteIn && encounter.write_ins[actor] {
+            // A spent write-in cannot be filed again; the
+            // refusal costs no turn.
+            return BattleFlow::Ongoing;
+        }
+        match filed.kind {
+            ActionKind::WriteIn => {
+                encounter.write_ins[actor] = true;
+                let value_ok = matches!(
+                    filed.value,
+                    Some(value) if value <= crate::battle::WRITE_IN_VALUE_CAP
+                );
+                if tier == Tier::Failed || !value_ok {
+                    // Backlash (PROGRAMME.md §4): the filing
+                    // answers back. In Judged it is inert —
+                    // the spend and the failure stand, no more.
+                    battle_log_push(
+                        encounter,
+                        format!("{actor_name}'s write-in is refused — and answers back."),
+                    );
+                    if dynamic {
+                        encounter.poise[actor] =
+                            encounter.poise[actor].saturating_sub(crate::battle::BACKLASH_POISE);
+                        encounter.clean = false;
+                        if encounter.poise[actor] == 0 {
+                            battle_log_push(
+                                encounter,
+                                format!("{actor_name} falls to the backlash."),
+                            );
+                        }
+                        monster_phase(encounter, def, floor, true);
+                    }
+                } else {
+                    let value = filed.value.unwrap_or(100);
+                    let amount = crate::battle::write_in_effect(tier, value);
+                    battle_apply_effect(
+                        encounter,
+                        def,
+                        floor,
+                        EffectHit {
+                            actor,
+                            kind: filed.write_kind,
+                            target: filed.target,
+                            amount,
+                            label: "write-in",
+                        },
+                    );
+                }
+            }
+            ActionKind::Strike | ActionKind::Mend => {
+                let slot = usize::from(filed.kind == ActionKind::Mend);
+                let action = &actions[actor * 2 + slot];
+                let mut amount = crate::battle::effect(tier, action.base);
+                if tier == Tier::Full && encounter.clean {
+                    amount += crate::battle::BONUS_CLEAN;
+                    encounter.clean = false;
+                    battle_log_push(
+                        encounter,
+                        format!(
+                            "{} files {} clean — the vault adds its weight (+{}).",
+                            actor_name,
+                            action.name,
+                            crate::battle::BONUS_CLEAN
+                        ),
+                    );
+                }
+                if tier == Tier::Failed {
+                    battle_log_push(
+                        encounter,
+                        format!(
+                            "{} files {}, and the gate refuses it whole: no test stands.",
+                            actor_name, action.name
+                        ),
+                    );
+                } else {
+                    battle_apply_effect(
+                        encounter,
+                        def,
+                        floor,
+                        EffectHit {
+                            actor,
+                            kind: filed.kind,
+                            target: filed.target,
+                            amount,
+                            label: action.name,
+                        },
+                    );
+                }
+            }
+        }
+        encounter.acted[actor] = true;
+        self.battle_close_turn(floor, chamber)
+    }
+
+    /// Hold: the one non-code act (PROGRAMME.md §1). Pass
+    /// the turn and recover a breath of poise.
+    pub fn battle_hold(
+        &mut self,
+        floor: usize,
+        chamber: usize,
+        actor: usize,
+    ) -> crate::battle::BattleFlow {
+        use crate::battle::BattleFlow;
+        if !self.battle_may_act(floor, chamber, actor) {
+            return BattleFlow::Ongoing;
+        }
+        let Some(encounter) = self.battles.battle_mut(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        encounter.poise[actor] =
+            (encounter.poise[actor] + crate::battle::HOLD_RECOVER).min(crate::battle::POISE_MAX);
+        encounter.acted[actor] = true;
+        battle_log_push(
+            encounter,
+            format!(
+                "{} holds, and breathes (+{} poise).",
+                battle_actor_name(floor, actor),
+                crate::battle::HOLD_RECOVER
+            ),
+        );
+        self.battle_close_turn(floor, chamber)
+    }
+
+    /// Withdraw from the fight: the encounter resets whole,
+    /// the drafts are kept, no defeat is recorded — leaving
+    /// a chamber is always safe, as it is everywhere on the
+    /// descent.
+    pub fn battle_withdraw(&mut self, floor: usize, chamber: usize) {
+        let Some(encounter) = self.battles.battle_mut(floor, chamber) else {
+            return;
+        };
+        let drafts = encounter.drafts.clone();
+        let defeats = encounter.defeats;
+        *encounter = encounter_at_rest(floor, chamber);
+        encounter.drafts = drafts;
+        encounter.defeats = defeats;
+        battle_log_push(
+            encounter,
+            "You withdraw. The monsters settle; the room is held again.".to_string(),
+        );
+    }
+
+    /// Close out a turn: victory if the room stands clear,
+    /// drive-back if the party has fallen, the monsters'
+    /// answer if the round is complete.
+    fn battle_close_turn(&mut self, floor: usize, chamber: usize) -> crate::battle::BattleFlow {
+        use crate::battle::BattleFlow;
+        let Some(def) = crate::content::chamber_encounter(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        let dynamic = self.settings.combat_mode == CombatMode::Dynamic;
+        let Some(encounter) = self.battles.battle_mut(floor, chamber) else {
+            return BattleFlow::Ongoing;
+        };
+        if !encounter.any_monster_standing(def) && !encounter.won {
+            encounter.won = true;
+            battle_log_push(
+                encounter,
+                "The room is clear. The stations stand open — the proof may be \
+                 performed."
+                    .to_string(),
+            );
+            return BattleFlow::Won;
+        }
+        if encounter.poise.iter().all(|&poise| poise == 0) {
+            // Driven back (Dynamic's shape; unreachable in
+            // Judged, where poise is never spent): the
+            // encounter resets whole, the drafts are kept, the
+            // defeat is recorded, and no solving progress is
+            // ever spent — the proof is not the fight's to
+            // touch (PROGRAMME.md §1).
+            let drafts = encounter.drafts.clone();
+            let defeats = encounter.defeats + 1;
+            *encounter = encounter_at_rest(floor, chamber);
+            encounter.drafts = drafts;
+            encounter.defeats = defeats;
+            battle_log_push(
+                encounter,
+                "Driven back to the hub. The monsters settle; the room is held \
+                 again — and your drafts are kept, as every draft is."
+                    .to_string(),
+            );
+            return BattleFlow::DrivenBack;
+        }
+        let round_complete =
+            (0..PARTY_SIZE).all(|actor| encounter.poise[actor] == 0 || encounter.acted[actor]);
+        if !round_complete {
+            return BattleFlow::Ongoing;
+        }
+        monster_phase(encounter, def, floor, dynamic);
+        if encounter.poise.iter().all(|&poise| poise == 0) {
+            // The monsters' answer felled the party: close
+            // again, and the branch above drives them back.
+            return self.battle_close_turn(floor, chamber);
+        }
+        encounter.round += 1;
+        encounter.acted = [false; PARTY_SIZE];
+        BattleFlow::Ongoing
+    }
+
+    /// Whether Floor 1 Chamber 1's packing item stands
+    /// satisfied (the game layer's read of the proof's
+    /// standing, for its narration).
+    pub fn c1_item_satisfied(&self, item: usize) -> bool {
+        crate::puzzles::packing_item_ok(&self.chambers[0].work.assignments, item)
+    }
+
+    /// Whether Floor 1 Chamber 1's toll stands satisfied.
+    pub fn c1_toll_satisfied(&self) -> bool {
+        matches!(
+            self.chambers[0].work.toll_choice,
+            Some(choice)
+                if crate::content::TOLL_CANDIDATES.get(choice).copied()
+                    == Some(crate::puzzles::reconciled_toll())
+        )
     }
 
     // ------------------------------------------------------------------
@@ -5915,6 +6672,7 @@ impl Expedition {
             floor11: self.floor11.clone(),
             floor12: self.floor12.clone(),
             combat: self.combat.clone(),
+            battles: self.battles.clone(),
         };
         serde_json::to_string(&file).map_err(|error| SaveError::Corrupt {
             reason: error.to_string(),
@@ -5998,6 +6756,7 @@ impl Expedition {
             floor11: file.floor11,
             floor12: file.floor12,
             combat: file.combat,
+            battles: file.battles,
         };
         // A save may be written mid-gate-run (filing triggers
         // the autosave path), but a fight never loads as
@@ -6006,6 +6765,10 @@ impl Expedition {
         for fight in &mut expedition.combat.fights {
             fight.gate_in_flight = false;
         }
+        // A pre-programme save carries no battles: its record
+        // defaulted to rest, and rest it stays — a load never
+        // invents fight state (the round trip stays
+        // byte-identical for every save, Judged included).
         expedition.validate_invariants()?;
         Ok(expedition)
     }
@@ -6508,6 +7271,47 @@ impl Expedition {
                 return Err(corrupt("a fight stands outside its authored bounds"));
             }
         }
+        // The battle record (chamber battle programme v2):
+        // rowed encounters within their authored bounds; an
+        // unrowed chamber's encounter must stand dormant —
+        // progress in a chamber whose encounter does not exist
+        // is corrupt on its face.
+        for floor in 1..=12 {
+            for chamber in 0..5 {
+                let Some(encounter) = self.battles.battle(floor, chamber) else {
+                    return Err(corrupt("the battle record is short a chamber"));
+                };
+                match crate::content::chamber_encounter(floor, chamber) {
+                    Some(def) => {
+                        let hp_over = def
+                            .monsters
+                            .iter()
+                            .enumerate()
+                            .any(|(index, monster)| encounter.monsters[index] > monster.hp);
+                        let draft_over = encounter
+                            .drafts
+                            .iter()
+                            .flatten()
+                            .any(|draft| draft.len() > crate::gate::MAX_PLAYER_CODE_BYTES);
+                        if hp_over
+                            || encounter
+                                .poise
+                                .iter()
+                                .any(|&poise| poise > crate::battle::POISE_MAX)
+                            || encounter.log.len() > BATTLE_LOG_MAX
+                            || draft_over
+                        {
+                            return Err(corrupt("an encounter stands outside its authored bounds"));
+                        }
+                    }
+                    None => {
+                        if *encounter != EncounterState::dormant() {
+                            return Err(corrupt("an unrowed chamber's encounter has moved"));
+                        }
+                    }
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -6805,6 +7609,399 @@ mod tests {
             loaded.combat.fights[0].tick,
             u64::from(crate::combat::FILING_COST_TICKS)
         );
+    }
+    /// A synthetic snippet verdict for the battle seams: the
+    /// report's discrete fields are all the seams read.
+    fn snippet_report(
+        tests_passed: bool,
+        tests_run: u32,
+        clippy: bool,
+        fmt: bool,
+    ) -> crate::gate::GateReport {
+        crate::gate::GateReport {
+            tests_passed,
+            tests_run,
+            tests_failed: 0,
+            clippy_passed: clippy,
+            timed_out: false,
+            fmt_checked: true,
+            fmt_passed: fmt,
+            summary: String::new(),
+            detail: String::new(),
+        }
+    }
+
+    /// Validation (chamber battle programme v2): the pilot
+    /// encounter rests authored — both monsters at full, the
+    /// party at full poise, drafts at their scaffolds — and a
+    /// fresh expedition's save omits the field entirely.
+    #[test]
+    fn battle_rests_authored_and_unwritten() {
+        let expedition = Expedition::new();
+        assert!(expedition.battle_standing(1, 0));
+        assert!(!expedition.battle_standing(1, 1), "no row, no fight");
+        let encounter = expedition.battles.battle(1, 0).expect("pilot encounter");
+        assert_eq!(encounter.monsters, [60, 40, 0]);
+        assert_eq!(encounter.poise, [100, 100]);
+        assert_eq!(encounter.round, 0);
+        assert!(!encounter.won);
+        assert_eq!(
+            encounter.drafts[0][0],
+            crate::content::F1C1_DELVER_STRIKE_SCAFFOLD
+        );
+        assert_eq!(encounter.log.len(), 2, "the authored opening");
+        let text = expedition.save_json().expect("save");
+        assert!(
+            !text.contains("\"battles\""),
+            "a save with no battle progress omits the field"
+        );
+        assert!(text.contains("\"version\":12"), "no version is spent");
+    }
+
+    /// Validation (chamber battle programme v2): turns
+    /// alternate by round — each actor acts once, then the
+    /// monsters answer by the intent rule, and the clean
+    /// bonus rides only the first Full filing.
+    #[test]
+    fn battle_turns_alternate_and_monsters_answer() {
+        use crate::battle::{ActionKind, BattleFlow};
+        let mut expedition = Expedition::new();
+        let full = snippet_report(true, 7, true, true);
+        // The delver's Full strike at the Echo (40 HP): base
+        // 40 + the clean bonus 15 = 55 — the Echo falls.
+        let flow = expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::Strike,
+                target: 1,
+                write_kind: ActionKind::Strike,
+                report: &full,
+                value: None,
+            },
+        );
+        assert_eq!(flow, BattleFlow::Ongoing);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(encounter.monsters, [60, 0, 0], "the Echo fell to 55");
+        assert!(!encounter.clean, "the clean bonus is spent");
+        // The keeper holds; the round completes and the
+        // Holder — never struck — answers the delver for 12.
+        let flow = expedition.battle_hold(1, 0, 1);
+        assert_eq!(flow, BattleFlow::Ongoing);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(encounter.round, 1);
+        assert_eq!(encounter.poise, [88, 100]);
+        assert_eq!(encounter.acted, [false, false], "a new round opens");
+        // Round 2: a Lantern strike (tests pass, clippy
+        // refuses) lands half of 40 = 20 on the Holder; the
+        // keeper's Full mend (base 40, no bonus left) restores
+        // the delver whole; the Holder answers its striker.
+        let lantern = snippet_report(true, 7, false, true);
+        expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::Strike,
+                target: 0,
+                write_kind: ActionKind::Strike,
+                report: &lantern,
+                value: None,
+            },
+        );
+        expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 1,
+                kind: ActionKind::Mend,
+                target: 0,
+                write_kind: ActionKind::Mend,
+                report: &full,
+                value: None,
+            },
+        );
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(encounter.monsters, [40, 0, 0]);
+        assert_eq!(encounter.poise, [88, 100], "mended to 100, answered for 12");
+        assert_eq!(encounter.round, 2);
+    }
+
+    /// Validation (chamber battle programme v2): the
+    /// write-in pays its filed value against the base — a
+    /// fourfold filing kills the Holder outright — and a
+    /// refused write-in bites back: backlash plus free acts.
+    #[test]
+    fn battle_write_in_pays_and_backlash_bites() {
+        use crate::battle::{ActionKind, BattleFlow};
+        let mut expedition = Expedition::new();
+        let full = snippet_report(true, 3, true, true);
+        let flow = expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::WriteIn,
+                target: 0,
+                write_kind: ActionKind::Strike,
+                report: &full,
+                value: Some(400),
+            },
+        );
+        assert_eq!(flow, BattleFlow::Ongoing);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(
+            encounter.monsters,
+            [0, 40, 0],
+            "200 damage: the Holder falls"
+        );
+        assert_eq!(encounter.write_ins, [true, false]);
+        // The keeper's write-in fails whole: 20 backlash, and
+        // the Echo takes its free act against the delver.
+        let failed = snippet_report(false, 0, false, false);
+        expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 1,
+                kind: ActionKind::WriteIn,
+                target: 1,
+                write_kind: ActionKind::Strike,
+                report: &failed,
+                value: None,
+            },
+        );
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(
+            encounter.poise,
+            [84, 80],
+            "free act 8 and the round's own answer 8 to the delver, backlash 20 to the keeper"
+        );
+        assert_eq!(encounter.write_ins, [true, true]);
+        // A spent write-in cannot be filed again: the seam
+        // refuses it without consuming the turn.
+        let flow = expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::WriteIn,
+                target: 1,
+                write_kind: ActionKind::Strike,
+                report: &full,
+                value: Some(400),
+            },
+        );
+        assert_eq!(flow, BattleFlow::Ongoing);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(
+            encounter.monsters,
+            [0, 40, 0],
+            "the refused re-filing changed nothing"
+        );
+        assert!(
+            !encounter.acted[0],
+            "and the delver's new-round turn stands"
+        );
+    }
+
+    /// Validation (chamber battle programme v2): victory
+    /// opens the room — the encounter stands won, the record
+    /// is written, and the round trip is byte-identical.
+    #[test]
+    fn battle_win_opens_the_room_and_round_trips() {
+        use crate::battle::{ActionKind, BattleFlow};
+        let mut expedition = Expedition::new();
+        let full = snippet_report(true, 7, true, true);
+        let file = |expedition: &mut Expedition, actor: usize, target: usize| {
+            expedition.battle_apply_verdict(
+                1,
+                0,
+                &crate::battle::FiledVerdict {
+                    actor,
+                    kind: ActionKind::Strike,
+                    target,
+                    write_kind: ActionKind::Strike,
+                    report: &full,
+                    value: None,
+                },
+            )
+        };
+        // Round 1: the delver fells the Echo (40 + 15); the
+        // keeper's Audit takes the Holder to 30.
+        assert_eq!(file(&mut expedition, 0, 1), BattleFlow::Ongoing);
+        assert_eq!(file(&mut expedition, 1, 0), BattleFlow::Ongoing);
+        // Round 2: the delver's strike (40) finishes the
+        // Holder — victory lands mid-round.
+        assert_eq!(file(&mut expedition, 0, 0), BattleFlow::Won);
+        assert!(!expedition.battle_standing(1, 0), "the room stands clear");
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert!(encounter.won);
+        let text = expedition.save_json().expect("save");
+        assert!(text.contains("\"battles\""), "battle progress is written");
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert_eq!(loaded.battles, expedition.battles);
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+    }
+
+    /// Adversarial (chamber battle programme v2): a party
+    /// that only holds is driven back in ten rounds — and
+    /// the drive-back spends no solving progress and keeps
+    /// the party's edited drafts.
+    #[test]
+    fn battle_driven_back_keeps_drafts_and_progress() {
+        use crate::battle::BattleFlow;
+        let mut expedition = Expedition::new();
+        expedition.chambers[0].work.assignments[0] = 0b001;
+        if let Some(draft) = expedition.battle_draft_mut(1, 0, 0, 0) {
+            *draft = "// my improved strike\n".to_string();
+        }
+        let mut flow = BattleFlow::Ongoing;
+        for _ in 0..40 {
+            expedition.battle_hold(1, 0, 0);
+            flow = expedition.battle_hold(1, 0, 1);
+            if flow == BattleFlow::DrivenBack {
+                break;
+            }
+        }
+        assert_eq!(flow, BattleFlow::DrivenBack);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(encounter.defeats, 1);
+        assert_eq!(encounter.monsters, [60, 40, 0], "the room re-arms whole");
+        assert_eq!(encounter.poise, [100, 100]);
+        assert_eq!(
+            expedition.battle_draft(1, 0, 0, 0),
+            Some("// my improved strike\n"),
+            "the draft is kept, as every draft is"
+        );
+        assert_eq!(
+            expedition.chambers[0].work.assignments[0], 0b001,
+            "solving progress is never the fight's to spend"
+        );
+    }
+
+    /// Adversarial (chamber battle programme v2): in Judged
+    /// mode the fight runs but its economy does not — blows
+    /// are verdicts, backlash is inert, and no drive-back is
+    /// possible; the fight's progress (monster HP) is real
+    /// and is written.
+    #[test]
+    fn judged_battle_runs_without_an_economy() {
+        use crate::battle::{ActionKind, BattleFlow};
+        let mut expedition = Expedition::new();
+        expedition.settings.combat_mode = CombatMode::Judged;
+        let full = snippet_report(true, 7, true, true);
+        expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::Strike,
+                target: 1,
+                write_kind: ActionKind::Strike,
+                report: &full,
+                value: None,
+            },
+        );
+        let failed = snippet_report(false, 0, false, false);
+        let flow = expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 1,
+                kind: ActionKind::WriteIn,
+                target: 0,
+                write_kind: ActionKind::Strike,
+                report: &failed,
+                value: None,
+            },
+        );
+        assert_eq!(flow, BattleFlow::Ongoing);
+        let encounter = expedition.battles.battle(1, 0).expect("encounter");
+        assert_eq!(
+            encounter.monsters,
+            [60, 0, 0],
+            "the strike's progress stands"
+        );
+        assert_eq!(
+            encounter.poise,
+            [100, 100],
+            "no blow and no backlash landed"
+        );
+        assert_eq!(encounter.defeats, 0);
+        let text = expedition.save_json().expect("save");
+        assert!(
+            text.contains("\"battles\""),
+            "the fight's progress is written"
+        );
+    }
+
+    /// Validation (chamber battle programme v2): a
+    /// pre-programme save — no `battles` key, chamber
+    /// part-solved — loads with its encounters at rest and
+    /// round-trips byte-identically: a load invents no
+    /// fight state.
+    #[test]
+    fn pre_programme_save_loads_with_battles_at_rest() {
+        let mut expedition = Expedition::new();
+        expedition.chambers[0].work.assignments[0] = 0b001;
+        let text = expedition.save_json().expect("save");
+        assert!(!text.contains("\"battles\""));
+        let loaded = Expedition::load_json(&text).expect("load");
+        assert_eq!(loaded.battles, battle_record_at_rest());
+        assert_eq!(loaded.chambers[0].work.assignments[0], 0b001);
+        assert_eq!(loaded.save_json().expect("re-save"), text);
+    }
+
+    /// Validation (chamber battle programme v2): resetting
+    /// the chamber restores its encounter to rest with its
+    /// work.
+    #[test]
+    fn reset_chamber_restores_the_encounter() {
+        let mut expedition = Expedition::new();
+        expedition.battle_hold(1, 0, 0);
+        expedition.reset_chamber(0);
+        assert_eq!(expedition.battles, battle_record_at_rest());
+    }
+
+    /// Adversarial (chamber battle programme v2): a forged
+    /// encounter outside its authored bounds is refused on
+    /// load, and so is progress in an unrowed chamber's
+    /// encounter.
+    #[test]
+    fn corrupt_battle_is_refused_on_load() {
+        use crate::battle::ActionKind;
+        let mut expedition = Expedition::new();
+        let full = snippet_report(true, 7, true, true);
+        expedition.battle_apply_verdict(
+            1,
+            0,
+            &crate::battle::FiledVerdict {
+                actor: 0,
+                kind: ActionKind::Strike,
+                target: 1,
+                write_kind: ActionKind::Strike,
+                report: &full,
+                value: None,
+            },
+        );
+        let text = expedition.save_json().expect("save");
+        assert!(text.contains("\"battles\""));
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["battles"]["encounters"][0]["monsters"][0] = serde_json::json!(9999);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
+        let mut value: serde_json::Value = serde_json::from_str(&text).expect("json");
+        value["battles"]["encounters"][1]["round"] = serde_json::json!(3);
+        let forged = serde_json::to_string(&value).expect("json");
+        assert!(matches!(
+            Expedition::load_json(&forged),
+            Err(SaveError::Corrupt { .. })
+        ));
     }
 
     /// Adversarial (D-1535 Rung 1): a fight outside its authored
