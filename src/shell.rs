@@ -1697,183 +1697,6 @@ fn cue_system(
     state.seen = Some(now);
 }
 
-// ---------------------------------------------------------------------------
-// Cues (Tier 1): shell-side derivation, one cue per frame at most.
-// ---------------------------------------------------------------------------
-
-/// Snapshot the shell-observable state the cue derivation diffs.
-fn cue_snapshot(game: &Game) -> CueSnapshot {
-    let e = &game.expedition;
-    let (px, py) = game.player_px();
-    let cell = (
-        ((px - GRID_X) / CELL).floor() as i32,
-        ((py - GRID_Y) / CELL).floor() as i32,
-    );
-    let repaired = e.chambers_repaired()
-        + e.floor2_chambers_repaired()
-        + e.floor3_chambers_repaired()
-        + e.floor4_chambers_repaired()
-        + e.floor5_chambers_repaired()
-        + e.floor6_chambers_repaired()
-        + e.floor7_chambers_repaired()
-        + e.floor8_chambers_repaired()
-        + e.floor9_chambers_repaired()
-        + e.floor10_chambers_repaired()
-        + e.floor11_chambers_repaired();
-    let foes_fallen = [
-        e.foe.state,
-        e.floor2.foe.state,
-        e.floor3.foe.state,
-        e.floor4.foe.state,
-        e.floor5.foe.state,
-        e.floor6.foe.state,
-        e.floor7.foe.state,
-        e.floor8.foe.state,
-        e.floor9.foe.state,
-        e.floor10.foe.state,
-        e.floor11.foe.state,
-    ]
-    .iter()
-    .filter(|state| **state == crate::state::FoeState::Fallen)
-    .count();
-    let floors_complete = [
-        e.floor_complete(),
-        e.floor2_complete(),
-        e.floor3_complete(),
-        e.floor4_complete(),
-        e.floor5_complete(),
-        e.floor6_complete(),
-        e.floor7_complete(),
-        e.floor8_complete(),
-        e.floor9_complete(),
-        e.floor10_complete(),
-        e.floor11_complete(),
-    ]
-    .iter()
-    .filter(|done| **done)
-    .count();
-    CueSnapshot {
-        revision: game.revision(),
-        status_kind: game.status_kind,
-        status: game.status.clone(),
-        screen: game.screen,
-        cell,
-        repaired,
-        foes_fallen,
-        floors_complete,
-    }
-}
-
-/// The floor a hub screen belongs to, if it is a hub.
-fn hub_floor(screen: Screen) -> Option<i32> {
-    match screen {
-        Screen::Hub => Some(1),
-        Screen::Floor2Hub => Some(2),
-        Screen::Floor3Hub => Some(3),
-        Screen::Floor4Hub => Some(4),
-        Screen::Floor5Hub => Some(5),
-        Screen::Floor6Hub => Some(6),
-        Screen::Floor7Hub => Some(7),
-        Screen::Floor8Hub => Some(8),
-        Screen::Floor9Hub => Some(9),
-        Screen::Floor10Hub => Some(10),
-        Screen::Floor11Hub => Some(11),
-        _ => None,
-    }
-}
-
-/// The floor any screen belongs to (0 for the title).
-fn screen_floor(screen: Screen) -> i32 {
-    match screen {
-        Screen::Title => 0,
-        Screen::Hub | Screen::Chamber(_) | Screen::Foe => 1,
-        Screen::Floor2Hub | Screen::Floor2Chamber(_) | Screen::Floor2Foe => 2,
-        Screen::Floor3Hub | Screen::Floor3Chamber(_) | Screen::Floor3Foe => 3,
-        Screen::Floor4Hub | Screen::Floor4Chamber(_) | Screen::Floor4Foe => 4,
-        Screen::Floor5Hub | Screen::Floor5Chamber(_) | Screen::Floor5Foe => 5,
-        Screen::Floor6Hub | Screen::Floor6Chamber(_) | Screen::Floor6Foe => 6,
-        Screen::Floor7Hub | Screen::Floor7Chamber(_) | Screen::Floor7Foe => 7,
-        Screen::Floor8Hub | Screen::Floor8Chamber(_) | Screen::Floor8Foe => 8,
-        Screen::Floor9Hub | Screen::Floor9Chamber(_) | Screen::Floor9Foe => 9,
-        Screen::Floor10Hub | Screen::Floor10Chamber(_) | Screen::Floor10Foe => 10,
-        Screen::Floor11Hub | Screen::Floor11Chamber(_) | Screen::Floor11Foe => 11,
-    }
-}
-
-/// Derive at most one cue from this frame's transitions, in the
-/// scope's priority: a floor's completion, a FOE's fall, a proof,
-/// a refusal, a descent, a step, a click. Mirrors the slice's one
-/// cue per act.
-fn derive_cue(
-    prev: &CueSnapshot,
-    now: &CueSnapshot,
-    activated: bool,
-    token_visible: bool,
-) -> Option<Cue> {
-    let status_changed = prev.status_kind != now.status_kind || prev.status != now.status;
-    if now.floors_complete > prev.floors_complete {
-        return Some(Cue::Extract);
-    }
-    if now.foes_fallen > prev.foes_fallen {
-        return Some(Cue::BossFall);
-    }
-    if now.repaired > prev.repaired || (status_changed && now.status_kind == StatusKind::Good) {
-        return Some(Cue::Proof);
-    }
-    if status_changed && now.status_kind == StatusKind::Refusal {
-        return Some(Cue::Refusal);
-    }
-    if let Some(floor) = hub_floor(now.screen)
-        && floor >= 2
-        && prev.screen != now.screen
-        && screen_floor(prev.screen) < floor
-    {
-        return Some(Cue::Delve);
-    }
-    if token_visible && prev.screen == now.screen && prev.cell != now.cell {
-        return Some(Cue::Step);
-    }
-    if activated && now.revision != prev.revision {
-        return Some(Cue::Click);
-    }
-    None
-}
-
-/// Play a cue once, if the frame derived one.
-fn play_cue(commands: &mut Commands, art: &ArtAssets, cue: Cue) {
-    let handle = match cue {
-        Cue::Click => &art.cue_click,
-        Cue::Step => &art.cue_step,
-        Cue::Proof => &art.cue_proof,
-        Cue::Refusal => &art.cue_refusal,
-        Cue::BossFall => &art.cue_boss_fall,
-        Cue::Delve => &art.cue_delve,
-        Cue::Extract => &art.cue_extract,
-    };
-    commands.spawn((AudioPlayer(handle.clone()), PlaybackSettings::ONCE));
-}
-
-/// Diff the visible state and play the frame's cue, if any. Runs
-/// after the IO system so gate verdicts land in the same frame's
-/// derivation.
-fn cue_system(
-    mut commands: Commands,
-    game: Res<GameRes>,
-    art: Option<Res<ArtAssets>>,
-    mut state: ResMut<CueState>,
-) {
-    let Some(art) = art else { return };
-    let now = cue_snapshot(&game.0);
-    let activated = std::mem::take(&mut state.activated);
-    let Some(prev) = state.seen.take() else {
-        state.seen = Some(now);
-        return;
-    };
-    if let Some(cue) = derive_cue(&prev, &now, activated, game.0.token_visible()) {
-        play_cue(&mut commands, &art, cue);
-    }
-    state.seen = Some(now);
-}
 
 // ---------------------------------------------------------------------------
 // Palette (the spike's values, unchanged).
@@ -2481,7 +2304,6 @@ fn rebuild_ui(
     mut anim: ResMut<AnimState>,
 ) {
     let Some(fonts) = fonts else { return };
-    let Some(art) = art else { return };
     let Some(stage) = stage else { return };
     let Some(stage_box) = stage_box(&children, &stage) else {
         return;
@@ -2603,8 +2425,8 @@ fn rebuild_now(
         Screen::Floor6Foe => build_floor6_foe(commands, game, &pal, fonts, stage),
         Screen::Floor8Foe => build_floor8_foe(commands, game, &pal, fonts, stage),
         Screen::Floor7Foe => build_floor7_foe(commands, game, &pal, fonts, stage),
-        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, art, stage, index),
-        Screen::Foe => build_foe(commands, game, &pal, fonts, art, stage),
+        Screen::Chamber(index) => build_chamber(commands, game, &pal, fonts, art_assets, stage, index),
+        Screen::Foe => build_foe(commands, game, &pal, fonts, art_assets, stage),
         Screen::Floor2Foe => build_foe2(commands, game, &pal, fonts, stage),
     }
     if let (Some(presentation), Some(art)) = (game.presentation(), art) {
@@ -2614,7 +2436,7 @@ fn rebuild_now(
         Overlay::None => {}
         Overlay::Reading(kind) => {
             if game.screen == Screen::Hub && crate::scene::is_dialogue(kind) {
-                crate::scene::build_dialogue(commands, game, &pal, fonts, art, stage, kind)
+                crate::scene::build_dialogue(commands, game, &pal, fonts, art_assets, stage, kind)
             } else {
                 build_reading(commands, game, &pal, fonts, stage, kind)
             }
